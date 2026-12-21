@@ -48,7 +48,7 @@ Every gate-rejected ready claim and every verified ready claim automatically cre
 
 Cases created from committed failures and successes contain a snapshot: the Ticket directory and exact commit. Dirty-worktree rejections have no usable commit snapshot.
 
-A person can add `human_rework` or `human_accepted` cases through the Environment settings group or `POST orchestrator/api/environment/cases`. If a Ticket id is given, the case borrows the commit snapshot from that Ticket's latest acceptance evidence. This is how review outcomes and manual fixes enter the same case library.
+A person can add `human_rework` or `human_accepted` cases through the Environment settings group or `POST orchestrator/api/environment/cases`. If a Ticket id is given, the case borrows the commit snapshot from that Ticket's latest acceptance evidence. The management API also accepts an explicit `{directory, commit, branch}` snapshot to import an existing local commit, which is how review outcomes and historical fixes can enter the same case library.
 
 ## Candidates and replay
 

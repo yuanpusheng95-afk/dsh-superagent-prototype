@@ -442,6 +442,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/deployment.spec.ts`, `tests/environment.spec.ts`, `tests/index.spec.ts` | The plugin configuration and setup, the agent's process environment, the plugin entry |
 | `tests/coding-environment.spec.ts` | Host-enforced acceptance gates, ready-claim rejection and evidence, case snapshots, gate replay, governed approval and pack rollback |
 | `tests/panel-environment.spec.tsx` | The Environment settings group: active pack and cases, candidate replay and approval, and rollback history |
+| `tests/environment-replay.spec.ts` | Real git detached-worktree replay of a gate against rejected and accepted commits, followed by approval |
 | `tests/service-script.spec.ts` | `scripts/dsh-superagent` against fake `ps`, `tmux` and `dsh` |
 | `tests/client.spec.tsx`, `tests/navigation.spec.ts`, `tests/controls.spec.tsx` | The client plugin's registration and polling, Session navigation and route memory, the local controls, and the panel's imports, which have no cycle |
 | `tests/panel-overview.spec.tsx`, `panel-source.spec.tsx`, `panel-trigger.spec.tsx`, `panel-eval.spec.tsx`, `panel-execution.spec.tsx` | Each page of the panel, against a fake management API answered by route |

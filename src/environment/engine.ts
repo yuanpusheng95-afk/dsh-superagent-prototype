@@ -52,6 +52,8 @@ const ManualCaseInput = z.object({
   summary: z.string().trim().min(1).max(4000),
   reason: z.string().trim().min(1).max(1000).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  /** Optional imported commit snapshot; otherwise borrowed from the Ticket's latest acceptance evidence. */
+  snapshot: z.object({ directory: z.string().trim().startsWith('/'), commit: z.string().regex(/^[0-9a-f]{40}$/), branch: z.string().trim().min(1).max(200).optional() }).strict().optional(),
 }).strict()
 export type ManualCaseInput = z.input<typeof ManualCaseInput>
 
@@ -183,8 +185,8 @@ export class EnvironmentPack {
       if (!ticket) throw new EnvironmentError(`Unknown ticket: ${args.ticketId}`)
       latest = this.latestAcceptance(args.ticketId)
     }
-    const snapshot = latest?.commit && ticket?.execution?.directory
-      ? { directory: ticket.execution.directory, commit: latest.commit, ...(latest.branch ? { branch: latest.branch } : {}) } : undefined
+    const snapshot = args.snapshot ?? (latest?.commit && ticket?.execution?.directory
+      ? { directory: ticket.execution.directory, commit: latest.commit, ...(latest.branch ? { branch: latest.branch } : {}) } : undefined)
     const count = (this.store.get(KV.environment.cases) ?? []).length
     const record: EnvironmentCase = {
       id: key('environment-case', 'manual', args.kind, args.ticketId ?? '', args.title, iso(this.now()), String(count)),
