@@ -8,6 +8,7 @@ import type { SettingsView } from './views/settings.ts'
 import type { SourceStatusView } from './views/sources.ts'
 import type { DecisionListView, SearchView, ThreadDetailView, ThreadListView } from './views/threads.ts'
 import type { TicketListView } from './views/tickets.ts'
+import type { EnvironmentCandidate, EnvironmentCase, EnvironmentPackRevision } from '../environment/model.ts'
 
 export const TICKET_FILTERS = ['open', 'person', 'working', 'idle', 'ended'] as const
 export const THREAD_FILTERS = ['subscribed', 'evaluating', 'recent', 'all'] as const
@@ -43,6 +44,13 @@ export interface Api {
   'GET prompts': { query?: { revision?: number; offset?: number }; response: PromptsView }
   'PUT prompts': { body: { config: PromptConfig; baseRevision: number }; response: { revision: number; context_delivery: Delivery } }
   'POST prompts/preview': { body: PromptConfig; response: ReturnType<Prompts['preview']> }
+  'GET environment': { response: { pack: EnvironmentPackRevision; history: EnvironmentPackRevision[]; cases: EnvironmentCase[]; candidates: EnvironmentCandidate[] } }
+  'POST environment/cases': { body: unknown; response: EnvironmentCase }
+  'POST environment/candidates': { body: unknown; response: EnvironmentCandidate }
+  'POST environment/candidates/:id/replay': { response: EnvironmentCandidate }
+  'POST environment/candidates/:id/approve': { body: { by?: string; note?: string }; response: { candidate: EnvironmentCandidate; pack: EnvironmentPackRevision } }
+  'POST environment/candidates/:id/reject': { body: { by?: string; note?: string }; response: EnvironmentCandidate }
+  'POST environment/rollback': { body: { revision: number; by?: string; note?: string }; response: EnvironmentPackRevision }
 }
 type Path<K> = K extends `${string} ${infer P}` ? P : never
 type Params<P> = P extends `${string}:${infer Name}/${infer Rest}` ? Record<Name, string> & Params<Rest>

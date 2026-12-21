@@ -108,6 +108,7 @@ export interface PanelServer {
   opened: string[]
   dropped: DroppedReply[]
   failing: Extract<Problem, { kind: 'outgoing' }>['outgoing'][]
+  environment: ApiResponse<'GET environment'>
 }
 export let server: PanelServer
 
@@ -206,6 +207,7 @@ export const acceptDecision = (): NonNullable<TicketPageView['decision']> => ({ 
   triggerIds: ['e1'], thread: 'feishu:oc_1:om_root', rules: [], preview: '@bot 修一下', ticketTitle: undefined })
 const ticketDetail = (): TicketPageView => ({
   ...ticketSummary(), paused: false, decision: acceptDecision(), threads: [threadSummary()],
+  acceptance: [],
   mandate: { strength: 'explicit', policyVersion: 'abcdef1234567890', basis: { via: 'addressed', sender: 'Alice', addressed: 'mention' },
     actor: actor('feishu', MEMBER), scope: '修复登录页回归' },
   basis: { facts: [{ name: 'sender', value: 'Alice' }, { name: 'addressed', value: 'mention' }], legacy: false },
@@ -252,6 +254,8 @@ function initial(): PanelServer {
       accounts: { repository: 'acme/widgets', agent: 'agent-bot', feishu: { appId: 'cli_bot', brand: 'feishu', botId: 'ou_bot',
         name: 'Widgets Bot' } } },
     settings, revisions: { policy: 3, eval: 1, executor: 0 },
+    environment: { pack: { revision: 0, createdAt: '2026-09-23T00:00:00Z', source: 'baseline', rules: [], gates: [] },
+      history: [], cases: [], candidates: [] },
     prompts: { masterId: 'master', sections: TEAM_SECTIONS, skillName: SKILL_NAME.source, builtin: ['feishu', 'github'],
       skillPrefix: SKILL_PREFIX, revision: 0, current: { ...defaults, config: defaultPrompts() },
       defaults: defaultPrompts(), parts: Object.entries(builtInParts()).map(([key, part]) => ({ key, ...part, base: builtInBase(part.text) })),
@@ -396,6 +400,48 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
     return { parts: { orchestrator: promptParts(body, 'orchestrator', environment, policy), worker: promptParts(body, 'worker', environment) },
       skills: Object.fromEntries(skills),
       orchestrator: composePrompt(body, 'orchestrator'), worker: composePrompt(body, 'worker'), scope: '' }
+  } },
+  'GET environment': { answer: () => server.environment },
+  'POST environment/cases': { body: true, answer: ({ body }) => {
+    const record = { id: 'env-case-new', createdAt: '2026-09-23T00:00:00Z', tags: [], ...(body as object) } as unknown as ApiResponse<'POST environment/cases'>
+    server.environment.cases.push(record)
+    return record
+  } },
+  'POST environment/candidates': { body: true, answer: ({ body }) => {
+    const record = { id: 'env-candidate-new', createdAt: '2026-09-23T00:00:00Z', updatedAt: '2026-09-23T00:00:00Z',
+      status: 'proposed', replay: { status: 'not_run', summary: '', results: [] }, caseIds: [], ...(body as object) } as unknown as ApiResponse<'POST environment/candidates'>
+    server.environment.candidates.push(record)
+    return record
+  } },
+  'POST environment/candidates/:id/replay': { answer: ({ params }) => {
+    const candidate = server.environment.candidates.find(item => item.id === params.id)
+    if (!candidate) return refuse(404, 'Unknown candidate')
+    candidate.replay = { status: 'passed', summary: 'Replayed', results: [] }
+    candidate.status = 'replay_passed'
+    return candidate
+  } },
+  'POST environment/candidates/:id/approve': { body: true, answer: ({ params, body }) => {
+    const candidate = server.environment.candidates.find(item => item.id === params.id)
+    if (!candidate) return refuse(404, 'Unknown candidate')
+    candidate.status = 'approved'; candidate.decision = { action: 'approved', by: body.by ?? 'operator', at: '2026-09-23T00:00:00Z' }
+    const pack = { ...server.environment.pack, revision: server.environment.pack.revision + 1, source: 'candidate' as const,
+      rules: candidate.proposal.kind === 'rule' ? [...server.environment.pack.rules, candidate.proposal.rule] : server.environment.pack.rules,
+      gates: candidate.proposal.kind === 'gate' ? [...server.environment.pack.gates, candidate.proposal.gate] : server.environment.pack.gates }
+    server.environment.pack = pack; server.environment.history.push(pack)
+    return { candidate, pack }
+  } },
+  'POST environment/candidates/:id/reject': { body: true, answer: ({ params, body }) => {
+    const candidate = server.environment.candidates.find(item => item.id === params.id)
+    if (!candidate) return refuse(404, 'Unknown candidate')
+    candidate.status = 'rejected'; candidate.decision = { action: 'rejected', by: body.by ?? 'operator', at: '2026-09-23T00:00:00Z' }
+    return candidate
+  } },
+  'POST environment/rollback': { body: true, answer: ({ body }) => {
+    const target = server.environment.history.find(item => item.revision === body.revision)
+    if (!target) return refuse(404, 'Unknown pack revision')
+    const pack = { ...target, revision: server.environment.pack.revision + 1, source: 'rollback' as const, rollbackOf: target.revision }
+    server.environment.pack = pack; server.environment.history.push(pack)
+    return pack
   } },
 }
 

@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { TICKET_FILTERS, type TicketFilter } from '../app/api.ts'
 import { LIMITS } from '../limits.ts'
 import { usePoll, type SettingsView, type SourceView, type StateView } from './api.ts'
-import { DisclosureRow, Icon, InfoTip, Input, Pill } from './controls.tsx'
+import { Button, DisclosureRow, Icon, InfoTip, Input, Pill } from './controls.tsx'
 import { SaveBar } from './draft.tsx'
 import { usePanel } from './provider.tsx'
 import { TicketLine } from './rows.tsx'
@@ -82,6 +82,15 @@ export function ExecutionSettings() {
     value => ({ ...value, maxWorkers: numberOf(value.maxWorkers), blockedCommands: value.blockedCommands.split(/[\s,]+/).filter(Boolean) }))
   const value = draft.value
   const edit = (next: Partial<typeof value>) => draft.edit({ ...value, ...next })
+  const editAcceptance = (next: Partial<typeof value.acceptance>) => edit({ acceptance: { ...value.acceptance, ...next } })
+  const editGate = (index: number, next: Partial<typeof value.acceptance.gates[number]>) =>
+    editAcceptance({ gates: value.acceptance.gates.map((gate, at) => at === index ? { ...gate, ...next } : gate) })
+  const addGate = () => {
+    const taken = new Set(value.acceptance.gates.map(gate => gate.id))
+    let number = value.acceptance.gates.length + 1
+    while (taken.has(`gate-${number}`)) number++
+    editAcceptance({ gates: [...value.acceptance.gates, { id: `gate-${number}`, name: 'Checks', command: 'pnpm check', timeoutSeconds: 300 }] })
+  }
   const prepare = useRef<HTMLTextAreaElement>(null)
   const insert = (key: string) => {
     const field = prepare.current
@@ -118,6 +127,28 @@ export function ExecutionSettings() {
             <Input className="dt-mono" value={value.blockedCommands} placeholder={t('blockedCommandsNone')} spellCheck={false}
               onChange={event => edit({ blockedCommands: event.target.value })} />
           </Field>
+          <Section title={t('acceptanceSettings')} hint={t('acceptanceSettingsHint')}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input type="checkbox" checked={value.acceptance.requireGates} onChange={event => editAcceptance({ requireGates: event.target.checked })} />
+              {t('requireAcceptance')}
+            </label>
+            <Hint>{t('requireAcceptanceHint')}</Hint>
+            <Hint>{t('acceptanceGatesHint')}</Hint>
+            {value.acceptance.gates.length === 0 ? <Hint>{t('acceptanceGateEmpty')}</Hint> : value.acceptance.gates.map((gate, index) => <div key={index} style={{
+              display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 2fr) 92px auto', gap: 8, alignItems: 'center' }}>
+              <Input className="dt-mono" aria-label={`${t('acceptanceGateId')} ${index + 1}`} placeholder={t('acceptanceGateId')} value={gate.id}
+                onChange={event => editGate(index, { id: event.target.value })} />
+              <Input aria-label={`${t('acceptanceGateName')} ${index + 1}`} placeholder={t('acceptanceGateName')} value={gate.name}
+                onChange={event => editGate(index, { name: event.target.value })} />
+              <Input className="dt-mono" aria-label={`${t('acceptanceGateCommand')} ${index + 1}`} placeholder={t('acceptanceGateCommand')} value={gate.command}
+                onChange={event => editGate(index, { command: event.target.value })} />
+              <Input type="number" min={1} max={1800} aria-label={`${t('acceptanceGateTimeout')} ${index + 1}`} value={gate.timeoutSeconds}
+                onChange={event => editGate(index, { timeoutSeconds: Math.max(1, Number(event.target.value) || 1) })} />
+              <Button variant="ghost" size="sm" icon={<Icon name="trash" />} aria-label={`${t('acceptanceGateRemove')} ${index + 1}`}
+                title={`${t('acceptanceGateRemove')} ${index + 1}`} onClick={() => editAcceptance({ gates: value.acceptance.gates.filter((_, at) => at !== index) })} />
+            </div>)}
+            <div><Button variant="outline" size="sm" icon={<Icon name="plus" />} onClick={addGate}>{t('acceptanceGateAdd')}</Button></div>
+          </Section>
         </div>
       </Fields>
       <SaveBar {...draft} onDiscard={draft.discard} />

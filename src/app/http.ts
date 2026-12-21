@@ -27,6 +27,7 @@ import { settingsView } from './views/settings.ts'
 import { sourcesStatus, type SetupState } from './views/sources.ts'
 import { decisionList, search, threadDetail, threadList } from './views/threads.ts'
 import { executorLoad, ticketDetail, ticketList } from './views/tickets.ts'
+import { EnvironmentError, type EnvironmentPack } from '../environment/engine.ts'
 
 export interface HttpHost {
   readonly store: Store
@@ -53,6 +54,7 @@ export interface HttpHost {
   checkSetup(): void
   requestPass(): void
   models(): Promise<ModelCatalog>
+  readonly environment: EnvironmentPack
 }
 /**
  * Represents a client-facing 400 or 404 error raised during management route parsing or lookup.
@@ -84,6 +86,7 @@ function failure(error: unknown): [number, Record<string, unknown>] {
     return [400, { error: `Invalid settings: ${issues.map(issue => issue.path).join(', ')}`, issues }]
   }
   if (error instanceof SetupError) return [400, { error: error.message, setup: error.problem }]
+  if (error instanceof EnvironmentError) return [400, { error: error.message }]
   if (error instanceof RouteError) return [error.status, { error: error.message }]
   if (error instanceof UserError) return [error.missing ? 404 : 400, { error: error.message, code: error.code, values: error.values }]
   if (error instanceof SettingsConflict || error instanceof PromptConflict) return [409, { error: error.message }]
@@ -116,7 +119,8 @@ export type StateView = ReturnType<typeof stateView>
 function ticketPage(runtime: HttpHost, id: string) {
   const detail = ticketDetail(views(runtime), id), ticket = runtime.store.tickets.get(id)
   if (!detail || !ticket) throw new RouteError(404, 'Ticket not found')
-  return { ...detail, environment: runtime.configured() ? runtime.ticketEnvironment(ticket) : [] }
+  return { ...detail, environment: runtime.configured() ? runtime.ticketEnvironment(ticket) : [],
+    acceptance: runtime.environment.acceptanceHistory(ticket.id) }
 }
 export type TicketPageView = ReturnType<typeof ticketPage>
 function promptsView(runtime: HttpHost, revision: number | undefined, offset: number) {
@@ -147,6 +151,8 @@ const PromptsQuery = z.object({ revision: count.optional(), offset: count.defaul
 const SourceBlock = z.templateLiteral(['source:', z.string().regex(/^[a-z][a-z0-9-]*$/)])
 const SettingsBlockSchema = z.union([z.enum(['policy', 'eval', 'executor']), SourceBlock])
 const SaveRequest = z.object({ value: z.unknown(), revision: z.number().int().nonnegative() })
+const EnvironmentReview = z.object({ by: z.string().trim().min(1).max(100).default('operator'), note: z.string().trim().max(1000).optional() }).strict()
+const EnvironmentRollback = EnvironmentReview.extend({ revision: z.number().int().nonnegative() }).strict()
 
 function routes(runtime: HttpHost): Routes {
   const { store } = runtime
@@ -210,6 +216,23 @@ function routes(runtime: HttpHost): Routes {
       return savePrompts(runtime, request.config, request.baseRevision, 'panel')
     },
     'POST prompts/preview': async input => runtime.prompts.preview(await promptBody(input)),
+    'GET environment': () => ({ pack: runtime.environment.active(), history: runtime.environment.history(),
+      cases: runtime.environment.cases(), candidates: runtime.environment.candidates() }),
+    'POST environment/cases': async input => runtime.environment.recordManualCase(await input.body()),
+    'POST environment/candidates': async input => runtime.environment.createCandidate(await input.body()),
+    'POST environment/candidates/:id/replay': async ({ params }) => runtime.environment.replayCandidate(params.id),
+    'POST environment/candidates/:id/approve': async ({ params, body }) => {
+      const review = EnvironmentReview.parse(await body())
+      return runtime.environment.approveCandidate(params.id, review.by, review.note)
+    },
+    'POST environment/candidates/:id/reject': async ({ params, body }) => {
+      const review = EnvironmentReview.parse(await body())
+      return runtime.environment.rejectCandidate(params.id, review.by, review.note)
+    },
+    'POST environment/rollback': async ({ body }) => {
+      const review = EnvironmentRollback.parse(await body())
+      return runtime.environment.rollback(review.revision, review.by, review.note)
+    },
   }
 }
 function decoded(segment: string): string {

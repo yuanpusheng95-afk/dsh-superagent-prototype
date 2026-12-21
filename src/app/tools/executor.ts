@@ -9,12 +9,15 @@ import type { Store } from '../store.ts'
 import { reportRelay, threadFollowedNotice } from '../notices.ts'
 import type { Sessions } from '../sessions.ts'
 import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
+import type { EnvironmentPack } from '../../environment/engine.ts'
 
 export interface ExecutorToolsHost {
   readonly engine: Pick<EngineForExecutor, 'report' | 'reply' | 'markUnrelated' | 'handback' | 'followForContext'>
   readonly store: Pick<Store, 'tickets' | 'replyStatus' | 'atomic'>
   readonly sessions: Pick<Sessions, 'relay' | 'notify'>
   readonly resources: ResourceHost
+  /** Host-side acceptance verification: a ready claim is only recorded when every effective gate passes. */
+  readonly acceptance: Pick<EnvironmentPack, 'verifyReady'>
   /** GitHub Source context whose pull-request rules govern claiming a reported PR. */
   readonly github: SourceContext
   sendReplies(): Promise<void>
@@ -86,18 +89,35 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
         const current = host.store.tickets.get(ticketId)
         if (!current || !liveTicket(current)) throw new Error('Ticket ended (PR was closed or work finished); do not resume it')
         const pull = args.pr_number != null ? await readPull(host.github, args.pr_number, signal) : undefined
+        // A worker's ready state is a claim, not an established result: verify the committed worktree with the host's gates first.
+        // Only a rejected claim stops here; non-ready states keep their existing behavior.
+        let verification: Awaited<ReturnType<EnvironmentPack['verifyReady']>> | undefined
+        if (args.state === 'ready') {
+          const assignment = current.assignments.at(-1)
+          if (!assignment || assignment.state !== 'running') throw new Error('Ready acceptance requires a running Assignment')
+          verification = await host.acceptance.verifyReady({ ticketId, assignmentId: assignment.id, summary: args.summary,
+            ...(pull ? { pullRequest: { number: pull.number, url: pull.html_url } } : {}) }, signal)
+          if (verification.status === 'rejected') {
+            // Do not record ready, relay it, or ask a human to review it; the worker gets the failing gates as the tool result.
+            return { reported: false, notification: 'internal_only', acceptance: verification,
+              next: 'Fix every failing acceptance gate, follow the environment constraints, then call orchestrator_report with state="ready" again.' }
+          }
+        }
+        const summary = verification?.status === 'verified' && verification.message
+          ? `${args.summary}\n\nHost acceptance evidence: ${verification.message}` : args.summary
         // Claim the PR, record the report, and queue the relay atomically so a rejected PR claim or invalid report leaves no partial state, and a recorded report always reaches the main Session.
         return host.store.atomic(() => {
           const refused = pull && claimPull(host.github, ticketId, pull)
           if (refused) throw new Error(refused)
-          const report = { state: args.state, summary: args.summary, ...(args.human_action !== undefined ? { question: args.human_action } : {}),
+          const report = { state: args.state, summary, ...(args.human_action !== undefined ? { question: args.human_action } : {}),
             ...(args.question_for_trigger_id ? { askedBy: args.question_for_trigger_id } : {}),
             ...(args.reply_to_trigger_id ? { answers: args.reply_to_trigger_id } : {}) }
           const updated = host.engine.report(ticketId, report)
           const relay = reportRelay(updated, report)
           if (relay) host.sessions.relay(relay.id, relay.text)
           const notification = relay ? 'orchestrator' : 'internal_only'
-          return { reported: true, notification, ...(updated.attention ? { attention: updated.attention } : {}) }
+          return { reported: true, notification, ...(updated.attention ? { attention: updated.attention } : {}),
+            ...(verification ? { acceptance: verification } : {}) }
         })
       },
     }),

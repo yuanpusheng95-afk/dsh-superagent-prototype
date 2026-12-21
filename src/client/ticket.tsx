@@ -166,6 +166,17 @@ export function TicketPage({ id }: { id: string }) {
       {/* A single Assignment adds nothing beyond the status line; list Assignments only once work has been resumed or handed over. */}
       {data.assignments.length > 1 && <Details icon="queue" title={`${t('term.assignment')} · ${data.assignments.length}`} open><Assignments
         ticket={data} /></Details>}
+      {data.acceptance.length > 0 && <Details icon="shield" title={`${t('envAcceptanceEvidence')} · ${data.acceptance.length}`} open>
+        <ul className="dt-list">{data.acceptance.slice().reverse().slice(0, 8).map(item => <li key={item.id}>
+          <Tag tone={item.status === 'verified' ? 'success' : item.status === 'rejected' ? 'danger' : 'neutral'}>{t(`envAcceptanceStatus.${item.status}`)}</Tag>
+          {' '}<When at={item.finishedAt} />{item.commit && <> · <code className="dt-mono">{item.commit.slice(0, 12)}</code></>}
+          <div className="dt-hint">{item.message ?? item.reason ?? ''}</div>
+          {item.gates.map(gate => <div key={gate.gateId} className="dt-hint">
+            {gate.status === 'passed' ? '✓' : '✗'} {gate.name}: {gate.status} · {gate.durationMs}ms · {gate.command}
+            {gate.status !== 'passed' && (gate.stderrTail || gate.stdoutTail) && <pre className="dt-mono" style={{ whiteSpace: 'pre-wrap' }}>{(gate.stderrTail || gate.stdoutTail).slice(-1500)}</pre>}
+          </div>)}
+        </li>)}</ul>
+      </Details>}
       {data.environment.length > 0 && <Details icon="settings" title={t('term.environment')}>
         <table className="dt-table"><tbody>{data.environment.map(variable => <tr key={variable.key} title={localized(t,
           variable.description)}>

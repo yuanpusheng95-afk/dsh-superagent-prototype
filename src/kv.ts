@@ -6,6 +6,7 @@ import type { PromptVersion } from './app/prompts.ts'
 import type { SettingsVersion } from './app/store.ts'
 import type { SettingsSave } from './policy.ts'
 import type { Retry } from './sources/github.ts'
+import type { AcceptanceEvidence, EnvironmentCandidate, EnvironmentCase, EnvironmentPackRevision } from './environment/model.ts'
 
 /** Key of a KV record whose value has type `V`; a plain string represents an untyped key. */
 export type Key<V> = string & { readonly __value?: V }
@@ -55,4 +56,14 @@ export const KV = {
   feishu: { chats: record<Record<string, boolean>>('feishu-chats'), history: family<string, [chat: string]>('feishu-history:'),
     topics: family<Record<string, string>, [chat: string]>('feishu-history-threads:'),
     seen: family<string[], [thread: string]>('thread-seen:'), initialized: family<boolean, [thread: string]>('thread-initialized:') },
+  /** Coding Environment Pack: active immutable pack revision, recorded acceptance evidence and cases, and governed candidates. */
+  environment: {
+    packRevision: record<number>('environment:pack-revision'),
+    packVersion: family<EnvironmentPackRevision, [revision: number]>('environment:pack-version:'),
+    acceptance: family<AcceptanceEvidence[], [ticket: string]>('environment:acceptance:'),
+    cases: record<string[]>('environment:cases'),
+    case: family<EnvironmentCase, [id: string]>('environment:case:'),
+    candidates: record<string[]>('environment:candidates'),
+    candidate: family<EnvironmentCandidate, [id: string]>('environment:candidate:'),
+  },
 }

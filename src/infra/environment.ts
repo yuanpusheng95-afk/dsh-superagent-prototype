@@ -134,6 +134,41 @@ export async function runAsWorker(subprocess: SubprocessRuntime, argv: string[],
   throw new CliError(read(handle.collected.stderr).trim() || `${argv.join(' ')} ${ended}`, undefined, exitCode ?? undefined)
 }
 
+/** Captured result of a worker-context command; unlike `runAsWorker`, non-zero exits and signals are returned as evidence instead of thrown. */
+export interface CapturedCommand {
+  exitCode: number | null
+  stdout: string
+  stderr: string
+  stdoutTruncated: boolean
+  stderrTruncated: boolean
+  /** Transport or spawn failure, distinct from an ordinary non-zero exit. */
+  error?: string
+}
+/** Spawns a command through the worker subprocess runtime and returns both output streams and its exit status. */
+export async function captureAsWorker(subprocess: SubprocessRuntime, argv: string[], cwd: string, signal: AbortSignal,
+  env?: Record<string, string>, limits: { stdout?: number; stderr?: number } = {}): Promise<CapturedCommand> {
+  let handle: ReturnType<SubprocessRuntime['spawn']>
+  try {
+    handle = subprocess.spawn({ argv, cwd, graceMs: 2000, signal, ...env ? { env } : {},
+      stdio: { stdin: 'ignore', stdout: { maxBytes: limits.stdout ?? 1 << 20 }, stderr: { maxBytes: limits.stderr ?? 1 << 18 } } })
+  } catch (error) {
+    return { exitCode: null, stdout: '', stderr: '', stdoutTruncated: false, stderrTruncated: false, error: error instanceof Error ? error.message : String(error) }
+  }
+  let exitCode: number | null = null
+  let error: string | undefined
+  try {
+    const done = await handle.done
+    exitCode = done.exitCode ?? null
+  } catch (cause) {
+    error = cause instanceof Error ? cause.message : String(cause)
+  }
+  const read = (reader: SubprocessOutputReader | undefined) => reader?.readFrom(0) ?? { text: '', lossy: false }
+  const stdout = read(handle.collected.stdout)
+  const stderr = read(handle.collected.stderr)
+  return { exitCode, stdout: stdout.text, stderr: stderr.text, stdoutTruncated: stdout.lossy, stderrTruncated: stderr.lossy,
+    ...(error === undefined ? {} : { error }) }
+}
+
 /** Verifies that worker git invocations resolve the deployment's GitHub credential helper. */
 export async function verifyEnvironment(deployment: Pick<Deployment, 'github' | 'stateDir'>, subprocess: SubprocessRuntime, signal: AbortSignal): Promise<void> {
   const { github, stateDir } = deployment
