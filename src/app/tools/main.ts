@@ -41,7 +41,7 @@ export interface MainToolsHost {
   quietly<T>(run: () => T): T
 }
 /** Records the superagent's own review of a ready Worker PR; only the main Session has this tool. */
-function reviewTool(host: MainToolsHost, agent: Agent): Tool {
+export function reviewTool(host: MainToolsHost, agent: Agent): Tool {
   return tool({
     name: 'orchestrator_review',
     description: 'Record your review of a ready Worker PR after ticket/<ticket_id>/result and github/pulls/<pr_number>/files. '

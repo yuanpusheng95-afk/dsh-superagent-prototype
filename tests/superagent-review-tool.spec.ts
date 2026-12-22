@@ -1,0 +1,52 @@
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { expect, it } from 'vitest'
+import { reviewTool, type MainToolsHost } from '../src/app/tools/main.ts'
+import { reviewsForTicket } from '../src/reviews.ts'
+
+const head = '62b1b4d6c6888602389c8ea366d0a9340fa25317'
+it('request_changes records the head-bound review and wakes the Worker with actionable findings', async () => {
+  const ticket = { id: 'ticket-1', execution: { directory: '/tmp/ticket-1' } }
+  let history: unknown[] = []
+  let noted: { id: string; text: string } | undefined
+  let passes = 0
+  const store = {
+    tickets: new Map([['ticket-1', ticket]]),
+    get: (key: string) => key === 'review-record:ticket-1' ? history : undefined,
+    set: (key: string, value: unknown) => { if (key === 'review-record:ticket-1') history = value as unknown[] },
+    atomic: <T>(run: () => T) => run(),
+  }
+  const host = {
+    store,
+    acceptance: {
+      latestAcceptance: () => ({ id: 'accept-1', status: 'verified', commit: head, pullRequest: { number: 13, url: 'https://example.test/13' },
+        gates: [{ gateId: 'repo-check', status: 'passed', command: 'pnpm check' }] }),
+      effectiveGates: () => [{ id: 'repo-check', command: 'pnpm check' }],
+    },
+    commands: {
+      api: async () => ({ number: 13, state: 'open', draft: false, title: 'Test PR', user: { login: 'yuanps' }, head: { sha: head }, base: { ref: 'main' } }),
+      deployment: { repository: 'acme/widgets', github: { login: 'yuanps' } },
+    },
+    engine: { note: (id: string, text: string) => { noted = { id, text } } },
+    requestPass: () => { passes++ },
+  } as unknown as MainToolsHost
+  const review = reviewTool(host, { id: 'orchestrator-main' } as Agent)
+  const result = await review.execute({ ticket_id: 'ticket-1', head, verdict: 'request_changes', summary: 'The regression test is missing.',
+    findings: [{ path: 'src/retry.ts', line: 12, message: 'Add a test that fails without this fix.' }] }, new AbortController().signal)
+  expect(result).toMatchObject({ recorded: true, verdict: 'request_changes', worker_notified: true })
+  expect(noted?.id).toBe('ticket-1')
+  expect(noted?.text).toContain('Superagent review requested changes')
+  expect(noted?.text).toContain('src/retry.ts:12')
+  expect(passes).toBe(1)
+  expect(reviewsForTicket(store as never, 'ticket-1')).toMatchObject([{ verdict: 'request_changes', head, sessionId: 'orchestrator-main', hostAcceptanceId: 'accept-1' }])
+})
+
+it('refuses to record a review when the head does not match verified host acceptance', async () => {
+  const host = {
+    store: { tickets: new Map([['ticket-1', { id: 'ticket-1', execution: { directory: '/tmp/ticket-1' } }]]) },
+    acceptance: { latestAcceptance: () => ({ id: 'accept-1', status: 'verified', commit: 'a'.repeat(40), pullRequest: { number: 13 },
+      gates: [{ gateId: 'repo-check', status: 'passed', command: 'pnpm check' }] }), effectiveGates: () => [{ id: 'repo-check', command: 'pnpm check' }] },
+  } as unknown as MainToolsHost
+  const review = reviewTool(host, { id: 'orchestrator-main' } as Agent)
+  await expect(review.execute({ ticket_id: 'ticket-1', head, verdict: 'approve', summary: 'Looks good.' }, new AbortController().signal))
+    .rejects.toThrow('does not match the verified host acceptance head')
+})

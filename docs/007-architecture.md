@@ -449,6 +449,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/panel-duty.spec.tsx` | The Duty Desk over the fake management API: overview decision brief, ticket dossier evidence, work, sources, standards approval, and opening the real main Session |
 | `tests/copy-review-merge.spec.ts` | The deterministic copy-fix reviewer: exact Issue-template parsing and its one-literal-substitution verification |
 | `tests/reviews.spec.ts` | The superagent review record: head-bound schema and latest-review-for-head selection |
+| `tests/superagent-review-tool.spec.ts` | The main-session `orchestrator_review` tool: request_changes note delivery and head/host mismatch refusal |
 | `tests/host-gate.spec.ts` | The merge-side host-acceptance evidence guard: exact PR, head, active gate set and commands |
 | `tests/merge-cli.spec.ts` | Host mechanical merge CLI execution: exit-status evidence, output capture and fail-closed missing CLI |
 | `tests/code-merge.spec.ts` | The evidence-gated merge reviewer guard: approval at the exact head, stale approvals, later change requests and missing votes |
