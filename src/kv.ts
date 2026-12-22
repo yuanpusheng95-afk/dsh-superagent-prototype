@@ -7,6 +7,7 @@ import type { SettingsVersion } from './app/store.ts'
 import type { SettingsSave } from './policy.ts'
 import type { Retry } from './sources/github.ts'
 import type { AcceptanceEvidence, EnvironmentCandidate, EnvironmentCase, EnvironmentPackRevision } from './environment/model.ts'
+import type { SuperagentReview } from './reviews.ts'
 
 /** Key of a KV record whose value has type `V`; a plain string represents an untyped key. */
 export type Key<V> = string & { readonly __value?: V }
@@ -66,4 +67,6 @@ export const KV = {
     candidates: record<string[]>('environment:candidates'),
     candidate: family<EnvironmentCandidate, [id: string]>('environment:candidate:'),
   },
+  /** Superagent review decisions, per Ticket, newest last. */
+  reviews: { ticket: family<SuperagentReview[], [ticket: string]>('review-record:') },
 }

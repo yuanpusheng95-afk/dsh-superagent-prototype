@@ -34,9 +34,36 @@ export function checkHostAcceptance({ prNumber, head, dbPath = defaultStateDb() 
     const pack = JSON.parse(packRow.value)
     const rows = db.prepare("SELECT value FROM kv WHERE key LIKE 'environment:acceptance:%'").all()
     const records = rows.flatMap(row => { try { const parsed = JSON.parse(row.value); return Array.isArray(parsed) ? parsed : [] } catch { return [] } })
-    return { ...hostAcceptanceVerdict(records, pack.gates, prNumber, head, revision), revision }
+    const verdict = hostAcceptanceVerdict(records, pack.gates, prNumber, head, revision)
+    if (!verdict.verified) return { ...verdict, revision }
+    const ticketRow = db.prepare('SELECT value FROM ticket WHERE id = ?').get(verdict.ticketId)
+    let directory
+    if (ticketRow) { try { directory = JSON.parse(ticketRow.value).execution?.directory } catch {} }
+    return { ...verdict, revision, ...(directory ? { directory } : {}) }
   } catch (error) {
     return { verified: false, reason: `could not read host acceptance evidence: ${error instanceof Error ? error.message : String(error)}` }
+  } finally {
+    try { db?.close() } catch {}
+  }
+}
+/** The latest superagent review recorded for a ticket at an exact head. */
+export function reviewDecisionForHead(history, head) {
+  const latest = Array.isArray(history) ? history.filter(item => item?.head === head).at(-1) : undefined
+  return latest ? { verdict: latest.verdict, reviewId: latest.id, sessionId: latest.sessionId, summary: latest.summary } : undefined
+}
+export function readReviewDecision({ ticketId, head, dbPath = defaultStateDb() }) {
+  let db
+  try {
+    if (!existsSync(dbPath)) return { approved: false, reason: `orchestrator state database not found at ${dbPath}` }
+    db = new DatabaseSync(dbPath, { readOnly: true })
+    const row = db.prepare('SELECT value FROM kv WHERE key = ?').get(`review-record:${ticketId}`)
+    const history = row ? JSON.parse(row.value) : []
+    const decision = reviewDecisionForHead(history, head)
+    if (!decision) return { approved: false, reason: `no superagent review recorded for ticket ${ticketId} at ${head}` }
+    if (decision.verdict !== 'approve') return { approved: false, reason: `latest superagent review for ${head} is ${decision.verdict}` }
+    return { approved: true, reviewId: decision.reviewId, sessionId: decision.sessionId }
+  } catch (error) {
+    return { approved: false, reason: `could not read superagent review evidence: ${error instanceof Error ? error.message : String(error)}` }
   } finally {
     try { db?.close() } catch {}
   }

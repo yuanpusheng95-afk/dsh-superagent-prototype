@@ -240,6 +240,7 @@ function DutyDossier({ id }: { id: string }) {
   const language = LANG(t)
   const mark = ticketMark(t, detail)
   const sortedAcceptance = detail.acceptance.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const reviews = detail.reviews.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const latest = sortedAcceptance[0]
   const pr = sortedAcceptance.flatMap(item => item.pullRequest ? [item.pullRequest] : [])[0]
   const githubChannel = detail.channels.find(item => item.source === 'github')
@@ -260,6 +261,8 @@ function DutyDossier({ id }: { id: string }) {
   sortedAcceptance.forEach(item => events.push({ at: item.createdAt, title: t('duty.trailAcceptance', { state: t(`duty.acceptance.${item.status}`) }),
     meta: item.gates.length > 0 ? t('duty.trailGateCount', { count: String(item.gates.length) }) : undefined,
     tone: item.status === 'verified' ? 'mint' : item.status === 'rejected' ? 'red' : 'amber', icon: 'shield' }))
+  reviews.forEach(item => events.push({ at: item.createdAt, title: t('duty.trailReview', { verdict: item.verdict === 'approve' ? t('duty.reviewApprove') : t('duty.reviewRequestChanges') }),
+    meta: short(item.head, 12), tone: item.verdict === 'approve' ? 'mint' : 'amber', icon: item.verdict === 'approve' ? 'review' : 'alert' }))
   if (detail.ended) events.push({ at: detail.ended.at, title: t('duty.trailEnded', { outcome: valueLabel(t, 'outcome', detail.ended.outcome) }),
     icon: 'stop' })
   events.sort((a, b) => a.at.localeCompare(b.at))
@@ -289,7 +292,18 @@ function DutyDossier({ id }: { id: string }) {
             <span className="d-evidence-badge"><Icon name={item.status === 'verified' ? 'check' : item.status === 'rejected' ? 'close' : 'clock'} size={12} />{t(`duty.acceptance.${item.status}`)}</span>
             {item.commit && <span className="d-pill" data-tone={item.status === 'verified' ? 'ok' : item.status === 'rejected' ? 'error' : 'plain'}>{short(item.commit, 12)}</span>}
             <span className="d-evidence-time">{when(item.createdAt, language)}</span></div><p className="d-evidence-summary">{acceptanceText(t, item)}</p>
-            {item.gates.length > 0 && <GateRows item={item} />}</article>)}</section></main>
+            {item.gates.length > 0 && <GateRows item={item} />}</article>)}</section>
+      <section className="d-section"><div className="d-section-heading"><h2>{t('duty.superagentReview')}</h2><span>{t('duty.reviewCount', { count: String(reviews.length) })}</span></div>
+        {reviews.length === 0 ? <div className="d-empty"><span className="d-empty-mark"><Icon name="review" size={15} /></span><div><strong>{t('duty.noReview')}</strong></div></div>
+          : reviews.map(review => <article className="d-evidence" data-state={review.verdict === 'approve' ? 'verified' : 'rejected'} key={review.id}>
+            <div className="d-evidence-head"><span className="d-evidence-badge"><Icon name={review.verdict === 'approve' ? 'check' : 'close'} size={12} />{review.verdict === 'approve' ? t('duty.reviewApprove') : t('duty.reviewRequestChanges')}</span>
+              <span className="d-pill" data-tone={review.verdict === 'approve' ? 'ok' : 'error'}>{short(review.head, 12)}</span><span className="d-evidence-time">{when(review.createdAt, language)}</span></div>
+            <p className="d-evidence-summary">{review.summary}</p>
+            {review.findings.length > 0 && <ul className="d-review-findings">{review.findings.map((finding, index) => <li key={index}>
+              {finding.path ? `${finding.path}${finding.line ? `:${finding.line}` : ''}: ` : ''}{finding.message}</li>)}</ul>}
+            <button type="button" className="d-btn d-btn-quiet d-btn-sm" onClick={() => { void openSession(review.sessionId).catch(failure => { notify(errorText(failure)) }) }}>
+              <Icon name="spark" size={12} />{t('duty.openReviewSession')}</button>
+          </article>)}</section></main>
       <aside className="d-side-stack"><div className="d-side-block"><div className="d-side-label">{t('duty.deliverable')}</div>
         {pr || githubUrl ? <a className="d-deliverable" href={githubUrl} target="_blank" rel="noreferrer"><div className="d-deliverable-top"><Icon name="pull" size={16} />{pr ? `PR #${pr.number}` : localized(t, githubChannel?.label) || sourceName(t, 'github')}</div>
           <div className="d-deliverable-title">{detail.title}</div><div className="d-deliverable-meta"><span>{pr ? 'GitHub PR' : t('duty.openInGithub')}</span></div></a>

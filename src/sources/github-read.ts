@@ -7,6 +7,8 @@ import type { ContextMessage, ThreadContext } from './kind.ts'
 
 const CheckSchema = z.looseObject({ name: z.string(), status: z.string(), conclusion: z.string().nullable() })
 const StatusSchema = z.looseObject({ context: z.string(), state: z.string() })
+const FileSchema = z.looseObject({ filename: z.string(), status: z.string(), additions: z.number(), deletions: z.number(),
+  patch: z.string().nullish(), previous_filename: z.string().nullish() })
 type Check = Pick<z.infer<typeof CheckSchema>, 'name' | 'status' | 'conclusion'>
 type Status = Pick<z.infer<typeof StatusSchema>, 'context' | 'state'>
 
@@ -103,19 +105,27 @@ export async function readGithub(commands: Commands, resource: string): Promise<
   // A commit's CI, such as the default branch's, which no PR names.
   const commit = /^github\/commits\/([0-9a-f]{7,40})\/checks$/.exec(resource)
   if (commit) return pullChecks(commands, commit[1]!)
-  const match = /^github\/(issues|pulls)\/([1-9]\d*)(?:\/(comments|reviews|checks|thread)(?:\/([1-9]\d*))?)?$/.exec(resource)
+  const match = /^github\/(issues|pulls)\/([1-9]\d*)(?:\/(comments|reviews|checks|files|thread)(?:\/([1-9]\d*))?)?$/.exec(resource)
   if (!match) {
-    throw new Error('Use github/issues/<number>, github/pulls/<number>, or append /comments/<page>, /reviews/<page>, /thread/<comment-id> or /checks; or github/commits/<sha>/checks')
+    throw new Error('Use github/issues/<number>, github/pulls/<number>, or append /comments/<page>, /reviews/<page>, /files/<page>, /thread/<comment-id> or /checks; or github/commits/<sha>/checks')
   }
   const [, kind, number, section, page = '1'] = match
   if (kind === 'issues' && (section === 'reviews' || section === 'checks' || section === 'thread')) {
     throw new Error('Reviews, review threads and checks require a pull request')
   }
+  if (kind === 'issues' && section === 'files') throw new Error('Changed files require a pull request')
   const path = `${kind}/${number}`
   if (section === 'checks') {
     if (match[4]) throw new Error('Checks do not take a page number')
     const pr = await commands.api(z.looseObject({ head: z.looseObject({ sha: z.string() }) }), path)
     return pullChecks(commands, pr.head.sha)
+  }
+  if (section === 'files') {
+    const page = Number(match[4] ?? '1')
+    const listed = validItems(FileSchema, await commands.api(z.array(z.unknown()), `${path}/files?per_page=100&page=${page}`))
+    const files = listed.map(file => ({ filename: file.filename, status: file.status, additions: file.additions, deletions: file.deletions,
+      ...(file.previous_filename ? { previous_filename: file.previous_filename } : {}), ...(file.patch ? { patch: file.patch } : {}) }))
+    return { files, ...listed.length === 100 ? { next_resource: `github/pulls/${number}/files/${page + 1}` } : {} }
   }
   if (section === 'thread') {
     if (!match[4]) throw new Error('Name the review thread by one of its comments: github/pulls/<number>/thread/<comment-id>')

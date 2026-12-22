@@ -44,6 +44,13 @@ export const USER_ERRORS = {
   sourceNotInstalled: ['refused', 'The {source} Source kind is not installed'],
   noLabels: ['refused', 'This Source has no names to refresh'],
   nothingToSync: ['refused', 'The {source} Source\'s part of the Policy has nothing to sync from, or the Source is off or waiting for setup'],
+  reviewNeedsHostAcceptance: ['refused', 'Review requires a verified host acceptance for the current Worker head; wait for the host gate to pass first'],
+  reviewHeadMismatch: ['refused', 'The reviewed head {requested} does not match the verified host acceptance head {accepted}'],
+  reviewNeedsPullRequest: ['refused', 'Review requires a verified host acceptance recorded for a pull request'],
+  reviewNeedsCurrentHostGates: ['refused', 'The latest host acceptance does not cover every gate in the active Environment Pack; the Worker must report ready again'],
+  reviewPullNotOpen: ['refused', 'The Worker pull request is not open and non-draft'],
+  reviewPullHeadMoved: ['refused', 'The pull request head moved from {reviewed} to {current}; review the new head'],
+  reviewPullAuthor: ['refused', 'The pull request author is not the deployment\'s agent account'],
 } as const satisfies Record<string, readonly ['missing' | 'refused', string]>
 export type UserErrorCode = keyof typeof USER_ERRORS
 

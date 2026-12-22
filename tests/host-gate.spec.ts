@@ -22,3 +22,17 @@ it('fails closed on a different PR, a different head, a failed gate, a stale gat
   expect(hostAcceptanceVerdict([record()], [gate, { id: 'extra', command: 'true' }], 11, head, 4).verified).toBe(false)
   expect(hostAcceptanceVerdict([record()], [], 11, head, 4).verified).toBe(false)
 })
+
+import { reviewDecisionForHead } from '../scripts/host-gate.mjs'
+
+it('accepts only the latest superagent review for the exact head', () => {
+  const history = [
+    { id: 'r1', head: 'old-head', verdict: 'request_changes', sessionId: 'master', summary: 'Fix it' },
+    { id: 'r2', head: 'new-head', verdict: 'request_changes', sessionId: 'master', summary: 'Still missing tests' },
+    { id: 'r3', head: 'new-head', verdict: 'approve', sessionId: 'master', summary: 'Now complete' },
+  ]
+  expect(reviewDecisionForHead(history, 'new-head')).toMatchObject({ verdict: 'approve', reviewId: 'r3' })
+  expect(reviewDecisionForHead(history, 'old-head')).toMatchObject({ verdict: 'request_changes', reviewId: 'r1' })
+  expect(reviewDecisionForHead(history, 'unknown-head')).toBeUndefined()
+  expect(reviewDecisionForHead([...history, { id: 'r4', head: 'new-head', verdict: 'request_changes', sessionId: 'master', summary: 'Regression' }], 'new-head')).toMatchObject({ verdict: 'request_changes' })
+})

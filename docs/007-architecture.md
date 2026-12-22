@@ -297,6 +297,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/admission.ts` | The admission table's values, each cell's options and defaults, shared with the panel |
 | `src/limits.ts` | The limits of the values a person sets, which the settings schemas check and the panel's fields offer |
 | `src/kv.ts` | `KV`: every family of `kv` records with its key, its value's type and its owner, and the `Key` and `Family` types the Store and `SourceContext.state` take |
+| `src/reviews.ts` | Superagent review records: their head-bound schema and lookup of the latest review for a ticket and head |
 | `src/navigation.ts` | Opens a DeepSeek Harness Session from the panel once the host's catalog lists it |
 | `src/core/model.ts` | The domain types, among them the typed Ticket and `MandateBasis`, with `threadKey`, `ticketOutcome`, `reached`, `followupOwners`, `settled`, `waitsForPerson`, `liveTicket`, `runningAssignment`, `latestAssignment` and `latestReport` |
 | `src/core/ports.ts` | The ports: `Repositories`, `Policy`, `SourceScope`, `Assessor`, `Executor`, `Outbox`, and the domain events |
@@ -445,7 +446,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/panel-environment.spec.tsx` | The Environment settings group: active pack and cases, candidate replay and approval, and rollback history |
 | `tests/panel-duty.spec.tsx` | The Duty Desk over the fake management API: overview decision brief, ticket dossier evidence, work, sources, standards approval, and opening the real main Session |
 | `tests/copy-review-merge.spec.ts` | The deterministic copy-fix reviewer: exact Issue-template parsing and its one-literal-substitution verification |
-| `tests/reviewer-agent.spec.ts` | The independent Reviewer Agent's closed verdict parsing and review brief assembly |
+| `tests/reviews.spec.ts` | The superagent review record: head-bound schema and latest-review-for-head selection |
 | `tests/host-gate.spec.ts` | The merge-side host-acceptance evidence guard: exact PR, head, active gate set and commands |
 | `tests/code-merge.spec.ts` | The evidence-gated merge reviewer guard: approval at the exact head, stale approvals, later change requests and missing votes |
 | `tests/environment-replay.spec.ts` | Real git detached-worktree replay of a gate against rejected and accepted commits, followed by approval |

@@ -12,6 +12,9 @@ import { readResource, type MainResourceHost, type ResourceHost } from '../resou
 import type { Sessions } from '../sessions.ts'
 import type { Settings } from '../settings.ts'
 import type { Store } from '../store.ts'
+import type { Commands } from '../../infra/commands.ts'
+import type { EnvironmentPack } from '../../environment/engine.ts'
+import { appendReview, newReview, ReviewFindingSchema } from '../../reviews.ts'
 import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
 
 const RoutingNoteSchema = z.string().trim()
@@ -20,17 +23,70 @@ const RoutingNoteSchema = z.string().trim()
 export interface MainToolsHost {
   readonly context: Context
   readonly engine: Pick<EngineForMainSession, 'decide' | 'attach' | 'reply' | 'requestStatus' | 'note'> & EngineForPeople
-  readonly store: Pick<Store, 'tickets' | 'triggers' | 'threads' | 'atomic' | 'replyStatus' | 'settings'>
+  readonly store: Pick<Store, 'tickets' | 'triggers' | 'threads' | 'atomic' | 'replyStatus' | 'settings' | 'get' | 'set'>
   readonly prompts: Pick<Prompts, 'preview' | 'save'>
   readonly sessions: Pick<Sessions, 'status' | 'notify' | 'delivery' | 'modelRetry'>
   readonly settings: Pick<Settings, 'view' | 'block' | 'save' | 'pause' | 'sync'>
   readonly assessor: Pick<MasterAssessor, 'context' | 'read' | 'decide'>
   readonly resources: ResourceHost
+  readonly commands: Pick<Commands, 'api' | 'deployment'>
+  readonly acceptance: Pick<EnvironmentPack, 'latestAcceptance' | 'effectiveGates'>
   /** Schedules a pass to carry out work queued by an Engine command (such as an Eval or ticket resume). */
   requestPass(): void
   sendReplies(): Promise<void>
   /** Runs an Engine command initiated by the main Session without emitting self-notifications. */
   quietly<T>(run: () => T): T
+}
+/** Records the superagent's own review of a ready Worker PR; only the main Session has this tool. */
+function reviewTool(host: MainToolsHost, agent: Agent): Tool {
+  return tool({
+    name: 'orchestrator_review',
+    description: 'Record your review of a ready Worker PR after reading ticket/<ticket_id>, ticket/<ticket_id>/result and github/pulls/<pr_number>/files (or the whole diff through orchestrator_read). '
+      + 'Use verdict approve only when the change matches the request and evidence and there are no blocking findings; that records the approval needed for the mechanical merge command you run with bash. '
+      + 'Use verdict request_changes with concrete findings to send them to the Worker; it does not merge.',
+    schema: z.object({
+      ticket_id: z.string().min(1),
+      head: z.string().regex(/^[0-9a-f]{40}$/).describe('The exact PR head SHA you reviewed.'),
+      verdict: z.enum(['approve', 'request_changes']),
+      summary: z.string().trim().min(1).max(4000),
+      findings: z.array(ReviewFindingSchema).max(30).optional(),
+    }).strict(),
+    execute: async args => {
+      const ticket = host.store.tickets.get(args.ticket_id)
+      if (!ticket || ticket.ended) throw new UserError('ticketEnded')
+      const acceptance = host.acceptance.latestAcceptance(ticket.id)
+      if (!acceptance || acceptance.status !== 'verified') throw new UserError('reviewNeedsHostAcceptance')
+      if (acceptance.commit !== args.head) throw new UserError('reviewHeadMismatch', { accepted: acceptance.commit ?? 'unknown', requested: args.head })
+      const pullNumber = acceptance.pullRequest?.number
+      if (!pullNumber) throw new UserError('reviewNeedsPullRequest')
+      const effective = host.acceptance.effectiveGates()
+      if (!effective.length || !effective.every(gate => acceptance.gates.some(evidence =>
+        evidence.gateId === gate.id && evidence.status === 'passed' && evidence.command === gate.command))) {
+        throw new UserError('reviewNeedsCurrentHostGates')
+      }
+      const pull = await host.commands.api(z.looseObject({ number: z.number(), state: z.string(), draft: z.boolean().nullish(),
+        title: z.string(), user: z.object({ login: z.string() }), head: z.object({ sha: z.string() }),
+        base: z.object({ ref: z.string() }) }), `pulls/${pullNumber}`)
+      if (pull.state !== 'open' || pull.draft) throw new UserError('reviewPullNotOpen')
+      if (pull.head.sha !== args.head) throw new UserError('reviewPullHeadMoved', { reviewed: args.head, current: pull.head.sha })
+      if (pull.user.login !== host.commands.deployment.github.login) throw new UserError('reviewPullAuthor')
+      const review = newReview({ ticketId: ticket.id, prNumber: pull.number, head: args.head, verdict: args.verdict,
+        summary: args.summary, findings: args.findings ?? [], sessionId: agent.id, hostAcceptanceId: acceptance.id })
+      appendReview(host.store, review)
+      if (args.verdict === 'request_changes') {
+        const findings = (args.findings ?? []).map(item => `- ${item.path ? `${item.path}${item.line ? `:${item.line}` : ''}: ` : ''}${item.message}`)
+        host.engine.note(ticket.id, `Superagent review requested changes for PR #${pull.number} at head ${args.head}:\n${args.summary}`
+          + `${findings.length ? `\n\nBlocking findings:\n${findings.join('\n')}` : ''}\n\nFix these findings, push a new revision, and report ready again.`)
+        host.requestPass()
+        return { recorded: true, verdict: args.verdict, review_id: review.id, worker_notified: true,
+          next: 'Wait for the Worker to address the findings, push a new head, and pass the host gate again; review that new head then.' }
+      }
+      const cli = process.env.DSH_SUPERAGENT_MERGE_CLI || '/Users/zzsy/.local/bin/gh-merge'
+      return { recorded: true, verdict: args.verdict, review_id: review.id,
+        merge_command: `${cli} pr merge ${pull.number} --auto --merge --match-head-commit ${args.head} --repo ${host.commands.deployment.repository}`,
+        next: 'Run merge_command with bash now. If it fails, report the error honestly; do not claim the PR was merged.' }
+    },
+  })
 }
 /** Schedules an Engine pass to execute the recorded routing decision and formats the tool response. */
 function routed(host: MainToolsHost, result: { decision?: DecisionKind; reason: string; ticketId?: string | undefined }) {
@@ -157,6 +213,7 @@ export function mainTools(host: MainToolsHost, agent: Agent): Tool[] {
   return [
     readTool('Read one page of a resource the resource parameter lists, such as the ticket list or a ticket. Follow next_offset, and next_resource where a page names one.',
       false, (resource, offset, limit, signal) => readResource(resources, resource, offset, limit, undefined, signal)),
+    reviewTool(host, agent),
     routeTool(host),
     tool({
       name: 'orchestrator_ticket_retry',
