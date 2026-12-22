@@ -24,7 +24,7 @@ function parseArgs(argv) {
   return { number: numbers[0], options }
 }
 
-function reviewerDecision(reviews, reviewer, head) {
+export function reviewerDecision(reviews, reviewer, head) {
   const mine = reviews.filter(review => review.user?.login === reviewer && review.state !== 'PENDING' && review.state !== 'COMMENTED')
     .sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)))
   const latest = mine.at(-1)
