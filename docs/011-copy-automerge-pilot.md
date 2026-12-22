@@ -72,4 +72,4 @@ Low-risk copy-fix lane: When `/Users/zzsy/.local/bin/gh-merge` exists and is exe
 
 ## Validation
 
-The parser and exact-substitution verifier are covered by `tests/copy-review-merge.spec.ts`. The pilot was exercised against the two open copy-fix PRs (#3 and #5), which were approved, merged under the repository owner identity, and whose source Issues were closed.
+The parser and exact-substitution verifier are covered by `tests/copy-review-merge.spec.ts`. The reviewer first merged copy-fix PRs #3 and #5 and closed their source Issues. It was then exercised end to end through the new Worker path: owner-authored Issue #6 was accepted as a Ticket, the Worker opened PR #7, invoked `gh-merge` against reviewed head `300ca5b83c`; the owner identity approved that head, merged it as `eec8645da1`, and closed Issue #6. The Ticket ended with outcome `merged`.
