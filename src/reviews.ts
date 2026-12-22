@@ -26,6 +26,16 @@ export const SuperagentReviewSchema = z.object({
 export type ReviewFinding = z.infer<typeof ReviewFindingSchema>
 export type SuperagentReview = z.infer<typeof SuperagentReviewSchema>
 
+const TEST_FILE_PATH = /(?:^|\/)[^/]+\.(?:spec|test)\.(?:ts|tsx)$/
+const PRODUCTION_SOURCE_PATH = /^src\/(?:.*\/)?[^/]+\.(?:ts|tsx)$/
+/** Refusal reason when production source changed without a changed test, or undefined when the scope is allowed. */
+export function testScopeError(changedPaths: readonly string[]): string | undefined {
+  const paths = changedPaths.map(path => String(path).replaceAll('\\', '/').replace(/^\.\//, ''))
+  const production = paths.filter(path => PRODUCTION_SOURCE_PATH.test(path) && !TEST_FILE_PATH.test(path))
+  if (production.length === 0 || paths.some(path => TEST_FILE_PATH.test(path))) return undefined
+  return `PR changes production source (${production.join(', ')}) without adding or modifying a test file (*.spec.ts, *.spec.tsx, *.test.ts, *.test.tsx); refusing to approve without test-scope evidence`
+}
+
 export function newReview(input: Omit<SuperagentReview, 'id' | 'reviewer' | 'createdAt' | 'findings'> & { findings?: ReviewFinding[]; createdAt?: string }): SuperagentReview {
   const createdAt = input.createdAt ?? new Date().toISOString()
   return SuperagentReviewSchema.parse({ ...input, findings: input.findings ?? [], reviewer: 'superagent', createdAt,

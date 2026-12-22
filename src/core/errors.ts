@@ -52,6 +52,7 @@ export const USER_ERRORS = {
   reviewPullHeadMoved: ['refused', 'The pull request head moved from {reviewed} to {current}; review the new head'],
   reviewPullAuthor: ['refused', 'The pull request author is not the deployment\'s agent account'],
   mergeNeedsApproval: ['refused', 'Mechanical merge requires an approved superagent review recorded for this exact ticket and head'],
+  reviewNeedsTestForSource: ['refused', 'Review cannot approve a production source change under src/ without an added or modified test file; record request_changes with findings instead'],
 } as const satisfies Record<string, readonly ['missing' | 'refused', string]>
 export type UserErrorCode = keyof typeof USER_ERRORS
 

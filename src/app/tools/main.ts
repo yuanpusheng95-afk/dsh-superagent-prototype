@@ -14,7 +14,7 @@ import type { Settings } from '../settings.ts'
 import type { Store } from '../store.ts'
 import type { Commands } from '../../infra/commands.ts'
 import type { EnvironmentPack } from '../../environment/engine.ts'
-import { appendReview, latestReviewForHead, newReview, ReviewFindingSchema, reviewsForTicket } from '../../reviews.ts'
+import { appendReview, latestReviewForHead, newReview, ReviewFindingSchema, reviewsForTicket, testScopeError } from '../../reviews.ts'
 import type { MechanicalMergeResult } from '../merge-cli.ts'
 import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
 
@@ -72,6 +72,16 @@ export function reviewTool(host: MainToolsHost, agent: Agent): Tool {
       if (pull.state !== 'open' || pull.draft) throw new UserError('reviewPullNotOpen')
       if (pull.head.sha !== args.head) throw new UserError('reviewPullHeadMoved', { reviewed: args.head, current: pull.head.sha })
       if (pull.user.login !== host.commands.deployment.github.login) throw new UserError('reviewPullAuthor')
+      if (args.verdict === 'approve') {
+        const files: string[] = []
+        for (let page = 1; page <= 10; page++) {
+          const batch = await host.commands.api(z.array(z.looseObject({ filename: z.string() })), `pulls/${pullNumber}/files?per_page=100&page=${page}`)
+          files.push(...batch.map(file => file.filename))
+          if (batch.length < 100) break
+        }
+        const scope = testScopeError(files)
+        if (scope) throw new UserError('reviewNeedsTestForSource')
+      }
       const review = newReview({ ticketId: ticket.id, prNumber: pull.number, head: args.head, verdict: args.verdict,
         summary: args.summary, findings: args.findings ?? [], sessionId: agent.id, hostAcceptanceId: acceptance.id })
       appendReview(host.store, review)

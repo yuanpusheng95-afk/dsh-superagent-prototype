@@ -71,3 +71,25 @@ it('orchestrator_merge_pr asks the host to merge only an approved head and repor
   mergePull.mockResolvedValueOnce({ merged: false, exitCode: 1, signal: null, output: 'red-check failed' })
   await expect(merge.execute({ ticket_id: 'ticket-1', head }, new AbortController().signal)).resolves.toMatchObject({ merged: false, exit_code: 1, output_tail: 'red-check failed' })
 })
+
+it('orchestrator_review refuses approve for a src production change without a changed test', async () => {
+  const ticket = { id: 'ticket-1', execution: { directory: '/tmp/ticket-1' } }
+  let history: unknown[] = []
+  let files = [{ filename: 'src/retry.ts' }]
+  const store = { tickets: new Map([['ticket-1', ticket]]), get: (key: string) => key === 'review-record:ticket-1' ? history : undefined,
+    set: (_key: string, value: unknown) => { history = value as unknown[] }, atomic: <T>(run: () => T) => run() }
+  const host = {
+    store,
+    acceptance: { latestAcceptance: () => ({ id: 'accept-1', status: 'verified', commit: head, pullRequest: { number: 13, url: 'https://example.test/13' },
+      gates: [{ gateId: 'repo-check', status: 'passed', command: 'pnpm check' }] }), effectiveGates: () => [{ id: 'repo-check', command: 'pnpm check' }] },
+    commands: { api: async (_schema: unknown, path: string) => path === 'pulls/13' ? { number: 13, state: 'open', draft: false, title: 'Test PR',
+      user: { login: 'yuanps' }, head: { sha: head }, base: { ref: 'main' } } : files,
+    deployment: { repository: 'acme/widgets', github: { login: 'yuanps' } } },
+  } as unknown as MainToolsHost
+  const review = reviewTool(host, { id: 'orchestrator-main' } as Agent)
+  await expect(review.execute({ ticket_id: 'ticket-1', head, verdict: 'approve', summary: 'Looks fine.' }, new AbortController().signal))
+    .rejects.toThrow('without an added or modified test file')
+  files = [{ filename: 'src/retry.ts' }, { filename: 'tests/retry.spec.ts' }]
+  await expect(review.execute({ ticket_id: 'ticket-1', head, verdict: 'approve', summary: 'Looks fine.' }, new AbortController().signal))
+    .resolves.toMatchObject({ recorded: true, verdict: 'approve' })
+})

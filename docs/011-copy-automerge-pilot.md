@@ -35,6 +35,7 @@ When the host verifies a ready PR, the Worker's report reaches the existing supe
 - its latest host acceptance is `verified` and covers every gate in the active Environment Pack;
 - the accepted commit, the reviewed `head` and the open PR's current head are identical;
 - the PR belongs to the deployment's agent account.
+- for `approve`, the changed pull-request files also satisfy the test-scope rule: a production change under `src/` without an added/modified test file is refused before any approval is recorded (the reviewer should record `request_changes` with findings).
 
 The verdict is stored as a `SuperagentReview` record under `review-record:<ticket_id>` ([src/reviews.ts](../src/reviews.ts)). Every record binds the ticket, PR number, exact reviewed head, host acceptance ID, reviewer session, summary and findings. The Ticket dossier renders these records under **总管审查 / Superagent review**, including the reviewed head and a button to open the superagent session.
 
