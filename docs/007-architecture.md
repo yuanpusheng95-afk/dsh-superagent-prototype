@@ -445,6 +445,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/panel-environment.spec.tsx` | The Environment settings group: active pack and cases, candidate replay and approval, and rollback history |
 | `tests/panel-duty.spec.tsx` | The Duty Desk over the fake management API: overview decision brief, ticket dossier evidence, work, sources, standards approval, and opening the real main Session |
 | `tests/copy-review-merge.spec.ts` | The deterministic copy-fix reviewer: exact Issue-template parsing and its one-literal-substitution verification |
+| `tests/reviewer-agent.spec.ts` | The independent Reviewer Agent's closed verdict parsing and review brief assembly |
 | `tests/environment-replay.spec.ts` | Real git detached-worktree replay of a gate against rejected and accepted commits, followed by approval |
 | `tests/service-script.spec.ts` | `scripts/dsh-superagent` against fake `ps`, `tmux` and `dsh` |
 | `tests/client.spec.tsx`, `tests/navigation.spec.ts`, `tests/controls.spec.tsx` | The client plugin's registration and polling, Session navigation and route memory, the local controls, and the panel's imports, which have no cycle |

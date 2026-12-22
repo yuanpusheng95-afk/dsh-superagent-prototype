@@ -1,6 +1,13 @@
-# 011 Copy-fix auto-review pilot
+# 011 Auto-review and auto-merge pilot
 
-This document builds on [003 Execution](003-execution.md) and [009 Coding Environment Pack](009-coding-environment.md). It describes the first, deliberately narrow step toward the Magpie-style closed loop: **write → independent review → merge → close Issue** for exact copy fixes.
+This document builds on [003 Execution](003-execution.md) and [009 Coding Environment Pack](009-coding-environment.md). It describes the first steps toward the Magpie-style closed loop: **write → independent review → evidence gates → merge**.
+
+## Two lanes
+
+- **Copy-fix lane:** an exact owner-authored `Copy fix:` Issue + one-line Markdown substitution is checked deterministically and merged by the copy-scope reviewer. This remains the narrow, zero-ambiguity path.
+- **Code lane:** other PRs go through an independent Reviewer Agent, a formal `APPROVED` review at the reviewed head SHA, and a fresh full repository gate (`pnpm install --frozen-lockfile --prefer-offline && pnpm check`) on a clean snapshot of that head. Only when both hold does the merge CLI merge with the reviewed SHA pinned.
+
+The general lane is implemented by [gh-merge.mjs](../scripts/gh-merge.mjs), which tries the copy lane and otherwise runs [reviewer-agent.mjs](../scripts/reviewer-agent.mjs) and [code-merge.mjs](../scripts/code-merge.mjs). The Reviewer Agent is a separate ephemeral Codex session with read-only tools; it reads the linked Issue, PR description, diff and repository snapshot and must end with `VERDICT: APPROVE` or `VERDICT: REQUEST_CHANGES`. A missing or ambiguous verdict fails closed. Its verdict is posted from the repository-owner GitHub identity, never the Worker account. If approved, the merge CLI reruns the full gate on the exact reviewed snapshot before merging; a failed gate posts `REQUEST_CHANGES` with the output tail and does not merge.
 
 ## Scope
 
@@ -64,10 +71,10 @@ Low-risk copy-fix lane: When `/Users/zzsy/.local/bin/gh-merge` exists and is exe
 
 ## What this pilot does not yet do
 
-- It is an **independent deterministic reviewer**, not an LLM Reviewer Agent. It only handles the exact copy-fix lane above.
-- Normal PRs outside this copy-fix lane still use the generic Delivery requirements and have no merge CLI, so a person merges them unless another lane is added.
-- There is no polling daemon or GitHub Actions trigger: a future Worker calls `gh-merge` when it opens a qualifying copy-fix PR; already-open non-qualifying PRs are untouched. The repository token available to this pilot lacks the `workflow` scope, so a GitHub Actions workflow cannot be pushed from it.
-- It does not replace the host's auto-merge rules or Environment Pack gates. Before widening the lane, add host-executable gates and proven cases to the active Environment Pack; the live prototype deployment is currently on an empty r2 rollback pack.
+- The copy lane is deterministic only; general code changes use the independent Reviewer Agent above.
+- The local merge gate runs the full repository check, but the host Environment Pack is still empty (r2 rollback) and does not yet hold per-package mandatory gates. Before expanding to higher-risk packs, populate the active pack with executable gates and replay cases.
+- The Reviewer Agent uses the local Codex CLI/model and is read-only; it does not run mutating checks itself.
+- There is no polling daemon or GitHub Actions trigger: a Worker calls `gh-merge` when it opens a PR. The repository token available to this pilot lacks the `workflow` scope, so a GitHub Actions workflow cannot be pushed from it.
 - It does not yet include release automation or Magpie's nightly retrospective loop. Environment Pack cases and replay already give the review loop a place to record evidence; a scheduled reviewer and automatic rule promotion remain future work.
 
 ## Validation

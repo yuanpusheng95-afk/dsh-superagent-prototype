@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+// Evidence-gated merge for the general coding lane. Requires an APPROVED review at the current head,
+// reruns the repository checks on a clean snapshot of that head, then merges with the reviewed SHA pinned.
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const PNPM = '/Users/zzsy/Library/pnpm/pnpm'
+const GATE_COMMAND = `${PNPM} install --frozen-lockfile --prefer-offline && ${PNPM} check`
+const GATE_TIMEOUT_MS = 360_000
+
+function parseArgs(argv) {
+  const numbers = []
+  const options = { configDir: process.env.COPY_REVIEWER_GH_CONFIG || `${process.env.HOME}/.config/gh` }
+  for (let i = 0; i < argv.length; i++) {
+    const value = argv[i]
+    if (value.startsWith('--')) options[value.slice(2)] = argv[++i]
+    else if (/^\d+$/.test(value)) numbers.push(Number(value))
+    else throw new Error(`Unknown argument: ${value}`)
+  }
+  if (numbers.length !== 1 || !options.repo) throw new Error('Usage: node scripts/code-merge.mjs <pr> --repo owner/name --head sha [--reviewer login] [--author login]')
+  return { number: numbers[0], options }
+}
+
+function reviewerDecision(reviews, reviewer, head) {
+  const mine = reviews.filter(review => review.user?.login === reviewer && review.state !== 'PENDING' && review.state !== 'COMMENTED')
+    .sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)))
+  const latest = mine.at(-1)
+  if (latest?.state === 'APPROVED' && latest.commit_id === head) return 'approved'
+  if (latest?.state === 'CHANGES_REQUESTED') return 'changes-requested'
+  return 'missing'
+}
+
+async function main() {
+  const { number, options } = parseArgs(process.argv.slice(2))
+  const repo = options.repo
+  const reviewer = options.reviewer || repo.split('/')[0]
+  const author = options.author || 'yuanps'
+  if (!options.head) throw new Error('--head is required')
+  const token = execFileSync('gh', ['auth', 'token', '--hostname', 'github.com', '--user', reviewer], {
+    env: { ...process.env, GH_CONFIG_DIR: options.configDir }, encoding: 'utf8',
+  }).trim()
+  if (!token) throw new Error(`No GitHub token for reviewer ${reviewer}`)
+  const base = `https://api.github.com/repos/${repo}`
+  const headers = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' }
+  async function json(method, path, body) {
+    const response = await fetch(`${base}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+    const text = await response.text()
+    if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${text.slice(0, 500)}`)
+    return text ? JSON.parse(text) : {}
+  }
+  const pr = await json('GET', `/pulls/${number}`)
+  if (pr.state !== 'open' || pr.draft) throw new Error(`PR #${number} is not open and non-draft`)
+  if (pr.base?.ref !== 'main') throw new Error(`PR #${number} does not target main`)
+  if (pr.user?.login !== author) throw new Error(`PR #${number} author ${pr.user?.login} is not ${author}`)
+  if (pr.head?.sha !== options.head) throw new Error(`PR #${number} head ${pr.head?.sha} is not the reviewed commit ${options.head}`)
+  if (pr.mergeable !== true || pr.mergeable_state !== 'clean') throw new Error(`PR #${number} is not cleanly mergeable (${pr.mergeable_state})`)
+  if (!pr.changed_files) throw new Error(`PR #${number} changes no files`)
+  if ((pr.additions ?? 0) + (pr.deletions ?? 0) >= 200) throw new Error(`PR #${number} changes ${pr.additions}+${pr.deletions} lines; evidence-gated auto-merge requires fewer than 200 changed lines`)
+  const reviews = await json('GET', `/pulls/${number}/reviews?per_page=100`)
+  if (reviews.some(review => review.state === 'CHANGES_REQUESTED')) throw new Error(`PR #${number} has an outstanding CHANGES_REQUESTED review`)
+  const decision = reviewerDecision(reviews, reviewer, pr.head.sha)
+  if (decision !== 'approved') throw new Error(`PR #${number} has no APPROVED review by @${reviewer} on ${pr.head.sha} (${decision})`)
+  const temp = mkdtempSync(join(tmpdir(), 'dsh-code-gate-'))
+  try {
+    const archive = join(temp, 'source.tar.gz')
+    const download = await fetch(`https://codeload.github.com/${repo}/tar.gz/${pr.head.sha}`)
+    if (!download.ok) throw new Error(`Could not download reviewed snapshot: HTTP ${download.status}`)
+    writeFileSync(archive, Buffer.from(await download.arrayBuffer()))
+    const unpack = spawnSync('tar', ['-xzf', archive, '-C', temp], { encoding: 'utf8' })
+    if (unpack.status !== 0) throw new Error(`Could not extract reviewed snapshot: ${unpack.stderr}`)
+    const root = readdirSync(temp).map(name => join(temp, name)).find(path => { try { return statSync(path).isDirectory() } catch { return false } })
+    if (!root || !existsSync(join(root, 'package.json'))) throw new Error('Reviewed snapshot has no package.json')
+    const env = { ...process.env, PATH: `/usr/local/bin:/usr/bin:/bin:/Users/zzsy/Library/pnpm:${process.env.PATH ?? ''}`, CI: '1' }
+    delete env.GIT_CONFIG_GLOBAL
+    delete env.GIT_CONFIG_NOSYSTEM
+    delete env.GIT_CONFIG_COUNT
+    delete env.GIT_CONFIG_PARAMETERS
+    const started = Date.now()
+    const gate = spawnSync('/bin/sh', ['-c', GATE_COMMAND], { cwd: root, env, encoding: 'utf8', timeout: GATE_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024 })
+    const seconds = Math.round((Date.now() - started) / 1000)
+    const output = `${gate.stdout ?? ''}\n${gate.stderr ?? ''}`.trim()
+    if (gate.error) throw new Error(`Gate could not run: ${gate.error.message}`)
+    if (gate.status !== 0) {
+      const detail = output.slice(-3500)
+      await json('POST', `/pulls/${number}/reviews`, { commit_id: pr.head.sha, event: 'REQUEST_CHANGES',
+        body: `This is by an automated agent, not a human.\n\nEvidence gate failed for head \`${pr.head.sha}\`.\n\nCommand: \`${GATE_COMMAND}\`\nExit: ${gate.status ?? gate.signal} · ${seconds}s\n\n\`\`\`\n${detail}\n\`\`\`` })
+      throw new Error(`Gate failed for PR #${number}; posted REQUEST_CHANGES with output tail`)
+    }
+    const evidence = `This is by an automated agent, not a human.\n\nEvidence gate passed for head \`${pr.head.sha}\` in ${seconds}s.\n\n- Command: \`${GATE_COMMAND}\`\n- Result: exit 0\n- Reviewed head: \`${pr.head.sha}\``
+    await json('POST', `/issues/${number}/comments`, { body: evidence })
+    const merged = await json('PUT', `/pulls/${number}/merge`, { sha: pr.head.sha, merge_method: 'merge',
+      commit_title: `${pr.title} (#${number})`, commit_message: 'Evidence-gated merge: independent review approved; repository checks passed on the reviewed head.' })
+    if (!merged.merged) throw new Error(`GitHub refused merge: ${merged.message ?? 'unknown reason'}`)
+    console.log(`PR #${number}: Reviewer approval verified on ${pr.head.sha}; gate passed in ${seconds}s; merged as ${merged.sha}`)
+    return merged.sha
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(error => { console.error(error.message); process.exitCode = 1 })
+}
