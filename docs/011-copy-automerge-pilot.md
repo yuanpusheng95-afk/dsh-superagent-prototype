@@ -16,7 +16,7 @@ to:
 Scope: this wording change only; preserve all meaning and change nothing else.
 ```
 
-The only code change allowed is a single literal occurrence of `old sentence` replaced by `new sentence` in one `README.md` or `docs/*.md` file. No executable code, workflow, configuration, or additional file is allowed. The PR must be authored by the agent account (`yuanps` by default), cite exactly one source Issue, target `main`, and modify one Markdown file with one addition and one deletion.
+The only text change allowed is a single literal occurrence of `old sentence` replaced by `new sentence` in one `README.md` or `docs/*.md` file. No executable code, workflow, configuration, or additional file is allowed. The PR must be authored by the agent account (`yuanps` by default), cite exactly one source Issue, target `main`, and modify one Markdown file with one addition and one deletion.
 
 ## Independent reviewer and merge identity
 
