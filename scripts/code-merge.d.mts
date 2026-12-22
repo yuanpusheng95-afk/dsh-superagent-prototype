@@ -7,6 +7,7 @@ export interface PullRequestReview {
 }
 export type ReviewerDecision = 'approved' | 'changes-requested' | 'missing'
 export function reviewerDecision(reviews: PullRequestReview[], reviewer: string, head: string): ReviewerDecision
+export function outstandingChangeRequests(reviews: PullRequestReview[]): PullRequestReview[]
 export function mergeCommitIncludesHead(parents: readonly { sha?: string }[] | undefined, head: string): boolean
 export function preMergeError(input: {
   state?: string

@@ -24,10 +24,20 @@ function parseArgs(argv) {
   return { number: numbers[0], options }
 }
 
+function latestReviewsByLogin(reviews) {
+  const latest = new Map()
+  for (const review of [...reviews].filter(review => review.state && review.state !== 'PENDING' && review.state !== 'COMMENTED')
+    .sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)))) {
+    latest.set(review.user?.login ?? '', review)
+  }
+  return latest
+}
+/** Reviews still blocking the merge: only the latest substantive review of each reviewer counts after a resubmission. */
+export function outstandingChangeRequests(reviews) {
+  return [...latestReviewsByLogin(reviews).values()].filter(review => review.state === 'CHANGES_REQUESTED')
+}
 export function reviewerDecision(reviews, reviewer, head) {
-  const mine = reviews.filter(review => review.user?.login === reviewer && review.state !== 'PENDING' && review.state !== 'COMMENTED')
-    .sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)))
-  const latest = mine.at(-1)
+  const latest = latestReviewsByLogin(reviews).get(reviewer)
   const marker = `reviewed head \`${head}\``
   if (latest?.state === 'APPROVED' && latest.commit_id === head && String(latest.body ?? '').includes(marker)) return 'approved'
   if (latest?.state === 'CHANGES_REQUESTED') return 'changes-requested'
@@ -41,7 +51,7 @@ export function preMergeError({ state, draft, headSha, mergeable, mergeableState
   if (state !== 'open' || draft) return 'PR is no longer open before merge'
   if (headSha !== reviewedHead) return `PR head changed during the evidence gate; refusing to merge (${headSha})`
   if (mergeable !== true || mergeableState !== 'clean') return `PR is not cleanly mergeable before merge (${mergeableState})`
-  if (reviews.some(review => review.state === 'CHANGES_REQUESTED')) return 'PR has a CHANGES_REQUESTED review before merge; refusing to merge'
+  if (outstandingChangeRequests(reviews).length > 0) return 'PR has an outstanding CHANGES_REQUESTED review before merge; refusing to merge'
   if (reviewerDecision(reviews, reviewer, reviewedHead) !== 'approved') return `PR has no valid @${reviewer} approval for ${reviewedHead} before merge`
   return undefined
 }
@@ -87,7 +97,7 @@ async function main() {
   if (!pr.changed_files) throw new Error(`PR #${number} changes no files`)
   if ((pr.additions ?? 0) + (pr.deletions ?? 0) >= 200) throw new Error(`PR #${number} changes ${pr.additions}+${pr.deletions} lines; evidence-gated auto-merge requires fewer than 200 changed lines`)
   const reviews = await json('GET', `/pulls/${number}/reviews?per_page=100`)
-  if (reviews.some(review => review.state === 'CHANGES_REQUESTED')) throw new Error(`PR #${number} has an outstanding CHANGES_REQUESTED review`)
+  if (outstandingChangeRequests(reviews).length > 0) throw new Error(`PR #${number} has an outstanding CHANGES_REQUESTED review`)
   const decision = reviewerDecision(reviews, reviewer, pr.head.sha)
   if (decision !== 'approved') throw new Error(`PR #${number} has no APPROVED review by @${reviewer} on ${pr.head.sha} (${decision})`)
   if (!options.workdir) throw new Error('--workdir with the checked-out PR head is required')

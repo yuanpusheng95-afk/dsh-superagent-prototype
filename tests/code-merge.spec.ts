@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mergeCommitIncludesHead, preMergeError, reviewerDecision } from '../scripts/code-merge.mjs'
+import { mergeCommitIncludesHead, outstandingChangeRequests, preMergeError, reviewerDecision } from '../scripts/code-merge.mjs'
 
 const reviewer = 'reviewer'
 const head = 'head-commit'
@@ -53,5 +53,22 @@ describe('reviewerDecision', () => {
     expect(preMergeError({ ...safe, mergeable: false, mergeableState: 'dirty' })).toContain('not cleanly mergeable')
     expect(preMergeError({ ...safe, reviews: [approval, review('CHANGES_REQUESTED', head, '2026-12-22T08:05:00Z')] })).toContain('CHANGES_REQUESTED')
     expect(preMergeError({ ...safe, reviews: [review('APPROVED', head, '2026-12-22T08:00:00Z', reviewer, 'reviewed head `old`')] })).toContain('no valid')
+  })
+
+  it('allows a resubmission after REQUEST_CHANGES: only the latest substantive review of each person governs', () => {
+    const oldHead = 'old-head'
+    const newHead = 'new-head'
+    const oldRequest = review('CHANGES_REQUESTED', oldHead, '2026-12-22T08:00:00Z')
+    const newApproval = review('APPROVED', newHead, '2026-12-22T08:10:00Z', reviewer, `reviewed head \`${newHead}\``)
+    const timeline = [oldRequest, newApproval]
+    expect(outstandingChangeRequests(timeline)).toEqual([])
+    expect(reviewerDecision(timeline, reviewer, newHead)).toBe('approved')
+    expect(preMergeError({ state: 'open', draft: false, headSha: newHead, mergeable: true, mergeableState: 'clean',
+      reviews: timeline, reviewer, reviewedHead: newHead })).toBeUndefined()
+    // Another reviewer's latest outstanding request still blocks.
+    const otherRequest = review('CHANGES_REQUESTED', newHead, '2026-12-22T08:12:00Z', 'human-reviewer')
+    expect(outstandingChangeRequests([...timeline, otherRequest])).toHaveLength(1)
+    expect(preMergeError({ state: 'open', draft: false, headSha: newHead, mergeable: true, mergeableState: 'clean',
+      reviews: [...timeline, otherRequest], reviewer, reviewedHead: newHead })).toContain('CHANGES_REQUESTED')
   })
 })
