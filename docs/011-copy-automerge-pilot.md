@@ -85,8 +85,11 @@ The next code PR exercised two more hardenings. Issue #16 → PR #17 bound the s
 
 Issue #18 → PR #19 tested the merged-result gate with main actually moving. The Worker branched at `63cb953…`; main advanced to `e7e3fb3…` before its PR was reviewed. The host gate verified PR head `79e15d2c013cbad4f01cd011b6b59998a4aa99c3` in 35.5 seconds (acceptance `e4a7c059fd11d3bfcc2d551b4f72e43b`), superagent review `43007b1fa8003c501c3ae438546319d4` approved it, and `orchestrator_merge_pr` ran a merged-result gate that merged `main` at `e7e3fb3…` into the reviewed head and passed `pnpm check` in 44 seconds. GitHub merged the PR as `ff8db214c61d2b53c4e6d598d5eee6056f88d5d4`; Issue #18 was closed automatically by the mechanical merge, and Ticket `5e5175b6392c190f05ec6c2559920cdb` ended `merged`.
 
+Issue #20 → PR #21 exercised the red-test gate on real code. The Worker extended `parseTestFailureCount` and added regression tests at head `328e6b23e00fd0a853fdfaeb0d2ab5185f8c5c1c`. Host `repo-check` verified the head in 39.8 seconds (acceptance `78470ba669b53811e58f968702f19975`), superagent review `5a13aeaf683f573a43854993c2e2e78d` approved it, and `code-merge` ran `red-check`: overlaying the changed test file on base `46c254fa99c2b47427e304f69c7540278782aa60` produced **one real test failure** on the old code; the merged-result gate then merged main at `46c254f…` and passed `pnpm check` in 44 seconds. PR #21 merged as `9f755e90a1a444760da64767fd6f05da5cb957bc`, Issue #20 closed, and Ticket `d563908c5d588a8c2ca0dbd3adb6a6d0` ended `merged`.
+
 ## What this lane does not do yet
 
 - Changes of 200 lines or more still need a human merge.
+- The red-test check runs only when a PR adds or changes test files; a production-code change with no test change is left to the superagent reviewer and is not automatically blocked. A separate break-check (intentionally mutating a branch to prove a test fires) is not automated.
 - Release automation and the Magpie nightly retrospective/rule-promotion loop are not implemented yet; Environment Pack cases, replay, approval and rollback exist, but no scheduled retrospective creates rule candidates.
 - Branch protection / GitHub required checks are not configured; the host acceptance record and superagent review are enforced by this deployment's merge CLI and recorded in its state, not by GitHub server-side branch protection.
