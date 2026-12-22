@@ -8,6 +8,10 @@ dsh-superagent is a proactive coding agent for one GitHub repository, packaged a
 
 It is also a way of working with an agent: **take as little human attention as possible, and give as much value as possible.** An agent that can act for a whole team can also waste a whole team's attention, so it acts only when asked or when a rule the team wrote allows it, and speaks only when someone must act or can use a result. [docs/000-philosophy.md](docs/000-philosophy.md) explains the principle and what it asks of the operator.
 
+## Coding review loop
+
+For code changes, a Worker reports ready rather than merging. The host Environment Pack gate verifies the exact PR head, and the existing superagent reviews the change and records its decision in the Ticket/DSH panel. The host then runs the mechanical merge only when both the verified acceptance and a recorded approval match that head.
+
 ## Setup
 
 Setup has many steps, so an agent does it with you. Ask your coding agent:
