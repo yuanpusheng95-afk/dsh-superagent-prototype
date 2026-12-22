@@ -39,10 +39,34 @@ node scripts/copy-review-merge.mjs 3 5 --repo owner/name --author yuanps --apply
 
 The reviewer expects a token for the reviewer account in `~/.config/gh` (or `--config-dir` / `COPY_REVIEWER_GH_CONFIG`). It obtains the token through `gh auth token --user <reviewer>` and never prints it.
 
+### Merge CLI for Workers
+
+[scripts/gh-merge.mjs](../scripts/gh-merge.mjs) is the Worker-facing CLI. It implements the `pr merge` call shape used by the Delivery requirements paragraph:
+
+```sh
+gh-merge pr merge <number> --auto --merge --match-head-commit <sha> --repo owner/name
+```
+
+It requires `--match-head-commit`, passes that SHA to the reviewer as `--head`, and returns non-zero unless the PR was actually verified and merged. `--disable-auto` is a no-op because this lane never leaves a pending auto-merge request: the reviewer either merges the reviewed head atomically or does nothing. Install a small wrapper with absolute paths, so it still works from a Worker shell with a minimal `PATH`:
+
+```sh
+chmod +x scripts/gh-merge.mjs scripts/copy-review-merge.mjs
+mkdir -p "$HOME/.local/bin"
+printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v node)" "$PWD/scripts/gh-merge.mjs" > "$HOME/.local/bin/gh-merge"
+chmod +x "$HOME/.local/bin/gh-merge"
+```
+
+The deployment's editable Delivery requirements then needs to name `gh-merge` and describe this lane. The live profile prompt is configuration, not repository default text: keep the default generic so other deployments without the wrapper are unaffected. In the local desktop profile the text appended to the delivery section is:
+
+```text
+Low-risk copy-fix lane: When `/Users/zzsy/.local/bin/gh-merge` exists and is executable, it is this section's merge CLI for a PR created for an open Copy fix Issue authored by the repository owner that uses the exact Change/to/Scope template. For such a PR, after the PR is ready, run `/Users/zzsy/.local/bin/gh-merge pr merge <number> --auto --merge --match-head-commit <sha> --repo $DSH_SUPERAGENT_GITHUB_REPOSITORY`. The command runs an independent deterministic copy-scope review, records its approval, and merges only if the reviewed commit and exact one-line copy change pass; that approval is the review this lane requires. Do not use `/Users/zzsy/.local/bin/gh-merge` for any other PR. Before pushing another revision, run `/Users/zzsy/.local/bin/gh-merge pr merge <number> --disable-auto --repo $DSH_SUPERAGENT_GITHUB_REPOSITORY`. When `/Users/zzsy/.local/bin/gh-merge` is not available, this section names no merge CLI and a person merges every PR.
+```
+
 ## What this pilot does not yet do
 
 - It is an **independent deterministic reviewer**, not an LLM Reviewer Agent. It only handles the exact copy-fix lane above.
-- It is not yet called automatically by a Worker. The Worker's default Delivery requirements still name no merge CLI, so a person merges normal PRs. A later step should name a dedicated merge CLI wrapper in the deployment's Delivery requirements (or install an independent reviewer bot) and make it call this script after a copy-lane PR is ready.
+- Normal PRs outside this copy-fix lane still use the generic Delivery requirements and have no merge CLI, so a person merges them unless another lane is added.
+- There is no polling daemon or GitHub Actions trigger: a future Worker calls `gh-merge` when it opens a qualifying copy-fix PR; already-open non-qualifying PRs are untouched. The repository token available to this pilot lacks the `workflow` scope, so a GitHub Actions workflow cannot be pushed from it.
 - It does not replace the host's auto-merge rules or Environment Pack gates. Before widening the lane, add host-executable gates and proven cases to the active Environment Pack; the live prototype deployment is currently on an empty r2 rollback pack.
 - It does not yet include release automation or Magpie's nightly retrospective loop. Environment Pack cases and replay already give the review loop a place to record evidence; a scheduled reviewer and automatic rule promotion remain future work.
 

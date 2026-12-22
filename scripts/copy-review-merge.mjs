@@ -62,10 +62,10 @@ function main() {
     env: { ...process.env, GH_CONFIG_DIR: options.configDir }, encoding: 'utf8',
   }).trim()
   if (!token) throw new Error(`No GitHub token for reviewer ${reviewer}`)
-  return run({ repo, owner, reviewer, author, token, numbers, apply: options.apply })
+  return run({ repo, owner, reviewer, author, token, numbers, apply: options.apply, expectedHead: options.head })
 }
 
-async function run({ repo, owner, reviewer, author, token, numbers, apply }) {
+async function run({ repo, owner, reviewer, author, token, numbers, apply, expectedHead }) {
   const base = `https://api.github.com/repos/${repo}`
   const headers = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' }
   async function api(method, path, body, accept = headers.Accept) {
@@ -80,16 +80,17 @@ async function run({ repo, owner, reviewer, author, token, numbers, apply }) {
     'application/vnd.github.raw+json')
   const results = []
   for (const number of numbers) {
-    const outcome = await reviewOne({ number, repo, owner, reviewer, author, api, json, raw, apply })
+    const outcome = await reviewOne({ number, repo, owner, reviewer, author, api, json, raw, apply, expectedHead })
     results.push(outcome)
     console.log(`#${number}: ${outcome}`)
   }
   return results
 }
 
-async function reviewOne({ number, repo, owner, reviewer, author, api, json, raw, apply }) {
+async function reviewOne({ number, repo, owner, reviewer, author, api, json, raw, apply, expectedHead }) {
   const pr = await json('GET', `/pulls/${number}`)
   if (pr.state !== 'open' || pr.draft) return 'skip: PR is not open and non-draft'
+  if (expectedHead && pr.head?.sha !== expectedHead) return `skip: PR head ${shortSha(pr.head?.sha)} does not match reviewed commit ${shortSha(expectedHead)}`
   if (pr.base?.ref !== 'main') return 'skip: PR does not target main'
   if (pr.user?.login !== author) return `skip: PR author ${pr.user?.login} is not ${author}`
   if (pr.mergeable !== true || !['clean', 'unstable'].includes(pr.mergeable_state)) return `skip: not cleanly mergeable (${pr.mergeable_state})`
@@ -147,5 +148,11 @@ async function reviewOne({ number, repo, owner, reviewer, author, api, json, raw
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch(error => { console.error(error.message); process.exitCode = 1 })
+  main().then(results => {
+    if (process.argv.includes('--apply') && results.some(result => !result.startsWith('merged as'))) process.exitCode = 1
+  }).catch(error => { console.error(error.message); process.exitCode = 1 })
+}
+
+function shortSha(value) {
+  return typeof value === 'string' ? value.slice(0, 10) : 'missing'
 }
