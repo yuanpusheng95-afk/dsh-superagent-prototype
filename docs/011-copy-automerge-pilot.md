@@ -110,6 +110,8 @@ Issue #30 → PR #31 exercised real reviewer rejection and resubmission. The Wor
 
 `scripts/nightly-review.mjs` is a read-only nightly evidence digest over a time window. It collects merged PRs and files from GitHub, reads local superagent review records and host acceptance records, and writes a Markdown report to `nightly/nightly-<date>.md` under the state directory. It flags review loops (`request_changes` before approval), rejected ready claims, missing host/review evidence, and pairs of merged PRs touching the same production/automation file as follow-up candidates. It never creates or approves rules by itself.
 
+The running lesson log lives in `LESSONS.md` at the repository root; lessons count by distinct date and should be promoted through an Environment Pack rule candidate when they recur.
+
 Run it for a window with:
 
 ```sh
