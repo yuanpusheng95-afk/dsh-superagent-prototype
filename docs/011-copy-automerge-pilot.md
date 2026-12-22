@@ -61,6 +61,7 @@ The `--disable-auto` form is retained only for compatibility; this lane never le
 - re-reads host acceptance, superagent review, PR head and mergeability immediately before merging; any change fails closed;
 - merges with the reviewed head pinned in the GitHub merge API (`sha` parameter);
 - verifies the merged PR names the same head and that the merge commit has the reviewed head as a parent; response-loss recovery only treats the PR as merged when those checks hold.
+- closes the Ticket's original GitHub Issue after the merge when it is still open, so Issue closure does not depend on a PR body keyword.
 
 The old `scripts/copy-review-merge.mjs` deterministic copy utility and its tests remain as a historical utility, but the active evidence-gated lane no longer calls it and the external `reviewer-agent` subprocess has been removed.
 
@@ -78,6 +79,10 @@ The earlier independent-reviewer pilot merged copy-fix PRs #3, #5 and #7 and the
 The host gate first caught a real no-TTY `pnpm` purge during Ticket #10's ready claim; that claim was rejected and not recorded. After `CI=true` and the r4 replay approval, Ticket #13 passed the r4 host gate in 41 seconds and was reviewed and merged through the earlier external-reviewer pilot.
 
 The superagent-native lane was exercised end to end through Issue #14 → Ticket `81c1f346874e2bf95966dae0abf4ef61` → PR #15. The Worker opened PR #15 at head `62b1b4d6c6888602389c8ea366d0a9340fa25317` and reported ready without calling a merge CLI. The host `repo-check` verified that exact head (acceptance `0e5b4222dedc3975907266445dcf06d6`, 38.8 seconds). The existing superagent main Session then read the ticket and PR files, called `orchestrator_review` with verdict `approve`, and recorded review `5a47cecfb6177fcb0551ad9f5bb8238c` bound to that head and host acceptance. It ran the returned mechanical merge command; `gh-merge` verified both records, `code-merge` re-ran the repository gate, and PR #15 merged as `d1d2295dbdf378e8589090ecf91a5933708274d9`. Issue #14 closed and the Ticket ended with outcome `merged`. No Codex reviewer process ran in this path.
+
+The next code PR exercised two more hardenings. Issue #16 → PR #17 bound the superagent approval lookup to the PR number as well as the ticket and head. Superagent review `1d4b59dbf00144a7012b01cd5b9da833` approved head `391c210b1a2da39e600251c840612e68dbefadd0`, and the superagent called `orchestrator_merge_pr` as a host tool (no shell timeout and no bash merge command). PR #17 merged as `63cb953675aa010c2f0e5c13e62367c43f71eae1`. Its PR body omitted the usual closing keyword, which exposed another gap; Issue #16 was closed manually, and `code-merge` now closes the Ticket's source Issue itself.
+
+Issue #18 → PR #19 tested the merged-result gate with main actually moving. The Worker branched at `63cb953…`; main advanced to `e7e3fb3…` before its PR was reviewed. The host gate verified PR head `79e15d2c013cbad4f01cd011b6b59998a4aa99c3` in 35.5 seconds (acceptance `e4a7c059fd11d3bfcc2d551b4f72e43b`), superagent review `43007b1fa8003c501c3ae438546319d4` approved it, and `orchestrator_merge_pr` ran a merged-result gate that merged `main` at `e7e3fb3…` into the reviewed head and passed `pnpm check` in 44 seconds. GitHub merged the PR as `ff8db214c61d2b53c4e6d598d5eee6056f88d5d4`; Issue #18 was closed automatically by the mechanical merge, and Ticket `5e5175b6392c190f05ec6c2559920cdb` ended `merged`.
 
 ## What this lane does not do yet
 
