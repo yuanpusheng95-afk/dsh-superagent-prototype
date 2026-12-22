@@ -103,7 +103,12 @@ async function main() {
   if (!hostAcceptance.verified) throw new Error(`Host acceptance is not verified for PR #${number} at ${options.head}: ${hostAcceptance.reason}`)
   const review = readReviewDecision({ ticketId: hostAcceptance.ticketId, head: options.head, prNumber: number })
   if (!review.approved) throw new Error(`No approved superagent review for PR #${number} at ${options.head}: ${review.reason}`)
-  const pr = await json('GET', `/pulls/${number}`)
+  let pr = await json('GET', `/pulls/${number}`)
+  // GitHub computes mergeability asynchronously after pushes or protection changes; a transient unknown is not a refusal.
+  for (let attempt = 0; attempt < 8 && (pr.mergeable === null || pr.mergeable === undefined || pr.mergeable_state === 'unknown'); attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    pr = await json('GET', `/pulls/${number}`)
+  }
   if (pr.state !== 'open' || pr.draft) throw new Error(`PR #${number} is not open and non-draft`)
   if (pr.base?.ref !== 'main') throw new Error(`PR #${number} does not target main`)
   if (pr.user?.login !== author) throw new Error(`PR #${number} author ${pr.user?.login} is not ${author}`)

@@ -89,7 +89,7 @@ export function reviewTool(host: MainToolsHost, agent: Agent): Tool {
   })
 }
 /** Runs the mechanical merge for an already approved superagent review; never reviews or approves. */
-function mergeTool(host: MainToolsHost): Tool {
+export function mergeTool(host: MainToolsHost): Tool {
   return tool({
     name: 'orchestrator_merge_pr',
     description: 'Mechanical merge after an approved orchestrator_review on this exact head; verifies host acceptance and the recorded review, then rechecks the merged result with main. Never replaces approval.',

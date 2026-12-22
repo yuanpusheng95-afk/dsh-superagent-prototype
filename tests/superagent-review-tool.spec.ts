@@ -1,7 +1,7 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { expect, it } from 'vitest'
-import { reviewTool, type MainToolsHost } from '../src/app/tools/main.ts'
-import { reviewsForTicket } from '../src/reviews.ts'
+import { expect, it, vi } from 'vitest'
+import { mergeTool, reviewTool, type MainToolsHost } from '../src/app/tools/main.ts'
+import { newReview, reviewsForTicket } from '../src/reviews.ts'
 
 const head = '62b1b4d6c6888602389c8ea366d0a9340fa25317'
 it('request_changes records the head-bound review and wakes the Worker with actionable findings', async () => {
@@ -49,4 +49,25 @@ it('refuses to record a review when the head does not match verified host accept
   const review = reviewTool(host, { id: 'orchestrator-main' } as Agent)
   await expect(review.execute({ ticket_id: 'ticket-1', head, verdict: 'approve', summary: 'Looks good.' }, new AbortController().signal))
     .rejects.toThrow('does not match the verified host acceptance head')
+})
+
+
+it('orchestrator_merge_pr refuses without an approved review for the exact head', async () => {
+  const store = { tickets: new Map([['ticket-1', { id: 'ticket-1', execution: { directory: '/tmp/ticket-1' } }]]), get: () => undefined }
+  const merge = mergeTool({ store, mergePull: vi.fn() } as unknown as MainToolsHost)
+  await expect(merge.execute({ ticket_id: 'ticket-1', head }, new AbortController().signal)).rejects.toThrow('requires an approved superagent review')
+})
+
+it('orchestrator_merge_pr asks the host to merge only an approved head and reports the actual result', async () => {
+  const ticket = { id: 'ticket-1', execution: { directory: '/tmp/ticket-1' } }
+  const approved = newReview({ ticketId: 'ticket-1', prNumber: 13, head, verdict: 'approve', summary: 'Looks correct.', sessionId: 'orchestrator-main', hostAcceptanceId: 'accept-1' })
+  const history = [approved]
+  const store = { tickets: new Map([['ticket-1', ticket]]), get: (key: string) => key === 'review-record:ticket-1' ? history : undefined }
+  const mergePull = vi.fn(async () => ({ merged: true, exitCode: 0, signal: null, output: 'merged as abc' }))
+  const merge = mergeTool({ store, mergePull } as unknown as MainToolsHost)
+  await expect(merge.execute({ ticket_id: 'ticket-1', head }, new AbortController().signal))
+    .resolves.toMatchObject({ merged: true, exit_code: 0, output_tail: 'merged as abc' })
+  expect(mergePull).toHaveBeenCalledWith({ prNumber: 13, head, cwd: '/tmp/ticket-1' })
+  mergePull.mockResolvedValueOnce({ merged: false, exitCode: 1, signal: null, output: 'red-check failed' })
+  await expect(merge.execute({ ticket_id: 'ticket-1', head }, new AbortController().signal)).resolves.toMatchObject({ merged: false, exit_code: 1, output_tail: 'red-check failed' })
 })
