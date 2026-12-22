@@ -10,7 +10,7 @@ It is also a way of working with an agent: **take as little human attention as p
 
 ## Coding review loop
 
-For code changes, a Worker reports ready rather than merging. The host Environment Pack gate verifies the exact PR head, and the existing superagent reviews the change and records its decision in the Ticket/DSH panel. The host then runs the mechanical merge only when both the verified acceptance and a recorded approval match that head.
+For code changes, a Worker reports ready rather than merging. The host Environment Pack gate verifies the exact PR head, and the existing superagent reviews the change and records its decision in the Ticket/DSH panel. The host then runs the mechanical merge only when both the verified acceptance and a recorded approval match that head. `main` is branch-protected: it requires an independent approving GitHub review (mirrored from the superagent approval), dismisses stale approvals on new pushes, and blocks force-pushes and deletion.
 
 ## Setup
 
