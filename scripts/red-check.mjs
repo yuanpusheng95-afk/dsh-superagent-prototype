@@ -12,8 +12,11 @@ const PNPM = '/Users/zzsy/Library/pnpm/pnpm'
 
 export function parseTestFailureCount(output) {
   const clean = String(output ?? '').replace(/\x1b\[[0-9;]*m/g, '')
-  const match = clean.match(/\bTests\s+(\d+)\s+failed\b/)
-  return match ? Number(match[1]) : 0
+  const tests = clean.match(/\bTests\s+(\d+)\s+failed\b/)
+  if (tests) return Number(tests[1])
+  if (/\bTests\s+no tests\b/.test(clean)) return 0
+  const files = clean.match(/\bTest Files\s+(\d+)\s+failed\b/)
+  return files ? Number(files[1]) : 0
 }
 
 function git(cwd, args, options = {}) {
