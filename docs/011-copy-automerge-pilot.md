@@ -66,6 +66,7 @@ Before merging, `code-merge` mirrors the recorded DSH superagent approval as a G
 - refuses any outstanding human/automated GitHub `CHANGES_REQUESTED` review (latest substantive review per reviewer wins after resubmission);
 - refuses PRs that change production source under `src/` (`src/**/*.ts`, `src/**/*.tsx`) without also adding or modifying a test file (`**/*.spec.ts`, `**/*.spec.tsx`, `**/*.test.ts`, `**/*.test.tsx`), using changed paths from `git diff --name-only <pr.base.sha>...<pr.head.sha>` in the ticket workdir and failing closed when they cannot be obtained; docs-only, tests-only and scripts-only changes stay allowed;
 - if the PR adds or modifies test files, runs `scripts/red-check.mjs`: it overlays those test files onto the PR base and requires real Vitest test failures there (a compile/import error does not count), then the merged-result gate must pass those tests on the new code;
+- if that PR also changes production `src/` code, runs `scripts/break-check.mjs`: it flips one comparison/boolean operator on changed added production lines at a time and requires the changed tests to fail on at least one such mutant (it skips cleanly when no supported operator/test pair exists);
 - creates a temporary worktree at the reviewed head, fetches the latest main, merges main into it, and only then runs `pnpm install --frozen-lockfile --prefer-offline && pnpm check` — a failure or merge conflict in that merged result blocks the merge;
 - records the tested main SHA and refuses to merge if main advanced during that gate;
 - re-reads host acceptance, superagent review, PR head and mergeability immediately before merging; any change fails closed, except that the expected pre-approval `blocked` state is accepted;
@@ -106,6 +107,6 @@ Issue #30 → PR #31 exercised real reviewer rejection and resubmission. The Wor
 ## What this lane does not do yet
 
 - Changes of 200 lines or more still need a human merge.
-- The red-test check runs only when a PR adds or changes test files; a production-code change with no test change is now refused by the mechanical merge guard, but a separate break-check (intentionally mutating a branch to prove a test fires) is not automated.
+- The red-test check runs only when a PR adds or changes test files; a production-code change with no test change is refused by the mechanical merge guard. Break-check automation covers flipped comparison/boolean operators on added production lines only; it is not a full mutation-testing engine.
 - Release automation and the Magpie nightly retrospective/rule-promotion loop are not implemented yet; Environment Pack cases, replay, approval and rollback exist, but no scheduled retrospective creates rule candidates.
 - GitHub branch protection requires one independent approving review and the required status check `dsh/superagent-evidence`, but that status is a local evidence mirror posted by the same merge tool, not an independent GitHub CI workflow; the host/review evidence still relies on the same OS user.

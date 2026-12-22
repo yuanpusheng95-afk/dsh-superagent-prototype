@@ -132,6 +132,11 @@ async function main() {
     if (red.stdout) process.stdout.write(red.stdout)
     if (red.stderr) process.stderr.write(red.stderr)
     if (red.status !== 0) throw new Error(`Red-test evidence failed for PR #${number}; nothing was merged.\n${(red.stderr || red.stdout || '').slice(-2500)}`)
+    const broken = spawnSync(process.execPath, [fileURLToPath(new URL('./break-check.mjs', import.meta.url)),
+      '--workdir', workdir, '--base', pr.base.sha, '--head', pr.head.sha], { encoding: 'utf8', timeout: 480_000, maxBuffer: 32 * 1024 * 1024 })
+    if (broken.stdout) process.stdout.write(broken.stdout)
+    if (broken.stderr) process.stderr.write(broken.stderr)
+    if (broken.status !== 0) throw new Error(`Break-check evidence failed for PR #${number}; nothing was merged.\n${(broken.stderr || broken.stdout || '').slice(-2500)}`)
   }
   const temp = mkdtempSync(join(tmpdir(), 'dsh-code-gate-'))
   const worktree = join(temp, 'repo')
