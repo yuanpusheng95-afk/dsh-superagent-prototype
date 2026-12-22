@@ -54,7 +54,7 @@ It passes the ticket's worker directory to `code-merge`; no reviewer process, Co
 
 The `--disable-auto` form is retained only for compatibility; this lane never leaves a pending auto-merge request, so it prints a no-op message and exits successfully.
 
-GitHub branch protection on `main` is enforced for administrators, requires one approving review that is not from the last pusher, dismisses stale approvals on new pushes, and blocks force pushes and deletions.
+GitHub branch protection on `main` is enforced for administrators, requires one approving review that is not from the last pusher, dismisses stale approvals on new pushes, blocks force pushes and deletions, and requires the commit status context `dsh/superagent-evidence`. `code-merge` posts that status as success on the reviewed head only after host acceptance, superagent approval, and the merged-result repository gate pass.
 
 Before merging, `code-merge` mirrors the recorded DSH superagent approval as a GitHub `APPROVED` review by the repository owner on the exact reviewed head, with the superagent review ID and host acceptance ID in the body. This is a mirror of the DSH decision, not a separate external reviewer. A protected PR initially reports mergeability as `blocked` while the required approval is missing; `code-merge` accepts that pre-approval blocked state, posts the mirror approval, and retries the GitHub merge if approval propagation is momentarily delayed.
 
@@ -102,4 +102,4 @@ The host `red-check` gate was then promoted into Environment Pack revision 5 thr
 - Changes of 200 lines or more still need a human merge.
 - The red-test check runs only when a PR adds or changes test files; a production-code change with no test change is now refused by the mechanical merge guard, but a separate break-check (intentionally mutating a branch to prove a test fires) is not automated.
 - Release automation and the Magpie nightly retrospective/rule-promotion loop are not implemented yet; Environment Pack cases, replay, approval and rollback exist, but no scheduled retrospective creates rule candidates.
-- GitHub branch protection requires one independent approving review, but no GitHub required status checks are configured, and the local host/review evidence still relies on the same OS user.
+- GitHub branch protection requires one independent approving review and the required status check `dsh/superagent-evidence`, but that status is a local evidence mirror posted by the same merge tool, not an independent GitHub CI workflow; the host/review evidence still relies on the same OS user.
