@@ -6,7 +6,7 @@ generic `teamDefaults` prompts so other deployments keep their existing policy u
 - `prompt-config.json`: prompt configuration for live revision 9. It overrides `runtime/shared`, `runtime/orchestrator`,
   `runtime/worker`, `runtime/dispatch`, `runtime/work` and the team `delivery` text. The superagent reviews with
   `orchestrator_review` and merges with `orchestrator_merge_pr`; the Worker reports ready and never merges.
-- `environment-pack.json`: the active Coding Environment Pack r7 gates (`repo-check`, `red-check`), engineering rules
+- `environment-pack.json`: the active Coding Environment Pack r8 gates (`repo-check`, `red-check`, `break-check`), engineering rules
   (`red-evidence-first`, `wait-for-superagent-review`), and replay controls. Gate/rule activation is never done by copying
   this file directly: create a candidate, replay a gate or review a rule, and approve it as operator.
 - `branch-protection.json`: the intended `main` protection: one approving review mirrored after superagent approval,

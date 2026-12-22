@@ -12,6 +12,12 @@
       "name": "Red-check: changed tests must fail on base",
       "command": "export CI=true PATH=\"/usr/local/bin:/usr/bin:/bin:/Users/zzsy/Library/pnpm:$PATH\"; base=$(git merge-base HEAD origin/main) && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS node scripts/red-check.mjs --workdir . --base \"$base\" --head HEAD",
       "timeoutSeconds": 600
+    },
+    {
+      "id": "break-check",
+      "name": "Break-check: changed tests detect mutations of added production operators",
+      "command": "export CI=true PATH=\"/usr/local/bin:/usr/bin:/bin:/Users/zzsy/Library/pnpm:$PATH\"; base=$(git merge-base HEAD origin/main) && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS /Users/zzsy/Library/pnpm/pnpm install --frozen-lockfile --prefer-offline && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS node scripts/break-check.mjs --workdir . --base \"$base\" --head HEAD",
+      "timeoutSeconds": 600
     }
   ],
   "rules": [
@@ -51,6 +57,18 @@
       "gate": "red-check",
       "kind": "human_rework",
       "title": "Red-check replay control: new test already passes on base",
+      "expect": "fail"
+    },
+    {
+      "gate": "break-check",
+      "kind": "human_accepted",
+      "title": "Break-check replay control: current main has no changed production/test pair",
+      "expect": "pass"
+    },
+    {
+      "gate": "break-check",
+      "kind": "human_rework",
+      "title": "Break-check replay control: tests ignore changed operator",
       "expect": "fail"
     }
   ]

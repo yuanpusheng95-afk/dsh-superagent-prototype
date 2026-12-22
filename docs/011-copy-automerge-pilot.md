@@ -8,7 +8,7 @@ The Worker writes and self-reviews code. The **superagent main Session** reviews
 
 ## Host-enforced repository gate
 
-The live Coding Environment Pack is **r7**. Its `repo-check` gate sets `CI=true` for non-interactive pnpm and runs:
+The live Coding Environment Pack is **r8**. Its `repo-check` gate sets `CI=true` for non-interactive pnpm and runs:
 
 ```sh
 pnpm install --frozen-lockfile --prefer-offline
@@ -99,6 +99,8 @@ Issue #18 → PR #19 tested the merged-result gate with main actually moving. Th
 Issue #20 → PR #21 exercised the red-test gate on real code. The Worker extended `parseTestFailureCount` and added regression tests at head `328e6b23e00fd0a853fdfaeb0d2ab5185f8c5c1c`. Host `repo-check` verified the head in 39.8 seconds (acceptance `78470ba669b53811e58f968702f19975`), superagent review `5a13aeaf683f573a43854993c2e2e78d` approved it, and `code-merge` ran `red-check`: overlaying the changed test file on base `46c254fa99c2b47427e304f69c7540278782aa60` produced **one real test failure** on the old code; the merged-result gate then merged main at `46c254f…` and passed `pnpm check` in 44 seconds. PR #21 merged as `9f755e90a1a444760da64767fd6f05da5cb957bc`, Issue #20 closed, and Ticket `d563908c5d588a8c2ca0dbd3adb6a6d0` ended `merged`.
 
 The host `red-check` gate was then promoted into Environment Pack revision 5 through candidate `9130ec0e4a0e221f7d2a5ad33c954d0f` after replay matched both new controls; it now runs on every ready claim together with `repo-check`.
+
+The `break-check` mutation gate was then promoted into Environment Pack revision 8 through candidate `0055f8ce819b504552c688801164fbe6` after replay matched both controls: current main with no changed production/test pair passed, and a snapshot whose changed tests ignored a mutated production operator was rejected. The host now runs `repo-check`, `red-check` and `break-check` on every ready claim.
 
 Two evidence-backed engineering rules were then approved through the rule-candidate lifecycle into revisions 6 and 7: `red-evidence-first` (base-red regression evidence for production source changes) and `wait-for-superagent-review` (Workers report ready and wait; never self-merge or bypass the host gate). They are rendered into Worker prompts by `EnvironmentPack.rulePrompt()` and recorded in the repo-managed `environment-pack.json` manifest.
 
