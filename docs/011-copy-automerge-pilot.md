@@ -62,6 +62,7 @@ Before merging, `code-merge` mirrors the recorded DSH superagent approval as a G
 
 - checks the PR is open, non-draft, targets `main`, was authored by the agent account, is mergeable (accepting a `blocked` state while the required approval is missing) and has fewer than 200 changed lines;
 - refuses any outstanding human/automated GitHub `CHANGES_REQUESTED` review (latest substantive review per reviewer wins after resubmission);
+- refuses PRs that change production source under `src/` (`src/**/*.ts`, `src/**/*.tsx`) without also adding or modifying a test file (`**/*.spec.ts`, `**/*.spec.tsx`, `**/*.test.ts`, `**/*.test.tsx`), using changed paths from `git diff --name-only <pr.base.sha>...<pr.head.sha>` in the ticket workdir and failing closed when they cannot be obtained; docs-only, tests-only and scripts-only changes stay allowed;
 - if the PR adds or modifies test files, runs `scripts/red-check.mjs`: it overlays those test files onto the PR base and requires real Vitest test failures there (a compile/import error does not count), then the merged-result gate must pass those tests on the new code;
 - creates a temporary worktree at the reviewed head, fetches the latest main, merges main into it, and only then runs `pnpm install --frozen-lockfile --prefer-offline && pnpm check` — a failure or merge conflict in that merged result blocks the merge;
 - records the tested main SHA and refuses to merge if main advanced during that gate;
@@ -76,7 +77,7 @@ The old `scripts/copy-review-merge.mjs` deterministic copy utility and its tests
 ## Regression coverage
 
 - [tests/host-gate.spec.ts](../tests/host-gate.spec.ts): host acceptance must match PR, head, active gate ids and commands; the latest superagent review for a head must be `approve`.
-- [tests/code-merge.spec.ts](../tests/code-merge.spec.ts): merge commit parent contains the reviewed head; missing superagent approval, moved head, closure, mergeability loss and outstanding change requests all refuse; resubmission uses the latest review per reviewer.
+- [tests/code-merge.spec.ts](../tests/code-merge.spec.ts): merge commit parent contains the reviewed head; missing superagent approval, moved head, closure, mergeability loss and outstanding change requests all refuse; resubmission uses the latest review per reviewer; production `src/` changes without a changed test file refuse, while src changes with tests and docs-only, tests-only or scripts-only changes stay allowed.
 - [tests/reviews.spec.ts](../tests/reviews.spec.ts): review records are bound to ticket, PR, reviewed head and host acceptance; a later approval replaces an earlier request-changes for the same head.
 - The live shell refusal was also exercised: running `gh-merge` with a state database missing host acceptance exited 1 without attempting a merge.
 
@@ -99,6 +100,6 @@ The host `red-check` gate was then promoted into Environment Pack revision 5 thr
 ## What this lane does not do yet
 
 - Changes of 200 lines or more still need a human merge.
-- The red-test check runs only when a PR adds or changes test files; a production-code change with no test change is left to the superagent reviewer and is not automatically blocked. A separate break-check (intentionally mutating a branch to prove a test fires) is not automated.
+- The red-test check runs only when a PR adds or changes test files; a production-code change with no test change is now refused by the mechanical merge guard, but a separate break-check (intentionally mutating a branch to prove a test fires) is not automated.
 - Release automation and the Magpie nightly retrospective/rule-promotion loop are not implemented yet; Environment Pack cases, replay, approval and rollback exist, but no scheduled retrospective creates rule candidates.
 - GitHub branch protection requires one independent approving review, but no GitHub required status checks are configured, and the local host/review evidence still relies on the same OS user.

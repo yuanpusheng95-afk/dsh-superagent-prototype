@@ -16,4 +16,5 @@ export function preMergeError(input: {
   reviews: PullRequestReview[]
   reviewedHead: string
   reviewApproved: boolean
+  changedPaths?: readonly string[]
 }): string | undefined
