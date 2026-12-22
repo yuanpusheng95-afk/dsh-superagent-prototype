@@ -14,3 +14,12 @@ it('requires real assertion failures on base, not compile/import failures', () =
   expect(parseTestFailureCount('Test Files 1 failed\nTests  no tests')).toBe(0)
   expect(parseTestFailureCount('error TS2304: Cannot find name')).toBe(0)
 })
+
+it('falls back to the Test Files N failed summary without a Tests N failed count', () => {
+  expect(parseTestFailureCount(' Test Files  2 failed | 1 passed (3)')).toBe(2)
+  expect(parseTestFailureCount(' Test Files  2 failed | 1 passed (3)\n      Tests  1 failed | 9 passed (11)')).toBe(1)
+})
+
+it('does not use the Test Files fallback when Tests reports no tests', () => {
+  expect(parseTestFailureCount('Test Files 1 failed\nTests  no tests')).toBe(0)
+})
