@@ -106,9 +106,19 @@ Two evidence-backed engineering rules were then approved through the rule-candid
 
 Issue #30 → PR #31 exercised real reviewer rejection and resubmission. The Worker opened head `81386f4ba8e61f060755fd886aabf3e8c81ce65e` as a comment-only `src/` change with no test change, as the request explicitly asked. Host r7 passed `repo-check` and skipped `red-check`; the superagent's approval attempt was then refused by the review-time test-scope guard, so it recorded `request_changes` (review `163cdd9a…`, findings naming the missing test evidence) and woke the Worker with the note. The Worker reported blocked with a concrete policy question; the owner answered to relocate the wording to `README.md` and revert the src edit. The Worker pushed new head `7601f26cd20ed061002cdc2dd0170e01e2656a3a` (README-only), the host gates verified it, the superagent recorded approve `33b105a0…`, and the mechanical merge merged PR #31 as `57024eb…`, closing Issue #30.
 
+## Nightly review (stage 1)
+
+`scripts/nightly-review.mjs` is a read-only nightly evidence digest over a time window. It collects merged PRs and files from GitHub, reads local superagent review records and host acceptance records, and writes a Markdown report to `nightly/nightly-<date>.md` under the state directory. It flags review loops (`request_changes` before approval), rejected ready claims, missing host/review evidence, and pairs of merged PRs touching the same production/automation file as follow-up candidates. It never creates or approves rules by itself.
+
+Run it for a window with:
+
+```sh
+node scripts/nightly-review.mjs --repo owner/name --since 2026-12-22T00:00:00Z
+```
+
 ## What this lane does not do yet
 
 - Changes of 200 lines or more still need a human merge.
 - The red-test check runs only when a PR adds or changes test files; a production-code change with no test change is refused by the mechanical merge guard. Break-check automation covers flipped comparison/boolean operators on added production lines only; it is not a full mutation-testing engine.
-- Release automation and the Magpie nightly retrospective/rule-promotion loop are not implemented yet; Environment Pack cases, replay, approval and rollback exist, but no scheduled retrospective creates rule candidates.
+- Release automation is not implemented. Nightly review currently produces the stage-1 evidence digest only; it does not yet use an agent to synthesise lessons or automatically create/replay rule candidates for operator approval.
 - GitHub branch protection requires one independent approving review and the required status check `dsh/superagent-evidence`, but that status is a local evidence mirror posted by the same merge tool, not an independent GitHub CI workflow; the host/review evidence still relies on the same OS user.
