@@ -1,5 +1,5 @@
 {
-  "packNote": "The live deployment uses the gates below. Activate gate changes through Environment Pack candidate -> real replay -> operator approval; plain file installation never bypasses that governance.",
+  "packNote": "The live deployment uses the gates and rules below. Activate changes through Environment Pack candidate -> replay/review -> operator approval; plain file installation never bypasses that governance.",
   "gates": [
     {
       "id": "repo-check",
@@ -12,6 +12,20 @@
       "name": "Red-check: changed tests must fail on base",
       "command": "export CI=true PATH=\"/usr/local/bin:/usr/bin:/bin:/Users/zzsy/Library/pnpm:$PATH\"; base=$(git merge-base HEAD origin/main) && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS node scripts/red-check.mjs --workdir . --base \"$base\" --head HEAD",
       "timeoutSeconds": 600
+    }
+  ],
+  "rules": [
+    {
+      "id": "red-evidence-first",
+      "title": "Regression tests must fail on base first",
+      "text": "For every production source change under src/, add or update a test that produces a real failure on the PR base code before it passes with the change. A compile/import error or skipped test is not red evidence. If a change is docs-only, tests-only or scripts-only, no red test is required. Never claim a red check you did not run.",
+      "enabled": true
+    },
+    {
+      "id": "wait-for-superagent-review",
+      "title": "Wait for superagent review; never self-merge",
+      "text": "After a PR is ready, report ready and stop. Do not call gh-merge, enable auto-merge, push to main, or merge the PR yourself. The superagent reviews the exact host-verified head and runs orchestrator_merge_pr. If a review note requests changes or a gate rejects, fix the evidence, push a new revision, and report ready again.",
+      "enabled": true
     }
   ],
   "replayControls": [

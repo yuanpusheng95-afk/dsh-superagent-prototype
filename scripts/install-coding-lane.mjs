@@ -40,10 +40,10 @@ try {
 
   const packRevision = Number(db.prepare("SELECT value FROM kv WHERE key = 'environment:pack-revision'").get()?.value)
   const pack = Number.isFinite(packRevision) ? JSON.parse(db.prepare('SELECT value FROM kv WHERE key = ?').get(`environment:pack-version:${packRevision}`).value) : undefined
-  if (!pack || !same(pack.gates, packManifest.gates)) {
+  if (!pack || !same(pack.gates, packManifest.gates) || !same(pack.rules, packManifest.rules)) {
     failure = true
-    console.error(`environment-pack: active pack r${packRevision ?? '?'} does not match ${join(assets, 'environment-pack.json')}; create a gate candidate, run real replay, approve it, then rerun this check`)
-  } else console.log(`environment-pack: active r${packRevision} matches repo-managed gates`)
+    console.error(`environment-pack: active pack r${packRevision ?? '?'} does not match ${join(assets, 'environment-pack.json')}; create the required gate/rule candidates, replay or review them, approve them, then rerun this check`)
+  } else console.log(`environment-pack: active r${packRevision} matches repo-managed gates and rules`)
 } catch (error) {
   failure = true
   console.error(`install-coding-lane: ${error instanceof Error ? error.message : String(error)}`)
