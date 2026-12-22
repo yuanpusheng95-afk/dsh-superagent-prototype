@@ -26,7 +26,7 @@
 @keyframes d-rise { from { opacity: 0; transform: translateY(3px); } }
 .d-kicker { display: flex; align-items: center; gap: 8px; color: var(--d-mint); font-family: var(--ds-font-family-code, Menlo, monospace); font-size: 9.5px; line-height: 15px; letter-spacing: 0.14em; font-weight: 600; text-transform: uppercase; }
 .d-hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding-top: 3px; }
-.d-display { max-width: 800px; margin: 15px 0 0; color: var(--d-text); font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Songti SC', 'Noto Serif CJK SC', Georgia, serif; font-size: clamp(34px, 4.6vw, 52px); line-height: 1.13; font-weight: 400; letter-spacing: -0.025em; }
+.d-display { max-width: 800px; margin: 15px 0 0; color: var(--d-text); font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Songti SC', 'Noto Serif CJK SC', Georgia, serif; font-size: clamp(28px, 2.8vw, 34px); line-height: 1.16; font-weight: 400; letter-spacing: -0.025em; }
 .d-display em { color: var(--d-mint); font-style: italic; }
 .d-lede { max-width: 56ch; margin: 18px 0 0; color: var(--d-text-2); font-size: 14px; line-height: 22px; }
 .d-hero-side { display: flex; flex-direction: column; align-items: flex-end; gap: 13px; flex: none; padding-top: 4px; }
@@ -264,10 +264,13 @@
 .d-brief-calm .d-brief-main::before { background: var(--d-mint); }
 .d-signal[data-tone='ok'] { color: var(--d-mint); }
 .d-signal[data-tone='ok'] i { background: var(--d-mint); }
-.d-problem-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 25px; padding: 10px 13px; border: 1px solid color-mix(in srgb, var(--d-amber) 25%, var(--d-line)); border-radius: 10px; background: var(--d-amber-soft); color: var(--d-amber); font-size: 12px; line-height: 18px; }
-.d-problem-strip > span { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
-.d-problem-strip button { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 570; cursor: pointer; }
-.d-problem-strip button:hover { text-decoration: underline; }
+.d-problem-strip { margin-top: 25px; padding: 10px 13px; border: 1px solid color-mix(in srgb, var(--d-amber) 25%, var(--d-line)); border-radius: 10px; background: var(--d-amber-soft); color: var(--d-amber); font-size: 12px; line-height: 18px; }
+.d-problem-strip > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; list-style: none; cursor: pointer; }
+.d-problem-strip > summary::-webkit-details-marker { display: none; }
+.d-problem-strip > summary > span { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.d-problem-strip > summary .d-problem-toggle { flex: none; font-weight: 570; }
+.d-problem-strip[open] > summary .d-problem-toggle svg { transform: rotate(180deg); }
+.d-problem-strip > ul { display: flex; flex-direction: column; gap: 5px; margin: 10px 0 0; padding: 10px 0 0 21px; border-top: 1px solid color-mix(in srgb, var(--d-amber) 22%, transparent); color: var(--d-text-2); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .d-problem-strip + .d-brief { margin-top: 14px; }
 .d-empty { display: flex; align-items: flex-start; gap: 12px; padding: 22px 0; color: var(--d-text-3); font-size: 12.5px; line-height: 20px; }
 .d-empty-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; border: 1px solid var(--d-line); border-radius: 9px; background: var(--d-surface); color: var(--d-text-3); }

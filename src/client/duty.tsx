@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react'
 import type { ApiResponse } from '../app/api.ts'
 import type { AcceptanceEvidence, EnvironmentCase } from '../environment/model.ts'
-import type { SourceStatusRow, TicketPageView, TicketRow } from './api.ts'
+import type { Problem, SourceStatusRow, TicketPageView, TicketRow } from './api.ts'
 import { usePoll } from './api.ts'
 import { Icon, type IconName, type TagTone } from './controls.tsx'
 import type { DeploymentForm } from './deployment.tsx'
@@ -11,7 +11,7 @@ import { ticketMark } from './marks.ts'
 import { useAction, usePanel, usePanelData } from './provider.tsx'
 import { DUTY_TABS, preferencesRoute, type DutyRoute, type DutyTab } from './route.ts'
 import { SettingsPage } from './settings.tsx'
-import { actorName, errorText, healthText, localized, readableMarkers, reasonLabel, valueLabel, when, type T } from './text.ts'
+import { actorName, errorText, healthText, localized, readableMarkers, reasonLabel, setupText, valueLabel, when, type T } from './text.ts'
 import { ConfirmButton } from './widgets.tsx'
 
 const short = (value: string | undefined, size = 12): string => !value ? '—' : value.length > size ? value.slice(0, size) : value
@@ -55,7 +55,7 @@ function DutyShell({ route, children }: { route: DutyRoute; children: ReactNode 
   return <div className="d-app">
     <header className="d-top">
       <div className="d-brand"><span className="d-brand-mark"><Icon name="spark" size={15} /></span><span className="d-brand-name">{t('title')}</span>
-        <span className="d-divider" /><span className="d-context">{repository ?? t('title')}</span></div>
+        {repository && <><span className="d-divider" /><span className="d-context">{repository}</span></>}</div>
       <nav className="d-nav" aria-label={t('title')}>{DUTY_TABS.map(value => <button key={value} type="button" className="d-nav-btn"
         aria-current={active === value ? 'page' : undefined} onClick={() => navigate({ page: value })}>{t(LABEL[value])}</button>)}
         <button type="button" className="d-nav-btn" aria-current={route.page === 'preferences' ? 'page' : undefined}
@@ -96,6 +96,22 @@ function gateMeta(t: T, gate: AcceptanceEvidence['gates'][number]): string {
   return gate.exitCode === null || gate.exitCode === undefined
     ? t('duty.gateMetaNoCode', { status, duration: String(gate.durationMs) })
     : t('duty.gateMeta', { status, duration: String(gate.durationMs), code: String(gate.exitCode) })
+}
+function problemText(t: T, problem: Problem): string {
+  switch (problem.kind) {
+    case 'setup': return t(problem.place === 'feishu' ? 'problemSetupFeishu' : 'problemSetup')
+    case 'no-source': return t('problemNoSource')
+    case 'no-allowed': return t('problemNoAllowed')
+    case 'executor-paused': return t('problemPaused')
+    case 'runtime-error': return `${t('problemRuntime', { name: valueLabel(t, 'health', problem.name) })}${problem.detail ? ` · ${problem.detail}` : ''}`
+    case 'source-error': {
+      const health = problem.source.health
+      return `${t('sourceError', { source: localized(t, problem.source.title) })} · ${health.code ? healthText(t, health) : health.detail}`
+    }
+    case 'eval-overdue': return t('problemEvalOverdue', { thread: readableMarkers(t, problem.thread.title) })
+    case 'eval-unavailable': return `${t('problemEvalUnavailable', { thread: readableMarkers(t, problem.thread.title) })}${reasonLabel(t, problem.reason) ? ` · ${reasonLabel(t, problem.reason)}` : ''}`
+    case 'outgoing': return `${t('problemReply', { source: valueLabel(t, 'source', problem.outgoing.channel.source), attempts: problem.outgoing.attempts })}${problem.outgoing.error ? ` · ${problem.outgoing.error}` : ''}`
+  }
 }
 
 function DutyHome() {
@@ -154,8 +170,9 @@ function DutyHome() {
       <p className="d-lede">{pending > 0 ? t('duty.ledeNeed', { running: String(running), queued: String(queued) }) : t('duty.ledeQuiet')}</p></div>
       <div className="d-hero-side"><button type="button" className="d-ask" disabled={!masterId} onClick={openMaster}><Icon name="spark" size={15} />{t('duty.askSupervisor')}</button>
         <span className="d-away">{t('duty.quietByDefault')}</span></div></section>
-    {data.problems.length > 0 && <div className="d-problem-strip"><span><Icon name="alert" size={14} />{t('duty.problemStrip', { count: String(data.problems.length) })}</span>
-      <button type="button" onClick={() => navigate({ page: 'overview' })}>{t('duty.openProblems')}<Icon name="chevron-right" size={13} /></button></div>}
+    {data.problems.length > 0 && <details className="d-problem-strip"><summary><span><Icon name="alert" size={14} />{t('duty.problemStrip', { count: String(data.problems.length) })}</span>
+      <span className="d-problem-toggle">{t('duty.openProblems')}<Icon name="chevron-down" size={13} /></span></summary>
+      <ul>{data.problems.map((problem, index) => <li key={`${problem.kind}-${index}`}>{problemText(t, problem)}</li>)}</ul></details>}
     {focus && why ? <article className="d-brief"><div className="d-brief-main"><div className="d-brief-top"><span className="d-signal"><i />{t('duty.needsYou', { count: String(pending) })}</span>
       {focusSource && <span className="d-source-chip"><Icon name={sourceIcon(sourceId ?? '')} size={13} />{focusSource}</span>}<span className="d-age">{when(focus.updatedAt, language)}</span></div>
       <h2 className="d-brief-title">{focus.title}</h2><p className="d-brief-why"><strong>{why.lead}</strong>{why.rest ? ` ${why.rest}` : ''}</p>
@@ -311,6 +328,7 @@ function DutySources() {
   if (!sources.data) return <StateNotice error={sources.error} onRetry={sources.reload} />
   const language = LANG(t)
   const description = (source: SourceStatusRow): string => {
+    if (source.problem) return setupText(t, source.problem)
     if (source.state === 'error') {
       const detail = source.health.map(part => healthText(t, part)).filter(Boolean).join(' · ')
       if (detail) return detail
