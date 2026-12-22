@@ -17,6 +17,7 @@ describe('mechanical merge evidence guard', () => {
 
   it('refuses missing superagent approval, a moved head, closure, dirty mergeability, or outstanding change requests', () => {
     expect(preMergeError(safe)).toBeUndefined()
+    expect(preMergeError({ ...safe, mergeableState: 'blocked' })).toBeUndefined()
     expect(preMergeError({ ...safe, reviewApproved: false })).toContain('no approved superagent review')
     expect(preMergeError({ ...safe, headSha: 'new-unreviewed-head' })).toContain('head changed')
     expect(preMergeError({ ...safe, state: 'closed' })).toContain('no longer open')

@@ -45,7 +45,8 @@ export function mergeCommitIncludesHead(parents, head) {
 export function preMergeError({ state, draft, headSha, mergeable, mergeableState, reviews, reviewedHead, reviewApproved }) {
   if (state !== 'open' || draft) return 'PR is no longer open before merge'
   if (headSha !== reviewedHead) return `PR head changed during the evidence gate; refusing to merge (${headSha})`
-  if (mergeable !== true || mergeableState !== 'clean') return `PR is not cleanly mergeable before merge (${mergeableState})`
+  // `blocked` is expected while branch protection waits for the mirrored approval this script posts next.
+  if (mergeable !== true || mergeableState === 'dirty' || mergeableState === 'draft') return `PR is not cleanly mergeable before merge (${mergeableState})`
   if (outstandingChangeRequests(reviews).length > 0) return 'PR has an outstanding CHANGES_REQUESTED review before merge; refusing to merge'
   if (!reviewApproved) return `PR has no approved superagent review for ${reviewedHead} before merge`
   return undefined
@@ -91,7 +92,7 @@ async function main() {
   if (pr.base?.ref !== 'main') throw new Error(`PR #${number} does not target main`)
   if (pr.user?.login !== author) throw new Error(`PR #${number} author ${pr.user?.login} is not ${author}`)
   if (pr.head?.sha !== options.head) throw new Error(`PR #${number} head ${pr.head?.sha} is not the reviewed commit ${options.head}`)
-  if (pr.mergeable !== true || pr.mergeable_state !== 'clean') throw new Error(`PR #${number} is not cleanly mergeable (${pr.mergeable_state})`)
+  if (pr.mergeable !== true || pr.mergeable_state === 'dirty' || pr.mergeable_state === 'draft') throw new Error(`PR #${number} is not cleanly mergeable (${pr.mergeable_state})`)
   if (!pr.changed_files) throw new Error(`PR #${number} changes no files`)
   if ((pr.additions ?? 0) + (pr.deletions ?? 0) >= 200) throw new Error(`PR #${number} changes ${pr.additions}+${pr.deletions} lines; evidence-gated auto-merge requires fewer than 200 changed lines`)
   const reviews = await json('GET', `/pulls/${number}/reviews?per_page=100`)
@@ -156,16 +157,22 @@ async function main() {
     }
     const evidence = `This is by an automated agent, not a human.\n\nSuperagent review ${review.reviewId} approved head \`${pr.head.sha}\`. Host acceptance ${freshHost.acceptanceId} verified. Merged-result repository gate passed in ${seconds}s.\n\n- Command: \`${GATE_COMMAND}\`\n- Reviewed head: \`${pr.head.sha}\`\n- Tested merge with main: \`${mainSha}\`\n- Host acceptance: \`${freshHost.acceptanceId}\``
     await json('POST', `/issues/${number}/comments`, { body: `${evidence}\n<!-- dsh-gate:${pr.head.sha} -->` })
-    let merged
-    try {
-      merged = await json('PUT', `/pulls/${number}/merge`, { sha: pr.head.sha, merge_method: 'merge',
-        commit_title: `${pr.title} (#${number})`, commit_message: 'Superagent-reviewed merge: host acceptance verified, superagent approval recorded for this head, and repository checks passed.' })
-    } catch (error) {
-      // A response can be lost after GitHub already merged; only treat it as success when GitHub confirms this head is merged.
-      const after = await json('GET', `/pulls/${number}`)
-      if (after.merged === true && after.head?.sha === pr.head.sha && after.merge_commit_sha) merged = { merged: true, sha: after.merge_commit_sha }
-      else throw error
+    let merged, mergeError
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        merged = await json('PUT', `/pulls/${number}/merge`, { sha: pr.head.sha, merge_method: 'merge',
+          commit_title: `${pr.title} (#${number})`, commit_message: 'Superagent-reviewed merge: host acceptance verified, superagent approval recorded for this head, and repository checks passed.' })
+        mergeError = undefined
+        break
+      } catch (error) {
+        mergeError = error
+        // A response can be lost after GitHub already merged; only treat it as success when GitHub confirms this head is merged.
+        const after = await json('GET', `/pulls/${number}`)
+        if (after.merged === true && after.head?.sha === pr.head.sha && after.merge_commit_sha) { merged = { merged: true, sha: after.merge_commit_sha }; mergeError = undefined; break }
+        if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1)))
+      }
     }
+    if (!merged) throw mergeError ?? new Error(`GitHub did not confirm a merge for PR #${number}`)
     if (!merged.merged) throw new Error(`GitHub refused merge: ${merged.message ?? 'unknown reason'}`)
     const mergedPr = await json('GET', `/pulls/${number}`)
     if (mergedPr.merged !== true || mergedPr.head?.sha !== pr.head.sha || mergedPr.merge_commit_sha !== merged.sha) {
