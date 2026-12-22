@@ -4,7 +4,7 @@ This document builds on [000 Philosophy](000-philosophy.md), [001 Domain model](
 
 ## Why this layer exists
 
-A Worker saying `ready` is a claim, not a verified result. A Workflow that only records the claim turns the approval queue into the quality system. The Coding Environment Pack moves repeatable checks out of prompt text and into host-run gates, then records what happened as cases that can justify future changes to the environment.
+A Worker reporting `ready` is a claim, not a verified result. A Workflow that only records the claim turns the approval queue into the quality system. The Coding Environment Pack moves repeatable checks out of prompt text and into host-run gates, then records what happened as cases that can justify future changes to the environment.
 
 The layers stay separate:
 
