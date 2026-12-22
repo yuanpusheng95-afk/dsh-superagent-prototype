@@ -41,14 +41,30 @@ export function outstandingChangeRequests(reviews) {
 export function mergeCommitIncludesHead(parents, head) {
   return Array.isArray(parents) && parents.some(parent => parent?.sha === head)
 }
+const TEST_FILE = /(?:^|\/)[^/]+\.(?:spec|test)\.(?:ts|tsx)$/
+const PRODUCTION_SOURCE = /^src\/(?:.*\/)?[^/]+\.(?:ts|tsx)$/
+
+/** Refusal reason when production source changed without any changed test file, or undefined when the scope is allowed. */
+function testScopeError(changedPaths) {
+  const paths = changedPaths.map(path => String(path).replaceAll('\\', '/').replace(/^\.\//, ''))
+  const production = paths.filter(path => PRODUCTION_SOURCE.test(path) && !TEST_FILE.test(path))
+  if (production.length === 0 || paths.some(path => TEST_FILE.test(path))) return undefined
+  return `PR changes production source (${production.join(', ')}) without adding or modifying a test file (*.spec.ts, *.spec.tsx, *.test.ts, *.test.tsx); refusing to merge`
+}
+
 /** Re-check the evidence chain immediately before merge; returns a refusal reason or undefined when safe. */
-export function preMergeError({ state, draft, headSha, mergeable, mergeableState, reviews, reviewedHead, reviewApproved }) {
+export function preMergeError({ state, draft, headSha, mergeable, mergeableState, reviews, reviewedHead, reviewApproved, changedPaths }) {
   if (state !== 'open' || draft) return 'PR is no longer open before merge'
   if (headSha !== reviewedHead) return `PR head changed during the evidence gate; refusing to merge (${headSha})`
   // `blocked` is expected while branch protection waits for the mirrored approval this script posts next.
   if (mergeable !== true || mergeableState === 'dirty' || mergeableState === 'draft') return `PR is not cleanly mergeable before merge (${mergeableState})`
   if (outstandingChangeRequests(reviews).length > 0) return 'PR has an outstanding CHANGES_REQUESTED review before merge; refusing to merge'
   if (!reviewApproved) return `PR has no approved superagent review for ${reviewedHead} before merge`
+  if (changedPaths !== undefined) {
+    if (!Array.isArray(changedPaths)) return 'PR changed paths are unavailable before merge; refusing to merge without test-scope evidence'
+    const scopeError = testScopeError(changedPaths)
+    if (scopeError) return scopeError
+  }
   return undefined
 }
 
@@ -99,6 +115,12 @@ async function main() {
   if (outstandingChangeRequests(reviews).length > 0) throw new Error(`PR #${number} has an outstanding CHANGES_REQUESTED review`)
   const workdir = options.workdir || hostAcceptance.directory
   if (!workdir) throw new Error('No ticket workdir is available for the reviewed snapshot')
+  if (typeof pr.base?.sha !== 'string' || typeof pr.head?.sha !== 'string') throw new Error(`Could not determine changed paths for PR #${number}; refusing to merge`)
+  const diff = spawnSync('git', ['-C', workdir, 'diff', '--name-only', `${pr.base.sha}...${pr.head.sha}`], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+  if (diff.error || diff.status !== 0) {
+    throw new Error(`Could not determine changed paths for PR #${number}; refusing to merge: ${(diff.stderr || diff.stdout || diff.error?.message || '').slice(-1200)}`)
+  }
+  const changedPaths = diff.stdout.split('\n').map(line => line.trimEnd()).filter(Boolean)
   if (typeof pr.base?.sha === 'string') {
     const red = spawnSync(process.execPath, [fileURLToPath(new URL('./red-check.mjs', import.meta.url)),
       '--workdir', workdir, '--base', pr.base.sha, '--head', pr.head.sha], { encoding: 'utf8', timeout: 480_000, maxBuffer: 32 * 1024 * 1024 })
@@ -145,7 +167,7 @@ async function main() {
     const freshReview = freshHost.verified ? readReviewDecision({ ticketId: freshHost.ticketId, head: options.head, prNumber: number }) : { approved: false }
     const refusal = preMergeError({ state: beforeMerge.state, draft: beforeMerge.draft, headSha: beforeMerge.head?.sha,
       mergeable: beforeMerge.mergeable, mergeableState: beforeMerge.mergeable_state, reviews: beforeReviews,
-      reviewedHead: pr.head.sha, reviewApproved: freshHost.verified && freshReview.approved === true })
+      reviewedHead: pr.head.sha, reviewApproved: freshHost.verified && freshReview.approved === true, changedPaths })
     if (refusal) throw new Error(`PR #${number}: ${refusal}`)
     const approvalMarker = `<!-- dsh-superagent-approval:${review.reviewId} -->`
     const owner = repo.split('/')[0]

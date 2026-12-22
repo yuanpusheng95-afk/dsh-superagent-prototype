@@ -38,3 +38,32 @@ describe('mechanical merge evidence guard', () => {
     expect(preMergeError({ ...safe, headSha: newHead, reviewedHead: newHead, reviews: [...timeline, otherRequest] })).toContain('CHANGES_REQUESTED')
   })
 })
+
+describe('mechanical merge test-scope guard', () => {
+  it('refuses production src changes without a changed test file', () => {
+    const refusal = preMergeError({ ...safe, changedPaths: ['src/app.ts'] })
+    expect(refusal).toContain('production source')
+    expect(refusal).toContain('test file')
+    expect(preMergeError({ ...safe, changedPaths: ['src/views/panel.tsx', 'docs/011-copy-automerge-pilot.md'] })).toContain('src/views/panel.tsx')
+  })
+
+  it('allows production src changes accompanied by a test file change', () => {
+    expect(preMergeError({ ...safe, changedPaths: ['src/app.ts', 'tests/app.spec.ts'] })).toBeUndefined()
+    expect(preMergeError({ ...safe, changedPaths: ['src/views/panel.tsx', 'tests/panel.spec.tsx'] })).toBeUndefined()
+    expect(preMergeError({ ...safe, changedPaths: ['src/app.ts', 'tests/app.test.ts'] })).toBeUndefined()
+    expect(preMergeError({ ...safe, changedPaths: ['src/app.ts', 'tests/app.test.tsx'] })).toBeUndefined()
+  })
+
+  it('allows docs-only, tests-only, and scripts-only changes', () => {
+    expect(preMergeError({ ...safe, changedPaths: ['docs/011-copy-automerge-pilot.md'] })).toBeUndefined()
+    expect(preMergeError({ ...safe, changedPaths: ['tests/code-merge.spec.ts'] })).toBeUndefined()
+    expect(preMergeError({ ...safe, changedPaths: ['scripts/code-merge.mjs'] })).toBeUndefined()
+    expect(preMergeError({ ...safe, changedPaths: ['src/app.spec.ts'] })).toBeUndefined()
+    expect(preMergeError({ ...safe, changedPaths: [] })).toBeUndefined()
+  })
+
+  it('keeps existing evidence refusals ahead of the test-scope check', () => {
+    expect(preMergeError({ ...safe, changedPaths: ['src/app.ts'], reviewApproved: false })).toContain('no approved superagent review')
+    expect(preMergeError({ ...safe, changedPaths: ['src/app.ts'], state: 'closed' })).toContain('no longer open')
+  })
+})
