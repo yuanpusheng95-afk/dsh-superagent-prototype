@@ -75,10 +75,24 @@ async function reviewAndRecord({ number, repo, reviewer, token, expectedHead, ap
   const base = `https://api.github.com/repos/${repo}`
   const headers = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' }
   async function json(method, path, body) {
-    const response = await fetch(`${base}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
-    const text = await response.text()
-    if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${text.slice(0, 400)}`)
-    return text ? JSON.parse(text) : {}
+    let lastError
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let response
+      try {
+        response = await fetch(`${base}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          signal: AbortSignal.timeout(45_000) })
+      } catch (error) {
+        const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : ''
+        lastError = new Error(`${method} ${path}: fetch failed${cause}`)
+        if (attempt < 2) { await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1))); continue }
+        throw lastError
+      }
+      const text = await response.text()
+      if (response.ok) return text ? JSON.parse(text) : {}
+      if (response.status >= 500 && attempt < 2) { await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1))); continue }
+      throw new Error(`${method} ${path}: ${response.status} ${text.slice(0, 400)}`)
+    }
+    throw lastError
   }
   const pr = await json('GET', `/pulls/${number}`)
   if (pr.state !== 'open' || pr.draft) throw new Error(`PR #${number} is not open and non-draft`)

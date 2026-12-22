@@ -3,8 +3,8 @@ import { reviewerDecision } from '../scripts/code-merge.mjs'
 
 const reviewer = 'reviewer'
 const head = 'head-commit'
-const review = (state: string, commit: string, submittedAt: string, login = reviewer) =>
-  ({ user: { login }, state, commit_id: commit, submitted_at: submittedAt })
+const review = (state: string, commit: string, submittedAt: string, login = reviewer, body = commit === head && state === 'APPROVED' ? `reviewed head \`${head}\`` : '') =>
+  ({ user: { login }, state, commit_id: commit, submitted_at: submittedAt, body })
 
 describe('reviewerDecision', () => {
   it('accepts an APPROVED review at the exact head', () => {
@@ -29,5 +29,11 @@ describe('reviewerDecision', () => {
       review('PENDING', head, '2026-12-22T08:01:00Z'),
       review('APPROVED', head, '2026-12-22T08:02:00Z', 'someone-else'),
     ], reviewer, head)).toBe('missing')
+  })
+
+  it('rejects an old approval whose body names a different reviewed head after a force-push', () => {
+    // GitHub can present a review commit_id against the current head after a force-push; the reviewer body pins the reviewed SHA.
+    expect(reviewerDecision([review('APPROVED', head, '2026-12-22T08:00:00Z', reviewer, 'reviewed head `older-commit`')], reviewer, head)).toBe('missing')
+    expect(reviewerDecision([review('APPROVED', head, '2026-12-22T08:00:00Z', reviewer, '')], reviewer, head)).toBe('missing')
   })
 })

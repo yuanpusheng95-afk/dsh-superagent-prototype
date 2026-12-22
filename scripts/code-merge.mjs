@@ -28,7 +28,8 @@ export function reviewerDecision(reviews, reviewer, head) {
   const mine = reviews.filter(review => review.user?.login === reviewer && review.state !== 'PENDING' && review.state !== 'COMMENTED')
     .sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)))
   const latest = mine.at(-1)
-  if (latest?.state === 'APPROVED' && latest.commit_id === head) return 'approved'
+  const marker = `reviewed head \`${head}\``
+  if (latest?.state === 'APPROVED' && latest.commit_id === head && String(latest.body ?? '').includes(marker)) return 'approved'
   if (latest?.state === 'CHANGES_REQUESTED') return 'changes-requested'
   return 'missing'
 }
@@ -46,10 +47,24 @@ async function main() {
   const base = `https://api.github.com/repos/${repo}`
   const headers = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' }
   async function json(method, path, body) {
-    const response = await fetch(`${base}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
-    const text = await response.text()
-    if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${text.slice(0, 500)}`)
-    return text ? JSON.parse(text) : {}
+    let lastError
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let response
+      try {
+        response = await fetch(`${base}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          signal: AbortSignal.timeout(45_000) })
+      } catch (error) {
+        const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : ''
+        lastError = new Error(`${method} ${path}: fetch failed${cause}`)
+        if (attempt < 2) { await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1))); continue }
+        throw lastError
+      }
+      const text = await response.text()
+      if (response.ok) return text ? JSON.parse(text) : {}
+      if (response.status >= 500 && attempt < 2) { await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1))); continue }
+      throw new Error(`${method} ${path}: ${response.status} ${text.slice(0, 500)}`)
+    }
+    throw lastError
   }
   const pr = await json('GET', `/pulls/${number}`)
   if (pr.state !== 'open' || pr.draft) throw new Error(`PR #${number} is not open and non-draft`)
@@ -92,10 +107,19 @@ async function main() {
         body: `This is by an automated agent, not a human.\n\nEvidence gate failed for head \`${pr.head.sha}\`.\n\nCommand: \`${GATE_COMMAND}\`\nExit: ${gate.status ?? gate.signal} · ${seconds}s\n\n\`\`\`\n${detail}\n\`\`\`` })
       throw new Error(`Gate failed for PR #${number}; posted REQUEST_CHANGES with output tail`)
     }
+    console.log(`PR #${number}: gate passed in ${seconds}s; posting evidence and merging`)
     const evidence = `This is by an automated agent, not a human.\n\nEvidence gate passed for head \`${pr.head.sha}\` in ${seconds}s.\n\n- Command: \`${GATE_COMMAND}\`\n- Result: exit 0\n- Reviewed head: \`${pr.head.sha}\``
-    await json('POST', `/issues/${number}/comments`, { body: evidence })
-    const merged = await json('PUT', `/pulls/${number}/merge`, { sha: pr.head.sha, merge_method: 'merge',
-      commit_title: `${pr.title} (#${number})`, commit_message: 'Evidence-gated merge: independent review approved; repository checks passed on the reviewed head.' })
+    await json('POST', `/issues/${number}/comments`, { body: `${evidence}\n<!-- dsh-gate:${pr.head.sha} -->` })
+    let merged
+    try {
+      merged = await json('PUT', `/pulls/${number}/merge`, { sha: pr.head.sha, merge_method: 'merge',
+        commit_title: `${pr.title} (#${number})`, commit_message: 'Evidence-gated merge: independent review approved; repository checks passed on the reviewed head.' })
+    } catch (error) {
+      // A response can be lost after GitHub already merged; only treat it as success when GitHub confirms this head is merged.
+      const after = await json('GET', `/pulls/${number}`)
+      if (after.merged && after.merge_commit_sha) merged = { merged: true, sha: after.merge_commit_sha }
+      else throw error
+    }
     if (!merged.merged) throw new Error(`GitHub refused merge: ${merged.message ?? 'unknown reason'}`)
     console.log(`PR #${number}: Reviewer approval verified on ${pr.head.sha}; gate passed in ${seconds}s; merged as ${merged.sha}`)
     return merged.sha
