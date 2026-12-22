@@ -37,9 +37,9 @@ When the host verifies a ready PR, the Worker's report reaches the existing supe
 The verdict is stored as a `SuperagentReview` record under `review-record:<ticket_id>` ([src/reviews.ts](../src/reviews.ts)). Every record binds the ticket, PR number, exact reviewed head, host acceptance ID, reviewer session, summary and findings. The Ticket dossier renders these records under **总管审查 / Superagent review**, including the reviewed head and a button to open the superagent session.
 
 - `request_changes` records the findings and sends them to the Worker as a note; the Worker fixes, pushes, and reports `ready` again for a new host verification.
-- `approve` returns a `merge_command`. The superagent runs that mechanical command with `bash`; only a successful merge result is reported as merged.
+- `approve` enables the host tool `orchestrator_merge_pr`. The superagent calls it with the same ticket and head; the host runs the mechanical merge with its own timeout and returns `merged:true/false`, so the main Session's 5 second shell limit cannot block or misreport a merge.
 
-Workers are not a merge CLI caller: they report ready and wait. The live deployment's prompt revision 6 overrides the generic built-in prompt sections to encode this workflow; the generic prompt defaults and other deployments are not silently changed.
+Workers are not a merge CLI caller: they report ready and wait. The live deployment's prompt revision 7 overrides the generic built-in prompt sections to encode this workflow; the generic prompt defaults and other deployments are not silently changed. The versioned deployment assets are committed under `deployments/superagent-prototype-coding-lane/`: the prompt configuration, the active gate manifest, and `scripts/install-coding-lane.mjs`, which saves a prompt revision, verifies the Environment Pack matches the manifest, and installs the repo-managed merge wrapper. Activation of a gate still goes through candidate → real replay → operator approval.
 
 ## Mechanical merge and fail-closed checks
 
@@ -56,7 +56,8 @@ The `--disable-auto` form is retained only for compatibility; this lane never le
 
 - checks the PR is open, non-draft, targets `main`, was authored by the agent account, is cleanly mergeable and has fewer than 200 changed lines;
 - refuses any outstanding human/automated GitHub `CHANGES_REQUESTED` review (latest substantive review per reviewer wins after resubmission);
-- re-runs `pnpm install --frozen-lockfile --prefer-offline && pnpm check` in a fresh snapshot made by `git archive` from the exact reviewed head;
+- creates a temporary worktree at the reviewed head, fetches the latest main, merges main into it, and only then runs `pnpm install --frozen-lockfile --prefer-offline && pnpm check` — a failure or merge conflict in that merged result blocks the merge;
+- records the tested main SHA and refuses to merge if main advanced during that gate;
 - re-reads host acceptance, superagent review, PR head and mergeability immediately before merging; any change fails closed;
 - merges with the reviewed head pinned in the GitHub merge API (`sha` parameter);
 - verifies the merged PR names the same head and that the merge commit has the reviewed head as a parent; response-loss recovery only treats the PR as merged when those checks hold.

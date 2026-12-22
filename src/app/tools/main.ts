@@ -14,7 +14,8 @@ import type { Settings } from '../settings.ts'
 import type { Store } from '../store.ts'
 import type { Commands } from '../../infra/commands.ts'
 import type { EnvironmentPack } from '../../environment/engine.ts'
-import { appendReview, newReview, ReviewFindingSchema } from '../../reviews.ts'
+import { appendReview, latestReviewForHead, newReview, ReviewFindingSchema, reviewsForTicket } from '../../reviews.ts'
+import type { MechanicalMergeResult } from '../merge-cli.ts'
 import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
 
 const RoutingNoteSchema = z.string().trim()
@@ -31,6 +32,8 @@ export interface MainToolsHost {
   readonly resources: ResourceHost
   readonly commands: Pick<Commands, 'api' | 'deployment'>
   readonly acceptance: Pick<EnvironmentPack, 'latestAcceptance' | 'effectiveGates'>
+  /** Host-owned execution of the deployment's mechanical merge CLI; no shell escape or timeout prompt involved. */
+  readonly mergePull: (input: { prNumber: number; head: string; cwd?: string }) => Promise<MechanicalMergeResult>
   /** Schedules a pass to carry out work queued by an Engine command (such as an Eval or ticket resume). */
   requestPass(): void
   sendReplies(): Promise<void>
@@ -41,9 +44,8 @@ export interface MainToolsHost {
 function reviewTool(host: MainToolsHost, agent: Agent): Tool {
   return tool({
     name: 'orchestrator_review',
-    description: 'Record your review of a ready Worker PR after reading ticket/<ticket_id>, ticket/<ticket_id>/result and github/pulls/<pr_number>/files (or the whole diff through orchestrator_read). '
-      + 'Use verdict approve only when the change matches the request and evidence and there are no blocking findings; that records the approval needed for the mechanical merge command you run with bash. '
-      + 'Use verdict request_changes with concrete findings to send them to the Worker; it does not merge.',
+    description: 'Record your review of a ready Worker PR after ticket/<ticket_id>/result and github/pulls/<pr_number>/files. '
+      + 'Approve only when request, evidence and findings show no blocker; request_changes sends findings to the Worker and does not merge.',
     schema: z.object({
       ticket_id: z.string().min(1),
       head: z.string().regex(/^[0-9a-f]{40}$/).describe('The exact PR head SHA you reviewed.'),
@@ -81,10 +83,28 @@ function reviewTool(host: MainToolsHost, agent: Agent): Tool {
         return { recorded: true, verdict: args.verdict, review_id: review.id, worker_notified: true,
           next: 'Wait for the Worker to address the findings, push a new head, and pass the host gate again; review that new head then.' }
       }
-      const cli = process.env.DSH_SUPERAGENT_MERGE_CLI || '/Users/zzsy/.local/bin/gh-merge'
       return { recorded: true, verdict: args.verdict, review_id: review.id,
-        merge_command: `${cli} pr merge ${pull.number} --auto --merge --match-head-commit ${args.head} --repo ${host.commands.deployment.repository}`,
-        next: 'Run merge_command with bash now. If it fails, report the error honestly; do not claim the PR was merged.' }
+        next: 'Call orchestrator_merge_pr with this ticket_id and head now. That host tool performs the mechanical merge; only report merged when it returns merged:true.' }
+    },
+  })
+}
+/** Runs the mechanical merge for an already approved superagent review; never reviews or approves. */
+function mergeTool(host: MainToolsHost): Tool {
+  return tool({
+    name: 'orchestrator_merge_pr',
+    description: 'Mechanical merge after an approved orchestrator_review on this exact head; verifies host acceptance and the recorded review, then rechecks the merged result with main. Never replaces approval.',
+    schema: z.object({ ticket_id: z.string().min(1), head: z.string().regex(/^[0-9a-f]{40}$/) }).strict(),
+    execute: async args => {
+      const ticket = host.store.tickets.get(args.ticket_id)
+      if (!ticket || ticket.ended) throw new UserError('ticketEnded')
+      const review = latestReviewForHead(reviewsForTicket(host.store, ticket.id), args.head)
+      if (!review || review.verdict !== 'approve') throw new UserError('mergeNeedsApproval')
+      if (!ticket.execution?.directory) throw new Error('Ticket has no execution directory for the mechanical merge')
+      const result = await host.mergePull({ prNumber: review.prNumber, head: args.head, cwd: ticket.execution.directory })
+      return { merged: result.merged, exit_code: result.exitCode, ...(result.signal ? { signal: result.signal } : {}),
+        ...(result.error ? { error: result.error } : {}), output_tail: result.output.slice(-3000),
+        next: result.merged ? 'The mechanical merge completed. Report only what this result and the PR confirm.'
+          : 'The mechanical merge did not complete; report the failure honestly and do not claim the PR merged.' }
     },
   })
 }
@@ -214,6 +234,7 @@ export function mainTools(host: MainToolsHost, agent: Agent): Tool[] {
     readTool('Read one page of a resource the resource parameter lists, such as the ticket list or a ticket. Follow next_offset, and next_resource where a page names one.',
       false, (resource, offset, limit, signal) => readResource(resources, resource, offset, limit, undefined, signal)),
     reviewTool(host, agent),
+    mergeTool(host),
     routeTool(host),
     tool({
       name: 'orchestrator_ticket_retry',

@@ -51,6 +51,7 @@ export const USER_ERRORS = {
   reviewPullNotOpen: ['refused', 'The Worker pull request is not open and non-draft'],
   reviewPullHeadMoved: ['refused', 'The pull request head moved from {reviewed} to {current}; review the new head'],
   reviewPullAuthor: ['refused', 'The pull request author is not the deployment\'s agent account'],
+  mergeNeedsApproval: ['refused', 'Mechanical merge requires an approved superagent review recorded for this exact ticket and head'],
 } as const satisfies Record<string, readonly ['missing' | 'refused', string]>
 export type UserErrorCode = keyof typeof USER_ERRORS
 

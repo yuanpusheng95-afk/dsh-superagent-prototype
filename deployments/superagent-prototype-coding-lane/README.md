@@ -1,0 +1,19 @@
+# Coding Lane deployment assets
+
+These files are the committed source of truth for this deployment's live superagent-review lane. They are separate from the
+generic `teamDefaults` prompts so other deployments keep their existing policy until they opt in.
+
+- `prompt-config.json`: prompt configuration for live revision 7. It overrides `runtime/shared`, `runtime/orchestrator`,
+  `runtime/worker`, `runtime/dispatch`, `runtime/work` and the team `delivery` text. The superagent reviews with
+  `orchestrator_review` and merges with `orchestrator_merge_pr`; the Worker reports ready and never merges.
+- `environment-pack.json`: the active Coding Environment Pack gate (`repo-check`) and its two replay controls. Gate
+  activation is never done by copying this file directly: create a gate candidate in the panel, run a real pass/fail
+  replay, and approve it as operator.
+- `../../scripts/gh-merge.mjs` and `../../scripts/code-merge.mjs`: the mechanical merge CLI. `gh-merge` is not a reviewer.
+- `../../scripts/install-coding-lane.mjs`: saves the prompt config as a new immutable prompt revision when needed and
+  installs `~/.local/bin/gh-merge`. It verifies the active Environment Pack against the manifest and fails otherwise.
+  Run `node scripts/install-coding-lane.mjs --check` first, then `node scripts/install-coding-lane.mjs`.
+
+The negative-control replay snapshot lives under `~/.dsh/state/superagent-prototype/pack-replay-negative`, intentionally
+outside the repository. A fresh installation should create an equivalent deliberately failing snapshot and run the replay
+instead of copying the old path.

@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+// Applies the repo-managed Coding Lane deployment assets to the local live state and merge wrapper.
+// It never bypasses Environment Pack governance: a gate mismatch is reported and fails unless the pack is already active.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
+
+const check = process.argv.includes('--check')
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const assets = join(root, 'deployments', 'superagent-prototype-coding-lane')
+const dbPath = process.env.SUPERAGENT_STATE_DB || join(homedir(), '.dsh', 'state', 'superagent-prototype', 'orchestrator.sqlite')
+const desired = JSON.parse(readFileSync(join(assets, 'prompt-config.json'), 'utf8'))
+const packManifest = JSON.parse(readFileSync(join(assets, 'environment-pack.json'), 'utf8'))
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+if (!existsSync(dbPath)) {
+  console.error(`install-coding-lane: state database not found: ${dbPath}`)
+  process.exit(1)
+}
+const db = new DatabaseSync(dbPath)
+let failure = false
+try {
+  const revisionRow = db.prepare("SELECT value FROM kv WHERE key = 'prompt-revision'").get()
+  if (!revisionRow) throw new Error('prompt-revision is missing')
+  const revision = Number(revisionRow.value)
+  const current = JSON.parse(db.prepare('SELECT value FROM kv WHERE key = ?').get(`prompt-version:${revision}`).value)
+  if (!same(current.config, desired)) {
+    const next = { revision: revision + 1, previousRevision: revision, savedAt: new Date().toISOString(), source: 'bootstrap', config: desired }
+    if (check) console.log(`prompt: would save revision ${next.revision} from ${revision}`)
+    else {
+      db.exec('BEGIN IMMEDIATE')
+      db.prepare('INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)').run(`prompt-version:${next.revision}`, JSON.stringify(next))
+      db.prepare("INSERT INTO kv(key, value) VALUES ('prompt-revision', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(next.revision))
+      db.exec('COMMIT')
+      console.log(`prompt: saved revision ${next.revision} (was ${revision})`)
+    }
+  } else console.log(`prompt: revision ${revision} already matches the deployment config`)
+
+  const packRevision = Number(db.prepare("SELECT value FROM kv WHERE key = 'environment:pack-revision'").get()?.value)
+  const pack = Number.isFinite(packRevision) ? JSON.parse(db.prepare('SELECT value FROM kv WHERE key = ?').get(`environment:pack-version:${packRevision}`).value) : undefined
+  if (!pack || !same(pack.gates, packManifest.gates)) {
+    failure = true
+    console.error(`environment-pack: active pack r${packRevision ?? '?'} does not match ${join(assets, 'environment-pack.json')}; create a gate candidate, run real replay, approve it, then rerun this check`)
+  } else console.log(`environment-pack: active r${packRevision} matches repo-managed gates`)
+} catch (error) {
+  failure = true
+  console.error(`install-coding-lane: ${error instanceof Error ? error.message : String(error)}`)
+} finally {
+  db.close()
+}
+
+const wrapper = join(homedir(), '.local', 'bin', 'gh-merge')
+const content = `#!/bin/sh\n# Repo-managed superagent mechanical merge wrapper.\nexec /usr/local/bin/node "${join(root, 'scripts', 'gh-merge.mjs')}" "$@"\n`
+if (existsSync(wrapper) && readFileSync(wrapper, 'utf8') === content) console.log(`wrapper: ${wrapper} already matches`)
+else if (check) console.log(`wrapper: would write ${wrapper}`)
+else {
+  mkdirSync(dirname(wrapper), { recursive: true })
+  writeFileSync(wrapper, content, { mode: 0o755 })
+  chmodSync(wrapper, 0o755)
+  console.log(`wrapper: wrote ${wrapper}`)
+}
+if (failure) process.exitCode = 1

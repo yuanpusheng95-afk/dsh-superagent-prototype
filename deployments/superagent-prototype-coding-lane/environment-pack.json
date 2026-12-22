@@ -1,0 +1,23 @@
+{
+  "packNote": "The live deployment uses the gate below. Activate it through Environment Pack candidate -> real replay -> operator approval; plain file installation never bypasses that governance.",
+  "gates": [
+    {
+      "id": "repo-check",
+      "name": "Repository check: install, tests, typecheck, build",
+      "command": "export CI=true PATH=\"/usr/local/bin:/usr/bin:/bin:/Users/zzsy/Library/pnpm:$PATH\"; env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS /Users/zzsy/Library/pnpm/pnpm install --frozen-lockfile --prefer-offline && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS /Users/zzsy/Library/pnpm/pnpm check",
+      "timeoutSeconds": 600
+    }
+  ],
+  "replayControls": [
+    {
+      "kind": "human_accepted",
+      "title": "Repo check replay control: current main",
+      "expect": "pass"
+    },
+    {
+      "kind": "human_rework",
+      "title": "Repo check replay control: deliberately failing test",
+      "expect": "fail"
+    }
+  ]
+}

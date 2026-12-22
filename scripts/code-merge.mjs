@@ -2,7 +2,7 @@
 // Mechanical evidence-gated merge. It requires an approved superagent review and verified host acceptance for the
 // exact PR head, re-runs the repository check on a fresh snapshot, then merges with the reviewed SHA pinned.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -99,29 +99,39 @@ async function main() {
   const workdir = options.workdir || hostAcceptance.directory
   if (!workdir) throw new Error('No ticket workdir is available for the reviewed snapshot')
   const temp = mkdtempSync(join(tmpdir(), 'dsh-code-gate-'))
+  const worktree = join(temp, 'repo')
+  let added = false
   try {
     const head = spawnSync('git', ['-C', workdir, 'rev-parse', 'HEAD'], { encoding: 'utf8' })
     if (head.status !== 0 || head.stdout.trim() !== pr.head.sha) throw new Error(`Workdir ${workdir} is not checked out at reviewed head ${pr.head.sha}`)
-    const archive = join(temp, 'source.tar')
-    const packed = spawnSync('git', ['-C', workdir, 'archive', '--format=tar', pr.head.sha], { maxBuffer: 64 * 1024 * 1024 })
-    if (packed.status !== 0) throw new Error(`Could not archive reviewed head: ${String(packed.stderr ?? '')}`)
-    writeFileSync(archive, packed.stdout)
-    const unpack = spawnSync('tar', ['-xf', archive, '-C', temp], { encoding: 'utf8' })
-    if (unpack.status !== 0) throw new Error(`Could not extract reviewed snapshot: ${unpack.stderr}`)
-    if (!existsSync(join(temp, 'package.json'))) throw new Error('Reviewed snapshot has no package.json')
+    const add = spawnSync('git', ['-C', workdir, 'worktree', 'add', '--detach', worktree, pr.head.sha], { encoding: 'utf8' })
+    if (add.status !== 0) throw new Error(`Could not create merged-result gate worktree: ${add.stderr ?? add.stdout}`)
+    added = true
+    const fetch = spawnSync('git', ['-C', worktree, 'fetch', 'origin', '+refs/heads/main:refs/remotes/origin/main'], {
+      encoding: 'utf8', timeout: 120_000, maxBuffer: 8 * 1024 * 1024,
+    })
+    if (fetch.status !== 0) throw new Error(`Could not fetch latest main for the merged-result gate: ${(fetch.stderr || fetch.stdout || '').slice(-1200)}`)
+    const mainSha = spawnSync('git', ['-C', worktree, 'rev-parse', 'refs/remotes/origin/main'], { encoding: 'utf8' }).stdout.trim()
+    if (!/^[0-9a-f]{40}$/.test(mainSha)) throw new Error('Could not determine current main for the merged-result gate')
+    const merge = spawnSync('git', ['-C', worktree, '-c', 'user.name=dsh-superagent-gate', '-c', 'user.email=dsh-superagent-gate@localhost',
+      'merge', '--no-edit', mainSha], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+    if (merge.status !== 0) throw new Error(`PR #${number} does not merge cleanly with current main ${mainSha}: ${(merge.stderr || merge.stdout || '').slice(-1500)}`)
+    if (!existsSync(join(worktree, 'package.json'))) throw new Error('Merged-result snapshot has no package.json')
     const env = { ...process.env, PATH: `/usr/local/bin:/usr/bin:/bin:/Users/zzsy/Library/pnpm:${process.env.PATH ?? ''}`, CI: '1' }
     delete env.GIT_CONFIG_GLOBAL
     delete env.GIT_CONFIG_NOSYSTEM
     delete env.GIT_CONFIG_COUNT
     delete env.GIT_CONFIG_PARAMETERS
     const started = Date.now()
-    const gate = spawnSync('/bin/sh', ['-c', GATE_COMMAND], { cwd: temp, env, encoding: 'utf8', timeout: GATE_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024 })
+    const gate = spawnSync('/bin/sh', ['-c', GATE_COMMAND], { cwd: worktree, env, encoding: 'utf8', timeout: GATE_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024 })
     const seconds = Math.round((Date.now() - started) / 1000)
     const output = `${gate.stdout ?? ''}\n${gate.stderr ?? ''}`.trim()
     if (gate.error) throw new Error(`Gate could not run: ${gate.error.message}`)
-    if (gate.status !== 0) throw new Error(`Repository gate failed for PR #${number}; nothing was merged.\n${output.slice(-3000)}`)
+    if (gate.status !== 0) throw new Error(`Merged-result repository gate failed for PR #${number} with main ${mainSha}; nothing was merged.\n${output.slice(-3000)}`)
     console.log(`PR #${number}: mechanical gate passed in ${seconds}s; rechecking evidence before merge`)
     const beforeMerge = await json('GET', `/pulls/${number}`)
+    const currentMain = await json('GET', '/git/ref/heads/main')
+    if (currentMain.object?.sha !== mainSha) throw new Error(`main moved from ${mainSha} to ${currentMain.object?.sha} during the merged-result gate; refusing to merge the stale result`)
     const beforeReviews = await json('GET', `/pulls/${number}/reviews?per_page=100`)
     const freshHost = checkHostAcceptance({ prNumber: number, head: options.head })
     const freshReview = freshHost.verified ? readReviewDecision({ ticketId: freshHost.ticketId, head: options.head }) : { approved: false }
@@ -129,7 +139,7 @@ async function main() {
       mergeable: beforeMerge.mergeable, mergeableState: beforeMerge.mergeable_state, reviews: beforeReviews,
       reviewedHead: pr.head.sha, reviewApproved: freshHost.verified && freshReview.approved === true })
     if (refusal) throw new Error(`PR #${number}: ${refusal}`)
-    const evidence = `This is by an automated agent, not a human.\n\nSuperagent review ${review.reviewId} approved head \`${pr.head.sha}\`. Host acceptance ${freshHost.acceptanceId} verified. Mechanical repository gate passed in ${seconds}s.\n\n- Command: \`${GATE_COMMAND}\`\n- Reviewed head: \`${pr.head.sha}\`\n- Host acceptance: \`${freshHost.acceptanceId}\``
+    const evidence = `This is by an automated agent, not a human.\n\nSuperagent review ${review.reviewId} approved head \`${pr.head.sha}\`. Host acceptance ${freshHost.acceptanceId} verified. Merged-result repository gate passed in ${seconds}s.\n\n- Command: \`${GATE_COMMAND}\`\n- Reviewed head: \`${pr.head.sha}\`\n- Tested merge with main: \`${mainSha}\`\n- Host acceptance: \`${freshHost.acceptanceId}\``
     await json('POST', `/issues/${number}/comments`, { body: `${evidence}\n<!-- dsh-gate:${pr.head.sha} -->` })
     let merged
     try {
@@ -151,6 +161,7 @@ async function main() {
     console.log(`PR #${number}: superagent review ${review.reviewId} and host acceptance ${freshHost.acceptanceId} verified on ${pr.head.sha}; gate passed in ${seconds}s; merged as ${merged.sha}`)
     return merged.sha
   } finally {
+    if (added) spawnSync('git', ['-C', workdir, 'worktree', 'remove', '--force', worktree], { encoding: 'utf8' })
     rmSync(temp, { recursive: true, force: true })
   }
 }
