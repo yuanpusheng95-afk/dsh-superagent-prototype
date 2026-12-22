@@ -9,6 +9,9 @@ generic `teamDefaults` prompts so other deployments keep their existing policy u
 - `environment-pack.json`: the active Coding Environment Pack r5 gates (`repo-check`, `red-check`) and their replay controls.
   Gate activation is never done by copying this file directly: create a gate candidate in the panel, run a real pass/fail
   replay, and approve it as operator.
+- `branch-protection.json`: the intended `main` protection: one approving review mirrored after superagent approval,
+  stale-review dismissal, last-push approval, no force pushes/deletions, and the required commit status
+  `dsh/superagent-evidence` posted by `code-merge` after the merged-result gate passes.
 - `../../scripts/gh-merge.mjs` and `../../scripts/code-merge.mjs`: the mechanical merge CLI. `gh-merge` is not a reviewer.
 - `../../scripts/install-coding-lane.mjs`: saves the prompt config as a new immutable prompt revision when needed and
   installs `~/.local/bin/gh-merge`. It verifies the active Environment Pack against the manifest and fails otherwise.

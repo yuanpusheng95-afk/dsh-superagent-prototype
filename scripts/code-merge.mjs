@@ -177,7 +177,11 @@ async function main() {
       await json('POST', `/pulls/${number}/reviews`, { commit_id: pr.head.sha, event: 'APPROVE',
         body: `This is by an automated agent, not a human.\n\nMirror of DSH superagent review ${review.reviewId}: approved reviewed head \`${pr.head.sha}\`. Host acceptance ${freshHost.acceptanceId} verified; merged-result repository gate passed in ${seconds}s.\n\n${approvalMarker}` })
     }
-    const evidence = `This is by an automated agent, not a human.\n\nSuperagent review ${review.reviewId} approved head \`${pr.head.sha}\`. Host acceptance ${freshHost.acceptanceId} verified. Merged-result repository gate passed in ${seconds}s.\n\n- Command: \`${GATE_COMMAND}\`\n- Reviewed head: \`${pr.head.sha}\`\n- Tested merge with main: \`${mainSha}\`\n- Host acceptance: \`${freshHost.acceptanceId}\``
+    const statusContext = 'dsh/superagent-evidence'
+    await json('POST', `/statuses/${pr.head.sha}`, { state: 'success', context: statusContext,
+      description: `superagent ${review.reviewId}; host ${freshHost.acceptanceId}; merged-result gate passed`,
+      target_url: `https://github.com/${repo}/pull/${number}` })
+    const evidence = `This is by an automated agent, not a human.\n\nSuperagent review ${review.reviewId} approved head \`${pr.head.sha}\`. Host acceptance ${freshHost.acceptanceId} verified. Merged-result repository gate passed in ${seconds}s.\n\n- Command: \`${GATE_COMMAND}\`\n- Reviewed head: \`${pr.head.sha}\`\n- Tested merge with main: \`${mainSha}\`\n- Host acceptance: \`${freshHost.acceptanceId}\`\n- GitHub status: \`${statusContext}\` = success`
     await json('POST', `/issues/${number}/comments`, { body: `${evidence}\n<!-- dsh-gate:${pr.head.sha} -->` })
     let merged, mergeError
     for (let attempt = 0; attempt < 4; attempt++) {
