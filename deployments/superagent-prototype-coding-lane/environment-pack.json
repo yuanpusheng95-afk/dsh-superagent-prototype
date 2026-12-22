@@ -1,22 +1,42 @@
 {
-  "packNote": "The live deployment uses the gate below. Activate it through Environment Pack candidate -> real replay -> operator approval; plain file installation never bypasses that governance.",
+  "packNote": "The live deployment uses the gates below. Activate gate changes through Environment Pack candidate -> real replay -> operator approval; plain file installation never bypasses that governance.",
   "gates": [
     {
       "id": "repo-check",
       "name": "Repository check: install, tests, typecheck, build",
       "command": "export CI=true PATH=\"/usr/local/bin:/usr/bin:/bin:/Users/zzsy/Library/pnpm:$PATH\"; env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS /Users/zzsy/Library/pnpm/pnpm install --frozen-lockfile --prefer-offline && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS /Users/zzsy/Library/pnpm/pnpm check",
       "timeoutSeconds": 600
+    },
+    {
+      "id": "red-check",
+      "name": "Red-check: changed tests must fail on base",
+      "command": "export CI=true PATH=\"/usr/local/bin:/usr/bin:/bin:/Users/zzsy/Library/pnpm:$PATH\"; base=$(git merge-base HEAD origin/main) && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS node scripts/red-check.mjs --workdir . --base \"$base\" --head HEAD",
+      "timeoutSeconds": 600
     }
   ],
   "replayControls": [
     {
+      "gate": "repo-check",
       "kind": "human_accepted",
       "title": "Repo check replay control: current main",
       "expect": "pass"
     },
     {
+      "gate": "repo-check",
       "kind": "human_rework",
       "title": "Repo check replay control: deliberately failing test",
+      "expect": "fail"
+    },
+    {
+      "gate": "red-check",
+      "kind": "human_accepted",
+      "title": "Red-check replay control: current main has no changed test files",
+      "expect": "pass"
+    },
+    {
+      "gate": "red-check",
+      "kind": "human_rework",
+      "title": "Red-check replay control: new test already passes on base",
       "expect": "fail"
     }
   ]

@@ -8,7 +8,7 @@ The Worker writes and self-reviews code. The **superagent main Session** reviews
 
 ## Host-enforced repository gate
 
-The live Coding Environment Pack is **r4**. Its `repo-check` gate sets `CI=true` for non-interactive pnpm and runs:
+The live Coding Environment Pack is **r5**. Its `repo-check` gate sets `CI=true` for non-interactive pnpm and runs:
 
 ```sh
 pnpm install --frozen-lockfile --prefer-offline
@@ -17,7 +17,9 @@ pnpm check
 
 The command covers TypeScript, the full test suite and the build, with a 600 second timeout. The gate runs on the host when a Worker reports `ready`; a rejected claim is not recorded as ready and the Worker must fix and report again.
 
-The approved candidate for r4 proved both directions with real replay cases: current main passed, a deliberately failing negative-control snapshot failed, replay matched 2/2 expected outcomes, and the operator approved revision 4. The deliberate negative control remains in the case library.
+The second host gate is **`red-check`**. It runs `scripts/red-check.mjs --workdir . --base "$(git merge-base HEAD origin/main)" --head HEAD`: when the PR adds or modifies test files, they are overlaid onto the PR base and run there; the gate requires real failing tests on base (compile/import errors and `Tests no tests` do not count). It has a 600 second timeout and skips cleanly when no test file changed.
+
+The r4 candidate proved the `repo-check` gate with current main passing and a deliberately failing test snapshot failing. The r5 candidate added `red-check` with two more real replay controls: current main with no changed tests passed, and a newly added test that already passes on base was rejected for missing red evidence. Both replays matched 2/2 expected outcomes.
 
 ## Superagent review in the real DSH session
 
@@ -86,6 +88,8 @@ The next code PR exercised two more hardenings. Issue #16 → PR #17 bound the s
 Issue #18 → PR #19 tested the merged-result gate with main actually moving. The Worker branched at `63cb953…`; main advanced to `e7e3fb3…` before its PR was reviewed. The host gate verified PR head `79e15d2c013cbad4f01cd011b6b59998a4aa99c3` in 35.5 seconds (acceptance `e4a7c059fd11d3bfcc2d551b4f72e43b`), superagent review `43007b1fa8003c501c3ae438546319d4` approved it, and `orchestrator_merge_pr` ran a merged-result gate that merged `main` at `e7e3fb3…` into the reviewed head and passed `pnpm check` in 44 seconds. GitHub merged the PR as `ff8db214c61d2b53c4e6d598d5eee6056f88d5d4`; Issue #18 was closed automatically by the mechanical merge, and Ticket `5e5175b6392c190f05ec6c2559920cdb` ended `merged`.
 
 Issue #20 → PR #21 exercised the red-test gate on real code. The Worker extended `parseTestFailureCount` and added regression tests at head `328e6b23e00fd0a853fdfaeb0d2ab5185f8c5c1c`. Host `repo-check` verified the head in 39.8 seconds (acceptance `78470ba669b53811e58f968702f19975`), superagent review `5a13aeaf683f573a43854993c2e2e78d` approved it, and `code-merge` ran `red-check`: overlaying the changed test file on base `46c254fa99c2b47427e304f69c7540278782aa60` produced **one real test failure** on the old code; the merged-result gate then merged main at `46c254f…` and passed `pnpm check` in 44 seconds. PR #21 merged as `9f755e90a1a444760da64767fd6f05da5cb957bc`, Issue #20 closed, and Ticket `d563908c5d588a8c2ca0dbd3adb6a6d0` ended `merged`.
+
+The host `red-check` gate was then promoted into Environment Pack revision 5 through candidate `9130ec0e4a0e221f7d2a5ad33c954d0f` after replay matched both new controls; it now runs on every ready claim together with `repo-check`.
 
 ## What this lane does not do yet
 

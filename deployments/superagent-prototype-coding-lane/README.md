@@ -6,8 +6,8 @@ generic `teamDefaults` prompts so other deployments keep their existing policy u
 - `prompt-config.json`: prompt configuration for live revision 7. It overrides `runtime/shared`, `runtime/orchestrator`,
   `runtime/worker`, `runtime/dispatch`, `runtime/work` and the team `delivery` text. The superagent reviews with
   `orchestrator_review` and merges with `orchestrator_merge_pr`; the Worker reports ready and never merges.
-- `environment-pack.json`: the active Coding Environment Pack gate (`repo-check`) and its two replay controls. Gate
-  activation is never done by copying this file directly: create a gate candidate in the panel, run a real pass/fail
+- `environment-pack.json`: the active Coding Environment Pack r5 gates (`repo-check`, `red-check`) and their replay controls.
+  Gate activation is never done by copying this file directly: create a gate candidate in the panel, run a real pass/fail
   replay, and approve it as operator.
 - `../../scripts/gh-merge.mjs` and `../../scripts/code-merge.mjs`: the mechanical merge CLI. `gh-merge` is not a reviewer.
 - `../../scripts/install-coding-lane.mjs`: saves the prompt config as a new immutable prompt revision when needed and
