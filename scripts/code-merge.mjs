@@ -98,6 +98,13 @@ async function main() {
   if (outstandingChangeRequests(reviews).length > 0) throw new Error(`PR #${number} has an outstanding CHANGES_REQUESTED review`)
   const workdir = options.workdir || hostAcceptance.directory
   if (!workdir) throw new Error('No ticket workdir is available for the reviewed snapshot')
+  if (typeof pr.base?.sha === 'string') {
+    const red = spawnSync(process.execPath, [fileURLToPath(new URL('./red-check.mjs', import.meta.url)),
+      '--workdir', workdir, '--base', pr.base.sha, '--head', pr.head.sha], { encoding: 'utf8', timeout: 480_000, maxBuffer: 32 * 1024 * 1024 })
+    if (red.stdout) process.stdout.write(red.stdout)
+    if (red.stderr) process.stderr.write(red.stderr)
+    if (red.status !== 0) throw new Error(`Red-test evidence failed for PR #${number}; nothing was merged.\n${(red.stderr || red.stdout || '').slice(-2500)}`)
+  }
   const temp = mkdtempSync(join(tmpdir(), 'dsh-code-gate-'))
   const worktree = join(temp, 'repo')
   let added = false

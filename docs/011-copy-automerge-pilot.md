@@ -56,6 +56,7 @@ The `--disable-auto` form is retained only for compatibility; this lane never le
 
 - checks the PR is open, non-draft, targets `main`, was authored by the agent account, is cleanly mergeable and has fewer than 200 changed lines;
 - refuses any outstanding human/automated GitHub `CHANGES_REQUESTED` review (latest substantive review per reviewer wins after resubmission);
+- if the PR adds or modifies test files, runs `scripts/red-check.mjs`: it overlays those test files onto the PR base and requires real Vitest test failures there (a compile/import error does not count), then the merged-result gate must pass those tests on the new code;
 - creates a temporary worktree at the reviewed head, fetches the latest main, merges main into it, and only then runs `pnpm install --frozen-lockfile --prefer-offline && pnpm check` — a failure or merge conflict in that merged result blocks the merge;
 - records the tested main SHA and refuses to merge if main advanced during that gate;
 - re-reads host acceptance, superagent review, PR head and mergeability immediately before merging; any change fails closed;

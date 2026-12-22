@@ -452,6 +452,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/superagent-review-tool.spec.ts` | The main-session `orchestrator_review` tool: request_changes note delivery and head/host mismatch refusal |
 | `tests/host-gate.spec.ts` | The merge-side host-acceptance evidence guard: exact PR, head, active gate set and commands |
 | `tests/merge-cli.spec.ts` | Host mechanical merge CLI execution: exit-status evidence, output capture and fail-closed missing CLI |
+| `tests/red-check.spec.ts` | Red-test file selection and assertion-failure parsing for the base-code regression check |
 | `tests/code-merge.spec.ts` | The evidence-gated merge reviewer guard: approval at the exact head, stale approvals, later change requests and missing votes |
 | `tests/environment-replay.spec.ts` | Real git detached-worktree replay of a gate against rejected and accepted commits, followed by approval |
 | `tests/service-script.spec.ts` | `scripts/dsh-superagent` against fake `ps`, `tmux` and `dsh` |
