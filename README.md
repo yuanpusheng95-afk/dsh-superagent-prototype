@@ -30,6 +30,7 @@ Read the numbered documents in order; each builds only on the ones before it.
 - [007 Architecture](docs/007-architecture.md)
 - [008 Cookbook](docs/008-cookbook.md): adding a Source
 - [009 Coding Environment Pack](docs/009-coding-environment.md): host-enforced acceptance gates, evidence, cases, replay, approval and rollback
+- [010 Interface design](docs/010-interface-design.md): evidence-first visual direction and the Environment page design
 
 ## Development
 

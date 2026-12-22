@@ -128,26 +128,37 @@ export function ExecutionSettings() {
               onChange={event => edit({ blockedCommands: event.target.value })} />
           </Field>
           <Section title={t('acceptanceSettings')} hint={t('acceptanceSettingsHint')}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <label className="dt-acceptance-switch">
               <input type="checkbox" checked={value.acceptance.requireGates} onChange={event => editAcceptance({ requireGates: event.target.checked })} />
               {t('requireAcceptance')}
             </label>
             <Hint>{t('requireAcceptanceHint')}</Hint>
             <Hint>{t('acceptanceGatesHint')}</Hint>
-            {value.acceptance.gates.length === 0 ? <Hint>{t('acceptanceGateEmpty')}</Hint> : value.acceptance.gates.map((gate, index) => <div key={index} style={{
-              display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 2fr) 92px auto', gap: 8, alignItems: 'center' }}>
-              <Input className="dt-mono" aria-label={`${t('acceptanceGateId')} ${index + 1}`} placeholder={t('acceptanceGateId')} value={gate.id}
-                onChange={event => editGate(index, { id: event.target.value })} />
-              <Input aria-label={`${t('acceptanceGateName')} ${index + 1}`} placeholder={t('acceptanceGateName')} value={gate.name}
-                onChange={event => editGate(index, { name: event.target.value })} />
-              <Input className="dt-mono" aria-label={`${t('acceptanceGateCommand')} ${index + 1}`} placeholder={t('acceptanceGateCommand')} value={gate.command}
-                onChange={event => editGate(index, { command: event.target.value })} />
-              <Input type="number" min={1} max={1800} aria-label={`${t('acceptanceGateTimeout')} ${index + 1}`} value={gate.timeoutSeconds}
-                onChange={event => editGate(index, { timeoutSeconds: Math.max(1, Number(event.target.value) || 1) })} />
-              <Button variant="ghost" size="sm" icon={<Icon name="trash" />} aria-label={`${t('acceptanceGateRemove')} ${index + 1}`}
-                title={`${t('acceptanceGateRemove')} ${index + 1}`} onClick={() => editAcceptance({ gates: value.acceptance.gates.filter((_, at) => at !== index) })} />
-            </div>)}
-            <div><Button variant="outline" size="sm" icon={<Icon name="plus" />} onClick={addGate}>{t('acceptanceGateAdd')}</Button></div>
+            {value.acceptance.gates.length === 0
+              ? <div className="dt-env-empty-inline">{t('acceptanceGateEmpty')}</div>
+              : <div className="dt-acceptance-list">{value.acceptance.gates.map((gate, index) => <div key={index} className="dt-acceptance-row">
+                <div className="dt-acceptance-row-head">
+                  <Field label={t('acceptanceGateId')} hint={t('acceptanceGateIdHint')}>
+                    <Input className="dt-mono" value={gate.id} spellCheck={false} onChange={event => editGate(index, { id: event.target.value })} />
+                  </Field>
+                  <Field label={t('acceptanceGateName')}>
+                    <Input value={gate.name} onChange={event => editGate(index, { name: event.target.value })} />
+                  </Field>
+                  <Field label={t('acceptanceGateTimeout')}>
+                    <Input type="number" min={1} max={1800} value={gate.timeoutSeconds}
+                      onChange={event => editGate(index, { timeoutSeconds: Math.max(1, Number(event.target.value) || 1) })} />
+                  </Field>
+                  <Button variant="ghost" size="sm" icon={<Icon name="trash" size={15} />} aria-label={`${t('acceptanceGateRemove')} ${index + 1}`}
+                    title={t('acceptanceGateRemove')} onClick={() => editAcceptance({ gates: value.acceptance.gates.filter((_, at) => at !== index) })} />
+                </div>
+                <div className="dt-acceptance-row-command">
+                  <Field label={t('acceptanceGateCommand')} hint={t('acceptanceGateCommandHint')}>
+                    <textarea className="dt-textarea dt-mono" rows={2} spellCheck={false} value={gate.command}
+                      onChange={event => editGate(index, { command: event.target.value })} />
+                  </Field>
+                </div>
+              </div>)}</div>}
+            <div className="dt-acceptance-toolbar"><Button variant="outline" size="sm" icon={<Icon name="plus" size={15} />} onClick={addGate}>{t('acceptanceGateAdd')}</Button></div>
           </Section>
         </div>
       </Fields>

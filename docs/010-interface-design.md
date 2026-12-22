@@ -1,0 +1,114 @@
+# 010 Interface design: evidence-first control room
+
+This document builds on [000 Philosophy](000-philosophy.md), [005 Panel](005-panel.md), and [009 Coding Environment Pack](009-coding-environment.md). It records the visual and interaction direction used for the Environment settings and the intended direction for the rest of the panel.
+
+## A calm control room, not a settings junk drawer
+
+The panel is where a person spends attention on an agent that is already running many things. The interface should lead with decisions and evidence, not decoration or implementation detail.
+
+The visual direction is **quiet evidence-first**:
+
+- **Primary reading column.** One column of content, bounded width, with short section headings and generous vertical rhythm.
+- **Status before detail.** A status word and a small physical mark appear before IDs and raw command output. Healthy states stay visually quiet; rejected, failed and pending decisions carry the only strong color.
+- **Evidence looks like evidence.** Commits, commands and replay outcomes use mono type and code surfaces, not prominent filled cards.
+- **One surface per task.** Avoid nested cards. A page has a light page canvas, section headings, and grouped rows; only a form opens as a raised inline panel.
+- **Native DSH language.** Typography, spacing, corners, borders, elevations and color come from DSH `--dsw-alias-*` tokens. The same structure must hold in light and dark themes and at narrow widths.
+
+## The four questions of the Environment page
+
+The Environment settings answers, in order:
+
+1. **What is protecting this repository right now?** The active revision, its origin and effective rules/gates.
+2. **What evidence do we have?** Acceptance and rework cases, each tied to a commit.
+3. **What is waiting for a human decision?** Candidate rules and gates, replay results and approve/reject actions.
+4. **How did we get here, and can we safely undo it?** Immutable revision history and rollback.
+
+Those are four tabs rather than four long stacked cards:
+
+```text
+Environment
+┌──────────────────────────────────────────────────────────────┐
+│ ACTIVE PACK                                         r2 rollback│
+│                     Rules 0   Gates 0   Cases 2   Pending 0   │
+└──────────────────────────────────────────────────────────────┘
+  Active pack   Cases   Candidates & replay   History          [ + Propose ]
+
+  Acceptance gates                     [Not configured]
+  ┌──────────────────────────────────────────────────────────────┐
+  │ (icon) gate name                  [gate-id]       300 seconds │
+  │ $ command in a quiet code surface                             │
+  └──────────────────────────────────────────────────────────────┘
+```
+
+### Active pack
+
+The hero is a single low-contrast surface: the revision is the largest numeric element, the origin is a small semantic tag, and four compact metrics describe the environment. It has no decorative illustration or gradient.
+
+Gates are listed before rules because executable checks are the stronger promise. A gate row shows its name, stable id, timeout and command. A rule row shows its title, id and full text. Empty states explain why the list matters and offer the next concrete action, without filling the page with large illustrations.
+
+### Cases
+
+Cases are displayed as evidence rows: a semantic tag (`gate_rejected`, `gate_verified`, `human_rework`, `human_accepted`), title, summary, and a meta line with ticket, exact commit snapshot and tags. IDs are secondary and shortened in the list.
+
+Recording a human case is an on-demand inline form: type, optional Ticket, title, tags, summary and reason. The form uses labelled fields in a two-column grid and collapses after saving. It is never a permanent form bolted under every list.
+
+### Candidates and replay
+
+Candidates are decisions waiting for a person, not another list of settings. Each candidate card has:
+
+1. proposal type icon and title;
+2. status tag, stable id, linked case count and age;
+3. rationale (why this exists);
+4. the exact rule text as a quote or the exact command as code;
+5. a quiet replay panel: pass/fail icon per case, expected vs actual, and detailed error only when the result is wrong;
+6. right-aligned actions: Replay (or Mark reviewed for a rule), Approve only when eligible, Reject as a quiet destructive alternative.
+
+The propose form is open only when requested. It starts with the type and title, then the minimal fields for that type: rule text or command + timeout. Relevant cases are multi-select rows showing kind and commit; unavailable snapshots are called out before submission. The submit button is disabled until the required fields exist.
+
+### History
+
+History is a timeline, newest first. Each entry has a compact `rN` badge, source (baseline, candidate approved, rollback), date, counts, candidate/rollback reference and optional note. The active revision has a very light brand tint and an `Active` tag; past revisions expose a quiet outline rollback button. Rollback copies history forward; the page text says so explicitly.
+
+## Acceptance gates inside Execution settings
+
+The gate editor uses a two-line row per gate instead of a five-column horizontal form:
+
+- line one: labelled gate id, display name, timeout and a small remove icon;
+- line two: the full-width command in a mono textarea;
+- list footer: a compact outline `+ Add acceptance gate` button.
+
+This preserves scannability for short metadata while giving arbitrary shell commands the width they need. The `requireGates` switch is a simple labelled checkbox with a separate explanatory hint. The editor uses the same form surfaces, radii and spacing as other Execution settings.
+
+## Ticket acceptance evidence
+
+Host acceptance evidence is a folded detail on the Ticket page. It renders as evidence rows, newest first: verification status tag, time, short commit, summary, then one line per executed gate with pass/fail mark, duration and command; failing gates reveal a capped mono output tail. The Worker's own narrative stays the main summary; host evidence is visibly separate.
+
+## Content rules
+
+- **Say what happened, then why it matters, then what to do.** A title such as “No active acceptance gates” is followed by one sentence connecting a gate to replay and approval.
+- **Use concrete nouns.** “Accepted snapshot must pass; rejected snapshot must fail” rather than “quality controls are applied”.
+- **No unexplained internal identifiers.** Short display titles come first; ids appear in mono chips or folded details.
+- **Warnings are specific and actionable.** A failed replay names the case, expected outcome, actual outcome and the first useful error line.
+- **Do not pretend automation is complete.** Rules require manual review; the UI explicitly says there is no deterministic replay for them.
+
+## Interaction and accessibility
+
+- Tabs are native buttons with `role="tab"`, `aria-selected` and explicit labels; counts are visual only.
+- Forms are real forms; labels are associated with controls; every icon-only remove button has an accessible title and label.
+- All controls are keyboard reachable and use visible focus rings from DSH tokens.
+- Hover reveals no information that is required to decide.
+- At container width ≤ 760px, the hero stacks, metrics become a four-up strip, form grids become one column and candidate actions move below the title. At ≤ 640px, the gate editor compresses gracefully instead of overflowing the settings column.
+- `prefers-reduced-motion` disables the small panel entrance animation.
+- The CSS uses one rule per line and classes only when used by a component, matching the project's style tests.
+
+## Relationship to the rest of the panel
+
+The longer-term direction is to apply the same three-level hierarchy everywhere:
+
+1. **Decision surface** — what needs a person now, with one primary action.
+2. **Evidence surface** — what happened, tied to commits, sessions, channels and results.
+3. **Configuration surface** — policy, environment and execution settings in bounded, labelled forms.
+
+Overview remains the decision surface; Trigger, Eval and Execution are evidence surfaces; Settings is the configuration surface. Environment is a distinct settings group because it owns a different question: how engineering work is constrained locally and improved over time, not who may request work (Policy/Eval) or how a Worker is launched (Execution).
+
+This document describes the implemented Environment page and acceptance-gate editor; the same visual language is the recommended baseline for the next redesign pass over the older Execution, Source and Prompt screens.
