@@ -15,7 +15,8 @@ generic `teamDefaults` prompts so other deployments keep their existing policy u
 - `../../scripts/gh-merge.mjs` and `../../scripts/code-merge.mjs`: the mechanical merge CLI. `gh-merge` is not a reviewer.
 - `../../scripts/install-coding-lane.mjs`: saves the prompt config as a new immutable prompt revision when needed and
   installs `~/.local/bin/gh-merge`. It verifies the active Environment Pack against the manifest and fails otherwise.
-  Run `node scripts/install-coding-lane.mjs --check` first, then `node scripts/install-coding-lane.mjs`.
+  Run `node scripts/install-coding-lane.mjs --check` first, then `node scripts/install-coding-lane.mjs`. With
+  `--check-remote --repo owner/name` it also compares live GitHub `main` protection with `branch-protection.json`.
 
 The negative-control replay snapshot lives under `~/.dsh/state/superagent-prototype/pack-replay-negative`, intentionally
 outside the repository. A fresh installation should create an equivalent deliberately failing snapshot and run the replay

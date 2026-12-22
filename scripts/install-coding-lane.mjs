@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
+import { execFileSync } from 'node:child_process'
 
 const check = process.argv.includes('--check')
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -60,5 +61,55 @@ else {
   writeFileSync(wrapper, content, { mode: 0o755 })
   chmodSync(wrapper, 0o755)
   console.log(`wrapper: wrote ${wrapper}`)
+}
+
+if (process.argv.includes('--check-remote')) {
+  const repoIndex = process.argv.indexOf('--repo')
+  const repo = (repoIndex >= 0 ? process.argv[repoIndex + 1] : undefined) || process.env.SUPERAGENT_REPOSITORY
+  if (!repo) {
+    failure = true
+    console.error('branch-protection: --check-remote needs --repo owner/name or SUPERAGENT_REPOSITORY')
+  } else {
+    try {
+      const wanted = JSON.parse(readFileSync(join(assets, 'branch-protection.json'), 'utf8'))
+      const gh = process.env.GH_BIN || '/usr/local/bin/gh'
+      const owner = repo.split('/')[0]
+      const token = execFileSync(gh, ['auth', 'token', '--hostname', 'github.com', '--user', owner], {
+        env: { ...process.env, GH_CONFIG_DIR: process.env.CODING_LANE_GH_CONFIG || join(homedir(), '.config', 'gh') }, encoding: 'utf8',
+      }).trim()
+      const response = await fetch(`https://api.github.com/repos/${repo}/branches/main/protection`, {
+        headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' },
+      })
+      if (!response.ok) throw new Error(`GET branch protection: HTTP ${response.status}`)
+      const protection = await response.json()
+      const expected = {
+        enforce_admins: wanted.enforce_admins === true,
+        required_approving_review_count: wanted.required_pull_request_reviews?.required_approving_review_count ?? 0,
+        dismiss_stale_reviews: wanted.required_pull_request_reviews?.dismiss_stale_reviews === true,
+        require_last_push_approval: wanted.required_pull_request_reviews?.require_last_push_approval === true,
+        contexts: [...(wanted.required_status_checks?.contexts ?? [])].sort(),
+        strict: wanted.required_status_checks?.strict === true,
+        allow_force_pushes: wanted.allow_force_pushes === true,
+        allow_deletions: wanted.allow_deletions === true,
+      }
+      const actual = {
+        enforce_admins: protection.enforce_admins?.enabled === true,
+        required_approving_review_count: protection.required_pull_request_reviews?.required_approving_review_count ?? 0,
+        dismiss_stale_reviews: protection.required_pull_request_reviews?.dismiss_stale_reviews === true,
+        require_last_push_approval: protection.required_pull_request_reviews?.require_last_push_approval === true,
+        contexts: [...(protection.required_status_checks?.contexts ?? [])].sort(),
+        strict: protection.required_status_checks?.strict === true,
+        allow_force_pushes: protection.allow_force_pushes?.enabled === true,
+        allow_deletions: protection.allow_deletions?.enabled === true,
+      }
+      if (!same(expected, actual)) {
+        failure = true
+        console.error(`branch-protection: live main protection differs from ${join(assets, 'branch-protection.json')}\n  expected ${JSON.stringify(expected)}\n  actual   ${JSON.stringify(actual)}`)
+      } else console.log(`branch-protection: live ${repo} main protection matches repo-managed manifest`)
+    } catch (error) {
+      failure = true
+      console.error(`branch-protection: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
 }
 if (failure) process.exitCode = 1
