@@ -74,7 +74,9 @@ The old `scripts/copy-review-merge.mjs` deterministic copy utility and its tests
 
 The earlier independent-reviewer pilot merged copy-fix PRs #3, #5 and #7 and the code-lane PR #9 through an external reviewer subprocess. Those runs exposed force-push stale-approval and transient GitHub API failures and led to the head-bound review evidence and retries now retained in the mechanical lane.
 
-The host gate first caught a real no-TTY `pnpm` purge during Ticket #10's ready claim; that claim was rejected and not recorded. After `CI=true` and the r4 replay approval, Ticket #13 passed the r4 host gate in 41 seconds and was reviewed and merged through the external reviewer pilot. The superagent-native review and mechanical merge are validated further below once exercised end to end.
+The host gate first caught a real no-TTY `pnpm` purge during Ticket #10's ready claim; that claim was rejected and not recorded. After `CI=true` and the r4 replay approval, Ticket #13 passed the r4 host gate in 41 seconds and was reviewed and merged through the earlier external-reviewer pilot.
+
+The superagent-native lane was exercised end to end through Issue #14 → Ticket `81c1f346874e2bf95966dae0abf4ef61` → PR #15. The Worker opened PR #15 at head `62b1b4d6c6888602389c8ea366d0a9340fa25317` and reported ready without calling a merge CLI. The host `repo-check` verified that exact head (acceptance `0e5b4222dedc3975907266445dcf06d6`, 38.8 seconds). The existing superagent main Session then read the ticket and PR files, called `orchestrator_review` with verdict `approve`, and recorded review `5a47cecfb6177fcb0551ad9f5bb8238c` bound to that head and host acceptance. It ran the returned mechanical merge command; `gh-merge` verified both records, `code-merge` re-ran the repository gate, and PR #15 merged as `d1d2295dbdf378e8589090ecf91a5933708274d9`. Issue #14 closed and the Ticket ended with outcome `merged`. No Codex reviewer process ran in this path.
 
 ## What this lane does not do yet
 
