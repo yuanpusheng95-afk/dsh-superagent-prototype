@@ -450,6 +450,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/copy-review-merge.spec.ts` | The deterministic copy-fix reviewer: exact Issue-template parsing and its one-literal-substitution verification |
 | `tests/reviews.spec.ts` | The superagent review record: head-bound schema and latest-review-for-head selection |
 | `tests/superagent-review-tool.spec.ts` | The main-session `orchestrator_review` tool: request_changes note delivery and head/host mismatch refusal |
+| `tests/superagent-review-runtime.spec.ts` | Runtime integration: a request_changes verdict records evidence and leaves a resumable Worker note |
 | `tests/host-gate.spec.ts` | The merge-side host-acceptance evidence guard: exact PR, head, active gate set and commands |
 | `tests/merge-cli.spec.ts` | Host mechanical merge CLI execution: exit-status evidence, output capture and fail-closed missing CLI |
 | `tests/red-check.spec.ts` | Red-test file selection and assertion-failure parsing for the base-code regression check |
