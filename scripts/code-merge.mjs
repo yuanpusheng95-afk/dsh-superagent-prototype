@@ -158,6 +158,14 @@ async function main() {
     }
     const mergeCommit = await json('GET', `/git/commits/${merged.sha}`)
     if (!mergeCommitIncludesHead(mergeCommit.parents, pr.head.sha)) throw new Error(`Merge commit ${merged.sha} does not include reviewed head ${pr.head.sha} as a parent`)
+    if (freshHost.sourceIssue && freshHost.sourceIssue !== number) {
+      try {
+        const issue = await json('GET', `/issues/${freshHost.sourceIssue}`)
+        if (issue.state === 'open' && !issue.pull_request) await json('PATCH', `/issues/${freshHost.sourceIssue}`, { state: 'closed', state_reason: 'completed' })
+      } catch (error) {
+        console.error(`PR #${number} merged, but closing source Issue #${freshHost.sourceIssue} failed: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
     console.log(`PR #${number}: superagent review ${review.reviewId} and host acceptance ${freshHost.acceptanceId} verified on ${pr.head.sha}; gate passed in ${seconds}s; merged as ${merged.sha}`)
     return merged.sha
   } finally {

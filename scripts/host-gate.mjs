@@ -38,8 +38,19 @@ export function checkHostAcceptance({ prNumber, head, dbPath = defaultStateDb() 
     if (!verdict.verified) return { ...verdict, revision }
     const ticketRow = db.prepare('SELECT value FROM ticket WHERE id = ?').get(verdict.ticketId)
     let directory
-    if (ticketRow) { try { directory = JSON.parse(ticketRow.value).execution?.directory } catch {} }
-    return { ...verdict, revision, ...(directory ? { directory } : {}) }
+    let sourceIssue
+    if (ticketRow) {
+      try {
+        const ticket = JSON.parse(ticketRow.value)
+        directory = ticket.execution?.directory
+        for (const channel of ticket.channels ?? []) {
+          if (channel?.source !== 'github') continue
+          const match = /\/issues\/(\d+)(?:$|[?#])/.exec(channel?.address?.url ?? '')
+          if (match) { sourceIssue = Number(match[1]); break }
+        }
+      } catch {}
+    }
+    return { ...verdict, revision, ...(directory ? { directory } : {}), ...(sourceIssue ? { sourceIssue } : {}) }
   } catch (error) {
     return { verified: false, reason: `could not read host acceptance evidence: ${error instanceof Error ? error.message : String(error)}` }
   } finally {
