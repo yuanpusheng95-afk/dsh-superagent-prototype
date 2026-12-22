@@ -1,0 +1,43 @@
+#!/usr/bin/env node
+// Reads the live Coding Environment Pack evidence written by the host. The merge CLI refuses to merge until the host
+// verified the exact reviewed PR head against every gate in the active pack revision.
+import { DatabaseSync } from 'node:sqlite'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+
+export const defaultStateDb = () => process.env.GH_MERGE_STATE_DB
+  || join(process.env.HOME || '/Users/zzsy', '.dsh', 'state', 'superagent-prototype', 'orchestrator.sqlite')
+
+/** Pure evidence check over acceptance records; the latest matching verified record must cover every active gate. */
+export function hostAcceptanceVerdict(records, activeGates, prNumber, head, revision) {
+  if (!Array.isArray(activeGates) || activeGates.length === 0) {
+    return { verified: false, reason: `active Environment Pack r${revision ?? '?'} defines no gates; host verification is impossible` }
+  }
+  const matching = records.filter(record => record?.status === 'verified' && record.commit === head && record.pullRequest?.number === prNumber)
+  if (!matching.length) return { verified: false, reason: `no verified host acceptance for PR #${prNumber} at ${head}` }
+  const record = matching.find(candidate => Array.isArray(candidate.gates) && candidate.gates.length === activeGates.length
+    && activeGates.every(gate => candidate.gates.some(evidence => evidence.gateId === gate.id && evidence.status === 'passed' && evidence.command === gate.command)))
+  if (!record) return { verified: false, reason: `verified host acceptances for PR #${prNumber} at ${head} do not cover all gates in active Environment Pack r${revision}` }
+  return { verified: true, acceptanceId: record.id, ticketId: record.ticketId }
+}
+
+/** Read the live sqlite state (read-only) and check whether the host accepted this PR head under the active pack. */
+export function checkHostAcceptance({ prNumber, head, dbPath = defaultStateDb() }) {
+  let db
+  try {
+    if (!existsSync(dbPath)) return { verified: false, reason: `orchestrator state database not found at ${dbPath}` }
+    db = new DatabaseSync(dbPath, { readOnly: true })
+    const revisionRow = db.prepare("SELECT value FROM kv WHERE key = 'environment:pack-revision'").get()
+    const revision = revisionRow ? Number(revisionRow.value) : undefined
+    const packRow = revision === undefined ? undefined : db.prepare('SELECT value FROM kv WHERE key = ?').get(`environment:pack-version:${revision}`)
+    if (!packRow) return { verified: false, reason: `active Environment Pack revision is missing (revision ${revision ?? 'unknown'})` }
+    const pack = JSON.parse(packRow.value)
+    const rows = db.prepare("SELECT value FROM kv WHERE key LIKE 'environment:acceptance:%'").all()
+    const records = rows.flatMap(row => { try { const parsed = JSON.parse(row.value); return Array.isArray(parsed) ? parsed : [] } catch { return [] } })
+    return { ...hostAcceptanceVerdict(records, pack.gates, prNumber, head, revision), revision }
+  } catch (error) {
+    return { verified: false, reason: `could not read host acceptance evidence: ${error instanceof Error ? error.message : String(error)}` }
+  } finally {
+    try { db?.close() } catch {}
+  }
+}

@@ -7,6 +7,7 @@
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { checkHostAcceptance } from './host-gate.mjs'
 
 const args = process.argv.slice(2)
 if (args[0] !== 'pr' || args[1] !== 'merge' || !/^\d+$/.test(args[2] ?? '')) {
@@ -23,6 +24,12 @@ if (args.includes('--disable-auto')) {
 }
 const head = option('--match-head-commit')
 if (!head) { console.error('gh-merge: --match-head-commit <sha> is required'); process.exit(2) }
+const hostAcceptance = checkHostAcceptance({ prNumber: Number(number), head })
+if (!hostAcceptance.verified) {
+  console.error(`gh-merge: host gate not verified for PR #${number} at ${head}: ${hostAcceptance.reason}. Report ready, fix any gate failure, and retry only after the host records verified acceptance.`)
+  process.exit(1)
+}
+console.log(`gh-merge: host acceptance verified (${hostAcceptance.acceptanceId ?? hostAcceptance.ticketId ?? 'recorded'}).`)
 const here = dirname(fileURLToPath(import.meta.url))
 const author = process.env.COPY_AUTOMERGE_AUTHOR || 'yuanps'
 const workdir = process.env.GH_MERGE_WORKDIR || process.cwd()
