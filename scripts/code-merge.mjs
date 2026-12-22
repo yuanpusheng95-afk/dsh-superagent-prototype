@@ -2,7 +2,7 @@
 // Evidence-gated merge for the general coding lane. Requires an APPROVED review at the current head,
 // reruns the repository checks on a clean snapshot of that head, then merges with the reviewed SHA pinned.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +20,7 @@ function parseArgs(argv) {
     else if (/^\d+$/.test(value)) numbers.push(Number(value))
     else throw new Error(`Unknown argument: ${value}`)
   }
-  if (numbers.length !== 1 || !options.repo) throw new Error('Usage: node scripts/code-merge.mjs <pr> --repo owner/name --head sha [--reviewer login] [--author login]')
+  if (numbers.length !== 1 || !options.repo) throw new Error('Usage: node scripts/code-merge.mjs <pr> --workdir <checked-out-head> --repo owner/name --head sha [--reviewer login] [--author login]')
   return { number: numbers[0], options }
 }
 
@@ -63,15 +63,18 @@ async function main() {
   if (reviews.some(review => review.state === 'CHANGES_REQUESTED')) throw new Error(`PR #${number} has an outstanding CHANGES_REQUESTED review`)
   const decision = reviewerDecision(reviews, reviewer, pr.head.sha)
   if (decision !== 'approved') throw new Error(`PR #${number} has no APPROVED review by @${reviewer} on ${pr.head.sha} (${decision})`)
+  if (!options.workdir) throw new Error('--workdir with the checked-out PR head is required')
   const temp = mkdtempSync(join(tmpdir(), 'dsh-code-gate-'))
   try {
-    const archive = join(temp, 'source.tar.gz')
-    const download = await fetch(`https://codeload.github.com/${repo}/tar.gz/${pr.head.sha}`)
-    if (!download.ok) throw new Error(`Could not download reviewed snapshot: HTTP ${download.status}`)
-    writeFileSync(archive, Buffer.from(await download.arrayBuffer()))
-    const unpack = spawnSync('tar', ['-xzf', archive, '-C', temp], { encoding: 'utf8' })
+    const head = spawnSync('git', ['-C', options.workdir, 'rev-parse', 'HEAD'], { encoding: 'utf8' })
+    if (head.status !== 0 || head.stdout.trim() !== pr.head.sha) throw new Error(`Workdir ${options.workdir} is not checked out at reviewed head ${pr.head.sha}`)
+    const archive = join(temp, 'source.tar')
+    const packed = spawnSync('git', ['-C', options.workdir, 'archive', '--format=tar', pr.head.sha], { maxBuffer: 64 * 1024 * 1024 })
+    if (packed.status !== 0) throw new Error(`Could not archive reviewed head: ${String(packed.stderr ?? '')}`)
+    writeFileSync(archive, packed.stdout)
+    const unpack = spawnSync('tar', ['-xf', archive, '-C', temp], { encoding: 'utf8' })
     if (unpack.status !== 0) throw new Error(`Could not extract reviewed snapshot: ${unpack.stderr}`)
-    const root = readdirSync(temp).map(name => join(temp, name)).find(path => { try { return statSync(path).isDirectory() } catch { return false } })
+    const root = temp
     if (!root || !existsSync(join(root, 'package.json'))) throw new Error('Reviewed snapshot has no package.json')
     const env = { ...process.env, PATH: `/usr/local/bin:/usr/bin:/bin:/Users/zzsy/Library/pnpm:${process.env.PATH ?? ''}`, CI: '1' }
     delete env.GIT_CONFIG_GLOBAL

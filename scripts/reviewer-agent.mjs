@@ -2,7 +2,7 @@
 // Independent Reviewer Agent for pull requests: a separate Codex session reviews a read-only snapshot of the PR head,
 // then the repository owner identity records its APPROVE / REQUEST_CHANGES verdict on the exact reviewed head.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -56,7 +56,7 @@ function parseArgs(argv) {
     else if (/^\d+$/.test(value)) numbers.push(Number(value))
     else throw new Error(`Unknown argument: ${value}`)
   }
-  if (numbers.length !== 1 || !options.repo) throw new Error('Usage: node scripts/reviewer-agent.mjs <pr> --repo owner/name [--reviewer login] [--head sha] [--apply|--dry-run]')
+  if (numbers.length !== 1 || !options.repo) throw new Error('Usage: node scripts/reviewer-agent.mjs <pr> --workdir <checked-out-head> --repo owner/name [--reviewer login] [--head sha] [--apply|--dry-run]')
   return { number: numbers[0], options }
 }
 
@@ -68,10 +68,10 @@ async function main() {
     env: { ...process.env, GH_CONFIG_DIR: options.configDir }, encoding: 'utf8',
   }).trim()
   if (!token) throw new Error(`No GitHub token for reviewer ${reviewer}`)
-  return reviewAndRecord({ number, repo, reviewer, token, expectedHead: options.head, apply: options.apply })
+  return reviewAndRecord({ number, repo, reviewer, token, expectedHead: options.head, apply: options.apply, workdir: options.workdir })
 }
 
-async function reviewAndRecord({ number, repo, reviewer, token, expectedHead, apply }) {
+async function reviewAndRecord({ number, repo, reviewer, token, expectedHead, apply, workdir }) {
   const base = `https://api.github.com/repos/${repo}`
   const headers = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' }
   async function json(method, path, body) {
@@ -84,6 +84,7 @@ async function reviewAndRecord({ number, repo, reviewer, token, expectedHead, ap
   if (pr.state !== 'open' || pr.draft) throw new Error(`PR #${number} is not open and non-draft`)
   if (pr.base?.ref !== 'main') throw new Error(`PR #${number} does not target main`)
   if (expectedHead && pr.head?.sha !== expectedHead) throw new Error(`PR #${number} head ${pr.head?.sha} is not the requested reviewed commit ${expectedHead}`)
+  if (!workdir) throw new Error('--workdir with the checked-out PR head is required')
   const refs = [...new Set([...(pr.body ?? '').matchAll(/#(\d+)\b/g)].map(match => Number(match[1])))]
   const issues = []
   for (const ref of refs) {
@@ -93,14 +94,15 @@ async function reviewAndRecord({ number, repo, reviewer, token, expectedHead, ap
   const files = await json('GET', `/pulls/${number}/files?per_page=100`)
   const temp = mkdtempSync(join(tmpdir(), 'dsh-reviewer-'))
   try {
-    const archive = join(temp, 'source.tar.gz')
-    const download = await fetch(`https://codeload.github.com/${repo}/tar.gz/${pr.head.sha}`)
-    if (!download.ok) throw new Error(`Could not download PR head snapshot: HTTP ${download.status}`)
-    writeFileSync(archive, Buffer.from(await download.arrayBuffer()))
-    const unpack = spawnSync('tar', ['-xzf', archive, '-C', temp], { encoding: 'utf8' })
-    if (unpack.status !== 0) throw new Error(`Could not extract PR head snapshot: ${unpack.stderr}`)
-    const root = readdirSync(temp).map(name => join(temp, name)).find(path => { try { return statSync(path).isDirectory() } catch { return false } })
-    if (!root) throw new Error('PR head snapshot contained no directory')
+    const head = spawnSync('git', ['-C', workdir, 'rev-parse', 'HEAD'], { encoding: 'utf8' })
+    if (head.status !== 0 || head.stdout.trim() !== pr.head.sha) throw new Error(`Workdir ${workdir} is not checked out at PR head ${pr.head.sha}`)
+    const archive = join(temp, 'source.tar')
+    const packed = spawnSync('git', ['-C', workdir, 'archive', '--format=tar', pr.head.sha], { maxBuffer: 64 * 1024 * 1024 })
+    if (packed.status !== 0) throw new Error(`Could not archive reviewed head: ${String(packed.stderr ?? '')}`)
+    writeFileSync(archive, packed.stdout)
+    const unpack = spawnSync('tar', ['-xf', archive, '-C', temp], { encoding: 'utf8' })
+    if (unpack.status !== 0) throw new Error(`Could not extract reviewed snapshot: ${unpack.stderr}`)
+    const root = temp
     const init = spawnSync('git', ['init', '-q'], { cwd: root, encoding: 'utf8' })
     if (init.status !== 0) throw new Error(`Could not initialise review workspace: ${init.stderr}`)
     writeFileSync(join(root, 'review-brief.md'), reviewBrief({ repo, pr, issues, files }))

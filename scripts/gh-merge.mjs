@@ -25,6 +25,7 @@ const head = option('--match-head-commit')
 if (!head) { console.error('gh-merge: --match-head-commit <sha> is required'); process.exit(2) }
 const here = dirname(fileURLToPath(import.meta.url))
 const author = process.env.COPY_AUTOMERGE_AUTHOR || 'yuanps'
+const workdir = process.env.GH_MERGE_WORKDIR || process.cwd()
 const copyReviewer = join(here, 'copy-review-merge.mjs')
 const copyProbe = spawnSync(process.execPath, [copyReviewer, number, '--repo', repo, '--head', head, '--author', author], { encoding: 'utf8' })
 process.stdout.write(copyProbe.stdout ?? '')
@@ -35,8 +36,8 @@ if (/dry-run: PASS/.test(copyProbe.stdout ?? '')) {
   process.exit(applied.status ?? 1)
 }
 const reviewerAgent = join(here, 'reviewer-agent.mjs')
-const review = spawnSync(process.execPath, [reviewerAgent, number, '--repo', repo, '--head', head, '--apply'], { stdio: 'inherit' })
+const review = spawnSync(process.execPath, [reviewerAgent, number, '--workdir', workdir, '--repo', repo, '--head', head, '--apply'], { stdio: 'inherit' })
 if (review.status !== 0) process.exit(review.status ?? 1)
 const codeMerge = join(here, 'code-merge.mjs')
-const merged = spawnSync(process.execPath, [codeMerge, number, '--repo', repo, '--head', head, '--author', author], { stdio: 'inherit' })
+const merged = spawnSync(process.execPath, [codeMerge, number, '--workdir', workdir, '--repo', repo, '--head', head, '--author', author], { stdio: 'inherit' })
 process.exit(merged.status ?? 1)
