@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The Duty Desk: real overview → decision brief, ticket dossier, work, sources, standards, and the real main Session.
+// The Briefing (Duty Desk route): real overview → decision brief, ticket dossier, work, sources, standards, and the real main Session.
 import { expect, it } from 'vitest'
 import { zh } from '../src/client/locales.ts'
 import { at, all, click, find, mount, settle, text, usePanel } from './fixtures/panel.tsx'
@@ -19,7 +19,7 @@ it('opens on the Duty Desk, shows one real decision brief from the overview, and
   at_duty()
   await mount()
   expect(document.querySelector('.d-nav-btn[aria-current="page"]')?.textContent).toBe(zh['duty.nav.duty'])
-  expect(document.querySelector('.d-display')?.textContent).toContain('过去 24 小时，12 条请求经过值班台。')
+  expect(document.querySelector('.d-display')?.textContent).toContain('过去 24 小时，Superagent 接收了 12 条请求。')
   expect(document.querySelector('.d-display')?.textContent).toContain('现在有 2 件需要你。')
   expect(document.querySelector('.d-brief-title')?.textContent).toBe('修复回归')
   expect(text()).toContain('需要确认按钮颜色')
@@ -52,7 +52,7 @@ it('renders accepted and rejected host evidence, commit and gate receipts in the
   expect(document.querySelector('.d-evidence[data-state="rejected"]')?.textContent).toContain('exit 1')
 })
 
-it('keeps work, sources and standards on real endpoints and navigates back to the legacy console when needed', async () => {
+it('keeps work, sources and standards on real endpoints and embeds Settings in the new shell without legacy tabs', async () => {
   at_duty()
   await mount()
   await click(zh['duty.nav.work'])
@@ -66,12 +66,24 @@ it('keeps work, sources and standards on real endpoints and navigates back to th
   expect(text()).toContain(zh['duty.noProposalTitle'])
   expect(text()).toContain(zh['duty.noGuards'])
 
-  await click(find(zh['duty.more'], 'summary'))
-  await click(zh['tab.overview'])
-  expect(all('[role="tab"]').map(item => item.textContent)).toEqual(['概览', '来源', '触发', '评估', '执行', '设置'])
-  expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(zh['tab.overview'])
-  await click(find(zh['tab.duty'], 'button'))
+  await click(find(zh['tab.settings'], '.d-nav-btn'))
+  expect(document.querySelector('.d-nav-btn[aria-current="page"]')?.textContent).toBe(zh['tab.settings'])
+  expect(document.querySelector('.dt-page')).toBeNull()
+  expect(all('[role="tab"]').map(item => item.textContent)).not.toContain(zh['tab.overview'])
+  expect(document.querySelector('.dt-settings-title')?.textContent).toBe(zh['settingsGroup.source'])
+  await click(find(zh['settingsGroup.environment'], '.dt-settings-link'))
+  expect(document.querySelector('.dt-settings-title')?.textContent).toBe(zh['settingsGroup.environment'])
+  await click(find(zh['duty.nav.duty'], '.d-nav-btn'))
   expect(document.querySelector('.d-nav-btn[aria-current="page"]')?.textContent).toBe(zh['duty.nav.duty'])
+})
+
+it('keeps stop and retry available on the new ticket dossier', async () => {
+  at({ page: 'dossier', id: 't1' })
+  await mount()
+  await click(zh.stop)
+  expect(server.requests.some(request => request.path.endsWith('/stop'))).toBe(false)
+  await click(zh.confirm)
+  expect(server.requests.some(request => request.path === 'tickets/t1/stop' && request.method === 'POST')).toBe(true)
 })
 
 it('asks the supervisor through the real main Session', async () => {

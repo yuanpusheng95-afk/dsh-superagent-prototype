@@ -1,15 +1,18 @@
 /** Duty Desk: the attention-first daily surface over the existing Source → Eval → Ticket → Assignment model. */
-import { useRef, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { ApiResponse } from '../app/api.ts'
 import type { AcceptanceEvidence, EnvironmentCase } from '../environment/model.ts'
 import type { SourceStatusRow, TicketPageView, TicketRow } from './api.ts'
 import { usePoll } from './api.ts'
 import { Icon, type IconName, type TagTone } from './controls.tsx'
+import type { DeploymentForm } from './deployment.tsx'
 import type { DshSuperagentKey } from './locales.ts'
 import { ticketMark } from './marks.ts'
 import { useAction, usePanel, usePanelData } from './provider.tsx'
-import { DUTY_TABS, settingsRoute, type DutyRoute, type DutyTab, type Route } from './route.ts'
+import { DUTY_TABS, preferencesRoute, type DutyRoute, type DutyTab } from './route.ts'
+import { SettingsPage } from './settings.tsx'
 import { actorName, errorText, healthText, localized, readableMarkers, reasonLabel, valueLabel, when, type T } from './text.ts'
+import { ConfirmButton } from './widgets.tsx'
 
 const short = (value: string | undefined, size = 12): string => !value ? '—' : value.length > size ? value.slice(0, size) : value
 const pillTone = (tone: TagTone): string => tone === 'warning' ? 'wait' : tone === 'danger' ? 'error' : tone === 'success' ? 'ok'
@@ -41,13 +44,10 @@ function EmptyBlock({ icon: iconName = 'inbox', title, text, action }: { icon?: 
 function DutyShell({ route, children }: { route: DutyRoute; children: ReactNode }) {
   const { t, navigate, openSession, notify } = usePanel()
   const { state } = usePanelData()
-  const more = useRef<HTMLDetailsElement>(null)
   const active = route.page === 'dossier' ? 'work' : route.page
   const language = LANG(t)
   const repository = state?.setup.accounts?.repository
   const masterId = state?.masterId
-  const closeMore = () => { more.current?.removeAttribute('open') }
-  const go = (next: Route) => { closeMore(); navigate(next) }
   const openMaster = () => {
     if (!masterId) return
     void openSession(masterId).catch(failure => { notify(errorText(failure)) })
@@ -57,20 +57,12 @@ function DutyShell({ route, children }: { route: DutyRoute; children: ReactNode 
       <div className="d-brand"><span className="d-brand-mark"><Icon name="spark" size={15} /></span><span className="d-brand-name">{t('title')}</span>
         <span className="d-divider" /><span className="d-context">{repository ?? t('title')}</span></div>
       <nav className="d-nav" aria-label={t('title')}>{DUTY_TABS.map(value => <button key={value} type="button" className="d-nav-btn"
-        aria-current={active === value ? 'page' : undefined} onClick={() => go({ page: value })}>{t(LABEL[value])}</button>)}</nav>
+        aria-current={active === value ? 'page' : undefined} onClick={() => navigate({ page: value })}>{t(LABEL[value])}</button>)}
+        <button type="button" className="d-nav-btn" aria-current={route.page === 'preferences' ? 'page' : undefined}
+          onClick={() => navigate(preferencesRoute('source'))}><Icon name="settings" size={13} />{t('tab.settings')}</button></nav>
       <div className="d-top-right">
         <button type="button" className="d-sup-trigger" disabled={!masterId} onClick={openMaster}><Icon name="spark" size={12} />{t('duty.supervisor')}</button>
         <span className="d-on-duty" data-tone={state?.paused ? 'paused' : undefined}><i className="d-live-dot" />{state?.paused ? t('duty.paused') : t('duty.onDutyQuiet')}</span>
-        <details className="d-more" ref={more}><summary>{t('duty.more')}<Icon name="chevron-down" size={12} /></summary><div className="d-more-menu">
-          <div className="d-more-label">{t('duty.moreGroup')}</div>
-          <button type="button" onClick={() => go({ page: 'overview' })}><Icon name="history" size={13} />{t('tab.overview')}</button>
-          <button type="button" onClick={() => go({ page: 'trigger' })}><Icon name="inbox" size={13} />{t('tab.trigger')}</button>
-          <button type="button" onClick={() => go({ page: 'eval' })}><Icon name="decision" size={13} />{t('tab.eval')}</button>
-          <button type="button" onClick={() => go({ page: 'execution' })}><Icon name="terminal" size={13} />{t('tab.execution')}</button>
-          <div className="d-more-rule" />
-          <button type="button" onClick={() => go(settingsRoute('environment'))}><Icon name="shield" size={13} />{t('settingsGroup.environment')}</button>
-          <button type="button" onClick={() => go(settingsRoute('source'))}><Icon name="settings" size={13} />{t('tab.settings')}</button>
-        </div></details>
       </div>
     </header>
     <main className="d-main"><div className="d-shell" lang={language}>{children}</div></main>
@@ -266,7 +258,11 @@ function DutyDossier({ id }: { id: string }) {
         {detail.mandate.scope && <span><Icon name="shield" size={12} />{t('duty.mandateLabel', { scope: detail.mandate.scope })}</span>}<span><Icon name="clock" size={12} />{t('duty.updatedAt', { time: when(detail.updatedAt, language) })}</span></div>
       <div className="d-brief-actions"><a className="d-btn d-btn-primary" href={githubUrl ?? undefined} target="_blank" rel="noreferrer" aria-disabled={!githubUrl}
         onClick={event => { if (!githubUrl) event.preventDefault() }}><Icon name="external" size={15} />{pr ? t('duty.openPr', { number: String(pr.number) }) : t('duty.openInGithub')}</a>
-        {openWorker && <button type="button" className="d-btn d-btn-outline" onClick={openWorker}><Icon name="terminal" size={14} />{t('duty.openWorkerSession')}</button>}</div></div>
+        {openWorker && <button type="button" className="d-btn d-btn-outline" onClick={openWorker}><Icon name="terminal" size={14} />{t('duty.openWorkerSession')}</button>}
+        {detail.actions.retry && <ConfirmButton className="d-btn d-btn-outline d-btn-sm" variant="outline" icon="refresh" label={t('retry')} title={t('retryTitle')}
+          message={t('retryConfirm', { title: detail.title })} onConfirm={async () => { await call('POST tickets/:id/retry', { id: detail.id }); await ticket.reload() }} />}
+        {detail.actions.stop && <ConfirmButton className="d-btn d-btn-quiet d-btn-sm" variant="ghost" label={t('stop')} title={t('stopConfirmTitle')}
+          message={t('stopConfirm', { title: detail.title })} onConfirm={async () => { await call('POST tickets/:id/stop', { id: detail.id }); await ticket.reload() }} />}</div></div>
     <div className="d-dossier-grid"><main><section className="d-section"><div className="d-section-heading"><h2>{t('duty.sourceRequest')}</h2><span>{t('duty.sourceRequestMeta')}</span></div>
       <p className="d-quote-request">“{readableMarkers(t, request)}”</p><p className="d-quote-source">{t('duty.requestSource', { source: sourceName(t, source),
         actor: actorName(t, detail.mandate.actor), strength: valueLabel(t, 'strength', detail.strength), policy: short(detail.mandate.policyVersion, 8) })}</p></section>
@@ -324,14 +320,14 @@ function DutySources() {
     return t('duty.sourceDesc.generic')
   }
   return <div className="d-view"><div className="d-view-head"><div className="d-view-eyebrow"><span>SOURCES</span></div>
-    <div className="d-title-row"><h1 className="d-h1">{t('duty.sourcesTitle')}</h1><button type="button" className="d-btn d-btn-outline" onClick={() => navigate(settingsRoute('source'))}><Icon name="settings" size={14} />{t('duty.sourceSettings')}</button></div>
+    <div className="d-title-row"><h1 className="d-h1">{t('duty.sourcesTitle')}</h1><button type="button" className="d-btn d-btn-outline" onClick={() => navigate(preferencesRoute('source'))}><Icon name="settings" size={14} />{t('duty.sourceSettings')}</button></div>
     <p className="d-sub">{t('duty.sourcesSub')}</p></div>
-    <div className="d-source-list">{sources.data.length === 0 ? <EmptyBlock title={t('duty.noSources')} text={t('duty.noSourcesHint')} action={<button type="button" className="d-btn d-btn-outline d-btn-sm" onClick={() => navigate(settingsRoute('source'))}>{t('duty.sourceSettings')}</button>} />
+    <div className="d-source-list">{sources.data.length === 0 ? <EmptyBlock title={t('duty.noSources')} text={t('duty.noSourcesHint')} action={<button type="button" className="d-btn d-btn-outline d-btn-sm" onClick={() => navigate(preferencesRoute('source'))}>{t('duty.sourceSettings')}</button>} />
       : sources.data.map(source => <div className="d-source-row" key={source.id}><span className="d-source-mark"><Icon name={sourceIcon(source.id)} size={16} /></span>
         <div><div className="d-source-name">{localized(t, source.title)}<span className="d-pill" data-tone={source.state === 'ready' ? 'ok' : source.state === 'error' ? 'error' : source.state === 'off' || source.state === 'missing' ? 'plain' : 'wait'}>{t(`duty.sourceState.${source.state}`)}</span></div>
           <p className="d-source-desc">{description(source)}</p><div className="d-meta-row"><span>{t('duty.sourceStats', { received: String(source.stats.received), filtered: String(source.stats.filtered) })}</span>
             <span>{source.stats.lastAt ? t('duty.sourceLastActivity', { time: when(source.stats.lastAt, language) }) : t('duty.sourceNever')}</span></div></div>
-        <button type="button" className="d-btn d-btn-outline d-btn-sm" onClick={() => navigate(settingsRoute('source', { source: source.id }))}>{t('duty.manage')}</button></div>)}</div>
+        <button type="button" className="d-btn d-btn-outline d-btn-sm" onClick={() => navigate(preferencesRoute('source', { source: source.id }))}>{t('duty.manage')}</button></div>)}</div>
     <p className="d-summary-text">{t('duty.sourcesSub')}</p></div>
 }
 
@@ -363,7 +359,7 @@ function DutyStandards() {
   const canReview = pending && (pending.proposal.kind === 'gate' || pending.replay.status === 'not_run')
   const history = data.history.slice().sort((a, b) => b.revision - a.revision).slice(0, 5)
   return <div className="d-view"><div className="d-view-head"><div className="d-view-eyebrow"><span>STANDARDS & LEARNING</span></div>
-    <div className="d-title-row"><h1 className="d-h1">{t('duty.standardsTitle')}</h1><button type="button" className="d-btn d-btn-outline" onClick={() => navigate(settingsRoute('environment'))}><Icon name="shield" size={14} />{t('duty.manageEnvironment')}</button></div>
+    <div className="d-title-row"><h1 className="d-h1">{t('duty.standardsTitle')}</h1><button type="button" className="d-btn d-btn-outline" onClick={() => navigate(preferencesRoute('environment'))}><Icon name="shield" size={14} />{t('duty.manageEnvironment')}</button></div>
     <p className="d-sub">{t('duty.standardsSub')}</p></div>
     <div className="d-learn-grid"><div>{pending ? <article className="d-proposal"><div className="d-proposal-top"><Icon name="spark" size={13} />{t('duty.pendingProposal')}
       <span className="d-pill" data-tone={pending.status === 'replay_failed' ? 'wait' : 'plain'} style={{ marginLeft: 'auto' }}>{t(`envCandidateStatus.${pending.status}`)}</span></div>
@@ -377,7 +373,7 @@ function DutyStandards() {
           <Icon name="check" size={14} />{t('duty.approvePublish', { revision: String(pack.revision + 1) })}</button>}
         <button type="button" className="d-btn d-btn-quiet" disabled={busy} onClick={() => { void act(() => call('POST environment/candidates/:id/reject', { id: pending.id, body: { by: 'operator', note: t('duty.rejectedNote') } })) }}>{t('envReject')}</button></div>
       </article> : <article className="d-proposal"><div className="d-proposal-top"><Icon name="check" size={13} />{t('duty.activeGuards', { revision: String(pack.revision) })}</div><h2>{t('duty.noProposalTitle')}</h2><p className="d-proposal-rationale">{t('duty.noProposalHint')}</p>
-        <div className="d-proposal-actions"><button type="button" className="d-btn d-btn-outline" onClick={() => navigate(settingsRoute('environment'))}>{t('duty.manageEnvironment')}</button></div></article>}</div>
+        <div className="d-proposal-actions"><button type="button" className="d-btn d-btn-outline" onClick={() => navigate(preferencesRoute('environment'))}>{t('duty.manageEnvironment')}</button></div></article>}</div>
       <aside className="d-side-stack"><div><div className="d-side-label">{t('duty.activeGuards', { revision: String(pack.revision) })}</div>{pack.gates.length + pack.rules.length === 0 ? <p className="d-summary-text">{t('duty.noGuards')}</p>
         : <div className="d-guard-list">{pack.gates.map(gate => <div className="d-guard-row" key={`gate-${gate.id}`}><div><span className="d-guard-name">{gate.name}</span><span className="d-guard-id">{gate.id} · {gate.command}</span></div><span className="d-guard-kind">GATE</span></div>)}
           {pack.rules.map(rule => <div className="d-guard-row" key={`rule-${rule.id}`}><div><span className="d-guard-name">{rule.title}</span><span className="d-guard-id">{rule.id} · Worker prompt</span></div><span className="d-guard-kind">RULE</span></div>)}</div>}</div>
@@ -385,12 +381,23 @@ function DutyStandards() {
           <span className="d-version-id">r{item.revision}</span><span className="d-version-text">{t(`duty.packSource.${item.source}`)}{item.note ? ` · ${item.note}` : ''}</span><span className="d-version-date">{when(item.createdAt, LANG(t))}</span></div>)}</div>}</div></aside></div></div>
 }
 
-export function DutyDesk({ route }: { route: DutyRoute }) {
+function DutyPreferences({ route, deploymentForm }: { route: Extract<DutyRoute, { page: 'preferences' }>; deploymentForm: DeploymentForm }) {
+  const { t, navigate } = usePanel()
+  const { state } = usePanelData()
+  if (!state) return <StateNotice error={undefined} />
+  return <div className="d-view d-preferences"><div className="d-view-head"><div className="d-view-eyebrow"><span>SETTINGS</span></div>
+    <h1 className="d-h1">{t('tab.settings')}</h1><p className="d-sub">{t('duty.settingsSub')}</p></div>
+    <SettingsPage group={route.query.group} query={route.query} state={state} deploymentForm={deploymentForm}
+      onGroup={group => navigate(preferencesRoute(group), true)} /></div>
+}
+
+export function DutyDesk({ route, deploymentForm }: { route: DutyRoute; deploymentForm: DeploymentForm }) {
   let content: ReactNode
   if (route.page === 'duty') content = <DutyHome />
   else if (route.page === 'work') content = <DutyWork />
   else if (route.page === 'sources') content = <DutySources />
   else if (route.page === 'standards') content = <DutyStandards />
+  else if (route.page === 'preferences') content = <DutyPreferences route={route} deploymentForm={deploymentForm} />
   else {
     if (route.page !== 'dossier' || !route.id) return null
     content = <DutyDossier id={route.id} />

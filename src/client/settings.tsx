@@ -11,8 +11,9 @@ import { SettingsProvider } from './settings-kit.tsx'
 import { SourceSettings } from './source.tsx'
 
 const STAGE_GROUPS: readonly SettingsGroup[] = ['source', 'eval', 'execution']
-export function SettingsPage({ group, query, state, deploymentForm }: {
+export function SettingsPage({ group, query, state, deploymentForm, onGroup }: {
   group: SettingsGroup; query: { source?: string; version?: string }; state: StateView; deploymentForm: DeploymentForm
+  onGroup?: (group: SettingsGroup) => void
 }) {
   const { t, navigate } = usePanel()
   const content = (() => {
@@ -29,7 +30,7 @@ export function SettingsPage({ group, query, state, deploymentForm }: {
     <nav className="dt-settings-nav" aria-label={t('tab.settings')}>
       {SETTINGS_GROUPS.map(value => <button key={value} type="button" className="dt-settings-link" data-stage={STAGE_GROUPS.includes(value)
         || undefined}
-        aria-current={value === group ? 'page' : undefined} onClick={() => navigate(settingsRoute(value),
+        aria-current={value === group ? 'page' : undefined} onClick={() => onGroup ? onGroup(value) : navigate(settingsRoute(value),
           true)}>{t(`settingsGroup.${value}`)}</button>)}
     </nav>
     <div className="dt-settings-body">

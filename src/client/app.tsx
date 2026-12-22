@@ -145,7 +145,7 @@ function Pages({ route, openTab, deploymentForm }: { route: Route; openTab: (tab
   const { state, error, reload } = usePanelData()
   // Keep the active tab scrolled into view on narrow screens when routes change via links.
   useEffect(() => { document.getElementById(`dt-tab-${route.page}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }) }, [route.page])
-  if (isDutyRoute(route)) return <DutyDesk route={route} />
+  if (isDutyRoute(route)) return <DutyDesk route={route} deploymentForm={deploymentForm} />
   const waiting = error ? <p className="dt-error" role="alert">{error.message}</p> : <p className="dt-hint">{t('loading')}</p>
   const page = (() => {
     switch (route.page) {

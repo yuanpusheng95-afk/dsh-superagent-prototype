@@ -387,7 +387,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/client/thread.tsx`, `ticket.tsx` | The record pages: a Thread with its timeline, and a Ticket with its authorization, Inputs and Assignments |
 | `src/client/settings.tsx` | The Settings tab: the group navigation and the group on screen |
 | `src/client/environment.tsx` | The Environment settings group: active pack and gates, cases, candidates with replay/approve/reject controls, and pack rollback |
-| `src/client/duty.tsx` | The Duty Desk: the quiet daily home, decision brief, ticket dossier, work and source views, and gate-candidate review over the real API |
+| `src/client/duty.tsx` | The Briefing (Duty Desk route): the quiet daily home, decision brief, ticket dossier, work and source views, embedded Settings, and gate-candidate review over the real API |
 | `src/client/settings-kit.tsx` | The building blocks of settings blocks: the settings the stage groups share, `useBlockDraft`, the fields, among them a Source kind's, and the history of saves |
 | `src/client/prompts.tsx` | The Prompts settings: the page owns the view it read and its editor the draft, and the Edit, Full prompt and History tabs render from them; a built-in part's editor shows a changed default and keeps or drops the override |
 | `src/client/prompt-config.ts` | The prompt configuration by section, by the team sections, skill names, built-in parts (`part/<key>`, with `withOverride`) and part headings the prompt views give, and the line diff of the full prompt, as pure functions |
