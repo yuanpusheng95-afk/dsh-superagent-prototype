@@ -1,0 +1,103 @@
+// @vitest-environment jsdom
+// The Duty Desk: real overview → decision brief, ticket dossier, work, sources, standards, and the real main Session.
+import { expect, it } from 'vitest'
+import { zh } from '../src/client/locales.ts'
+import { at, all, click, find, mount, settle, text, usePanel } from './fixtures/panel.tsx'
+import { server } from './fixtures/panel-server.ts'
+
+usePanel()
+const at_duty = () => at({ page: 'duty' })
+const evidence = () => ({
+  id: 'acc-1', ticketId: 't1', assignmentId: 'a1', createdAt: '2026-09-23T00:10:00Z', startedAt: '2026-09-23T00:09:00Z',
+  finishedAt: '2026-09-23T00:10:00Z', status: 'verified' as const, commit: '7c4de82f6b3c1a90d2e4f8c7b6a5c4d3e2f1a0b9',
+  gates: [{ gateId: 'unit-regression', name: 'Regression suite', command: 'pnpm test', status: 'passed' as const, exitCode: 0,
+    startedAt: '2026-09-23T00:09:00Z', finishedAt: '2026-09-23T00:10:00Z', durationMs: 8240, stdoutTail: '', stderrTail: '',
+    stdoutTruncated: false, stderrTruncated: false }],
+})
+
+it('opens on the Duty Desk, shows one real decision brief from the overview, and opens its ticket dossier', async () => {
+  at_duty()
+  await mount()
+  expect(document.querySelector('.d-nav-btn[aria-current="page"]')?.textContent).toBe(zh['duty.nav.duty'])
+  expect(document.querySelector('.d-display')?.textContent).toContain('过去 24 小时，12 条请求经过值班台。')
+  expect(document.querySelector('.d-display')?.textContent).toContain('现在有 2 件需要你。')
+  expect(document.querySelector('.d-brief-title')?.textContent).toBe('修复回归')
+  expect(text()).toContain('需要确认按钮颜色')
+  expect(document.querySelector('.d-source-chip')?.textContent).toContain('GitHub')
+  expect(all('.d-status-row').map(row => row.querySelector('.d-status-label')?.textContent)).toEqual(['飞书', 'GitHub', '环境包 r0'])
+  expect(document.querySelector('.d-status-card')?.textContent).toContain('24h：收到 0 · 过滤 0')
+
+  await click(zh['duty.viewDossier'])
+  expect(document.querySelector('.d-h1')?.textContent).toBe('修复回归')
+  expect(document.querySelector('.d-view-eyebrow')?.textContent).toContain('Policy abcdef12')
+  expect(document.querySelector('.d-quote-request')?.textContent).toContain('@bot 修一下')
+  expect(document.querySelector('.d-empty strong')?.textContent).toBe(zh['duty.noEvidence'])
+  expect(document.querySelector('.d-side-block')?.textContent).toContain('GitHub #42')
+  expect(all('.d-exec-title').map(item => item.textContent)).toEqual([zh['duty.trailCreated'], zh['duty.trailAssignment'].replace('{number}', '1')
+    .replace('{state}', zh['assignment.running']), zh['duty.trailReport'].replace('{state}', zh['report.progress'])])
+})
+
+it('renders accepted and rejected host evidence, commit and gate receipts in the dossier', async () => {
+  server.ticketDetails.t1 = { ...server.ticketDetails.t1!, acceptance: [evidence(), {
+    ...evidence(), id: 'acc-0', createdAt: '2026-09-23T00:05:00Z', status: 'rejected', reason: 'gates-failed', commit: '9f2c1a4e2b6d8c7a1bc0e5d6f7a8b9c0d1e2f3a4',
+    gates: [{ ...evidence().gates[0]!, status: 'failed', exitCode: 1, stderrTail: 'AssertionError: expected false to be true', durationMs: 7120 }],
+  }] }
+  at({ page: 'dossier', id: 't1' })
+  await mount()
+  expect(all('.d-evidence-badge').map(item => item.textContent)).toEqual(['主机已验证', 'ready 被主机拒绝'])
+  expect(all('.d-evidence-time').length).toBe(2)
+  expect(document.querySelector('.d-evidence')?.textContent).toContain('7c4de82f6b3c')
+  expect(document.querySelector('.d-evidence[data-state="rejected"]')?.textContent).toContain('AssertionError: expected false to be true')
+  expect(document.querySelector('.d-evidence[data-state="rejected"]')?.textContent).toContain('Regression suite')
+  expect(document.querySelector('.d-evidence[data-state="rejected"]')?.textContent).toContain('exit 1')
+})
+
+it('keeps work, sources and standards on real endpoints and navigates back to the legacy console when needed', async () => {
+  at_duty()
+  await mount()
+  await click(zh['duty.nav.work'])
+  expect(document.querySelector('.d-h1')?.textContent).toBe(zh['duty.workTitle'])
+  expect(all('.d-ticket-title').map(item => item.textContent)).toEqual(['修复回归', '旧工单'])
+  await click(zh['duty.nav.sources'])
+  expect(all('.d-source-name').map(item => item.querySelector('.d-pill')?.textContent)).toEqual(['出错', '运行中'])
+  expect(text()).toContain('socket closed')
+  await click(zh['duty.nav.standards'])
+  expect(document.querySelector('.d-h1')?.textContent).toBe(zh['duty.standardsTitle'])
+  expect(text()).toContain(zh['duty.noProposalTitle'])
+  expect(text()).toContain(zh['duty.noGuards'])
+
+  await click(find(zh['duty.more'], 'summary'))
+  await click(zh['tab.overview'])
+  expect(all('[role="tab"]').map(item => item.textContent)).toEqual(['概览', '来源', '触发', '评估', '执行', '设置'])
+  expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(zh['tab.overview'])
+  await click(find(zh['tab.duty'], 'button'))
+  expect(document.querySelector('.d-nav-btn[aria-current="page"]')?.textContent).toBe(zh['duty.nav.duty'])
+})
+
+it('asks the supervisor through the real main Session', async () => {
+  at_duty()
+  await mount()
+  await click(find(zh['duty.supervisor'], 'button'))
+  expect(server.opened).toEqual(['master'])
+})
+
+it('replays and approves an environment gate candidate from Standards & learning', async () => {
+  const baseline = { revision: 0, createdAt: '2026-09-23T00:00:00Z', source: 'baseline' as const, rules: [], gates: [] }
+  const candidate = { id: 'cand-1', createdAt: '2026-09-23T00:02:00Z', updatedAt: '2026-09-23T00:02:00Z', title: 'Add lint gate',
+    rationale: 'Catch this regression class.', proposal: { kind: 'gate' as const, gate: { id: 'lint', name: 'Lint', command: 'pnpm run lint', timeoutSeconds: 30 } },
+    caseIds: ['case-r', 'case-v'], status: 'proposed' as const, replay: { status: 'not_run' as const, summary: 'Replay has not run.', results: [] } }
+  server.environment = { pack: baseline, history: [baseline], cases: [], candidates: [candidate] }
+  at({ page: 'standards' })
+  await mount()
+  expect(document.querySelector('.d-proposal h2')?.textContent).toBe('Add lint gate')
+  expect(text()).toContain('pnpm run lint')
+  await click(zh.envReplay)
+  await settle()
+  expect(server.environment.candidates[0]!.status).toBe('replay_passed')
+  await click(zh['duty.approvePublish'].replace('{revision}', '1'))
+  await settle()
+  expect(server.environment.pack.revision).toBe(1)
+  expect(server.environment.pack.gates.map(gate => gate.id)).toEqual(['lint'])
+  expect(text()).toContain(zh['duty.noProposalTitle'])
+  expect(text()).toContain('正在保护 main · r1')
+})

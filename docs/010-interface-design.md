@@ -103,6 +103,20 @@ Host acceptance evidence is a folded detail on the Ticket page. It renders as ev
 
 ## Relationship to the rest of the panel
 
+### Duty Desk: the daily surface (implemented phase 1)
+
+The panel now opens on a **Duty Desk** (`src/client/duty.tsx`) rather than a settings page. It keeps the dsh-superagent domain model unchanged and changes what is shown first:
+
+- **值班台 / Duty Desk** — a deterministic briefing computed from `GET overview`: 24-hour request flow, open Tickets, Source health, Environment summary and at most one decision brief for the highest-priority Ticket waiting on a person. Its "Desk note" is derived from real host acceptance records; it is not a fabricated AI quote. When nothing waits, the page stays quiet.
+- **工单档案 / Ticket dossier** — the real Ticket detail with request preview, host acceptance evidence and gate receipts, deliverable links, Worker Session shortcut, and an execution trail built from Assignments, Reports and acceptance records.
+- **工作 / Work** — the open and ended Tickets grouped by whose attention they need.
+- **来源 / Sources** — real Source lifecycle, health and 24-hour counts, with links to the existing Source settings.
+- **标准与复盘 / Standards & learning** — pending Environment candidates with their real case or replay evidence and existing replay/approve/reject endpoints. The full Environment editor, cases, history and proposals remain available as the secondary management surface.
+
+The persistent **总管 / Supervisor** button opens the existing real main Session through the host's `openSession`; the chat drawer in the design prototype is intentionally not emulated in phase 1. A `More` menu keeps the legacy Overview, Trigger, Eval, Execution, Environment and Settings pages reachable, and every legacy page gets a `值班台` back button.
+
+The Duty Desk uses its own scoped `--d-*` variables mapped onto DSH `--dsw-alias-*` tokens, so it follows the host's light and dark themes instead of maintaining separate theme state. Layout adapts through a container query on the app, not the browser viewport. Sample data and interactive mock drawers exist only under `preview/`.
+
 The longer-term direction is to apply the same three-level hierarchy everywhere:
 
 1. **Decision surface** — what needs a person now, with one primary action.

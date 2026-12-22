@@ -44,6 +44,10 @@ const ICON_PATHS = {
   running: 'M12 3a9 9 0 1 0 9 9',
   blocked: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8',
   queue: 'M4 6h16M4 12h16M4 18h10',
+  spark: 'M12 2.2l2.1 7.7 7.7 2.1-7.7 2.1L12 21.8 9.9 14.1 2.2 12l7.7-2.1z',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  book: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11',
+  terminal: 'M4 5h16v14H4zM7 9l3 3-3 3M13 15h4',
 } as const satisfies Record<string, string>
 export type IconName = keyof typeof ICON_PATHS
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {

@@ -6,6 +6,9 @@ import type { T } from './text.ts'
 
 export const TABS = ['overview', 'source', 'trigger', 'eval', 'execution', 'settings'] as const
 export type Tab = typeof TABS[number]
+/** Daily-use surface of the Duty Desk. The legacy Tabs above remain available from its More menu. */
+export const DUTY_TABS = ['duty', 'work', 'sources', 'standards'] as const
+export type DutyTab = typeof DUTY_TABS[number]
 export const SETTINGS_GROUPS = ['source', 'eval', 'execution', 'environment', 'prompts', 'deployment'] as const
 export type SettingsGroup = typeof SETTINGS_GROUPS[number]
 export type Route = { page: 'overview' | 'source'; id?: undefined; query?: undefined }
@@ -15,13 +18,17 @@ export type Route = { page: 'overview' | 'source'; id?: undefined; query?: undef
   | { page: 'execution'; id?: undefined; query?: { filter?: TicketFilter } }
   | { page: 'execution'; id: string; query?: undefined }
   | { page: 'settings'; id?: undefined; query: { group: SettingsGroup; source?: string; version?: string } }
-export const HOME: Route = { page: 'overview' }
+  | { page: DutyTab; id?: undefined; query?: undefined }
+  | { page: 'dossier'; id: string; query?: undefined }
+export type DutyRoute = Extract<Route, { page: DutyTab | 'dossier' }>
+export const isDutyRoute = (route: Route): route is DutyRoute => route.page === 'dossier' || (DUTY_TABS as readonly string[]).includes(route.page)
+export const HOME: Route = { page: 'duty' }
 export const settingsRoute = (group: SettingsGroup, query: { source?: string; version?: string } = {}): Route =>
   ({ page: 'settings', query: { group, ...query } })
 export const setupPage = (place: SetupPlace): Route =>
   place === 'deployment' ? settingsRoute('deployment') : settingsRoute('source', { source: place })
 export const routeLabel = (t: T, route: Route): string =>
-  route.id ? t(route.page === 'trigger' ? 'term.thread' : 'term.ticket') : t(`tab.${route.page}`)
+  route.id ? t(route.page === 'dossier' ? 'tab.dossier' : route.page === 'trigger' ? 'term.thread' : 'term.ticket') : t(`tab.${route.page}`)
 
 const pick = <V extends string>(values: readonly V[], value: unknown): V | undefined => values.find(item => item === value)
 function compact<Q extends object>(query: Q): Q | undefined {
@@ -40,6 +47,8 @@ export function parseRoute(value: unknown): Route | undefined {
     case 'eval': return { page, query: compact({ filter: pick(DECISION_FILTERS, query?.filter),
       window: query?.window === '24h' ? '24h' as const : undefined }) }
     case 'execution': return record ? { page, id: record } : { page, query: compact({ filter: pick(TICKET_FILTERS, query?.filter) }) }
+    case 'duty': case 'work': case 'sources': case 'standards': return { page }
+    case 'dossier': return record ? { page, id: record } : undefined
     case 'settings': return { page, query: { group: pick(SETTINGS_GROUPS, query?.group) ?? 'source',
       ...compact({ source: text('source'), version: text('version') }) } }
     default: return undefined

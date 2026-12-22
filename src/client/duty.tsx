@@ -1,0 +1,399 @@
+/** Duty Desk: the attention-first daily surface over the existing Source → Eval → Ticket → Assignment model. */
+import { useRef, type ReactNode } from 'react'
+import type { ApiResponse } from '../app/api.ts'
+import type { AcceptanceEvidence, EnvironmentCase } from '../environment/model.ts'
+import type { SourceStatusRow, TicketPageView, TicketRow } from './api.ts'
+import { usePoll } from './api.ts'
+import { Icon, type IconName, type TagTone } from './controls.tsx'
+import type { DshSuperagentKey } from './locales.ts'
+import { ticketMark } from './marks.ts'
+import { useAction, usePanel, usePanelData } from './provider.tsx'
+import { DUTY_TABS, settingsRoute, type DutyRoute, type DutyTab, type Route } from './route.ts'
+import { actorName, errorText, healthText, localized, readableMarkers, reasonLabel, valueLabel, when, type T } from './text.ts'
+
+const short = (value: string | undefined, size = 12): string => !value ? '—' : value.length > size ? value.slice(0, size) : value
+const pillTone = (tone: TagTone): string => tone === 'warning' ? 'wait' : tone === 'danger' ? 'error' : tone === 'success' ? 'ok'
+  : tone === 'info' ? 'info' : 'plain'
+const markerTone = (tone: TagTone): string => tone === 'danger' ? 'red' : tone === 'warning' ? 'amber' : tone === 'info' || tone === 'success' ? 'mint' : ''
+const sourceIcon = (id: string): IconName => id === 'github' ? 'pull' : id === 'feishu' ? 'message' : 'hash'
+const sourceName = (t: T, id: string): string => valueLabel(t, 'source', id) || id
+const LANG = (t: T) => t('lang')
+const LABEL: Record<DutyTab, DshSuperagentKey> = { duty: 'duty.nav.duty', work: 'duty.nav.work', sources: 'duty.nav.sources', standards: 'duty.nav.standards' }
+
+function useDutyPoll<T>(load: () => Promise<T>) {
+  const { restarts } = usePanelData()
+  return usePoll(load, [restarts])
+}
+
+function StateNotice({ error, onRetry }: { error?: Error; onRetry?: () => Promise<void> }) {
+  const { t } = usePanel()
+  return <div className="d-empty d-state"><span className="d-empty-mark"><Icon name={error ? 'alert' : 'clock'} size={16} /></span><div>
+    <strong>{error ? t('duty.loadFailed') : t('loading')}</strong>
+    {error && <p className="dt-error">{error.message}</p>}
+    {error && onRetry && <button type="button" className="d-btn d-btn-outline d-btn-sm" onClick={() => { void onRetry() }}>{t('duty.retry')}</button>}
+  </div></div>
+}
+
+function EmptyBlock({ icon: iconName = 'inbox', title, text, action }: { icon?: IconName; title: string; text: string; action?: ReactNode }) {
+  return <div className="d-empty"><span className="d-empty-mark"><Icon name={iconName} size={15} /></span><div><strong>{title}</strong><p>{text}</p>{action}</div></div>
+}
+
+function DutyShell({ route, children }: { route: DutyRoute; children: ReactNode }) {
+  const { t, navigate, openSession, notify } = usePanel()
+  const { state } = usePanelData()
+  const more = useRef<HTMLDetailsElement>(null)
+  const active = route.page === 'dossier' ? 'work' : route.page
+  const language = LANG(t)
+  const repository = state?.setup.accounts?.repository
+  const masterId = state?.masterId
+  const closeMore = () => { more.current?.removeAttribute('open') }
+  const go = (next: Route) => { closeMore(); navigate(next) }
+  const openMaster = () => {
+    if (!masterId) return
+    void openSession(masterId).catch(failure => { notify(errorText(failure)) })
+  }
+  return <div className="d-app">
+    <header className="d-top">
+      <div className="d-brand"><span className="d-brand-mark"><Icon name="spark" size={15} /></span><span className="d-brand-name">{t('title')}</span>
+        <span className="d-divider" /><span className="d-context">{repository ?? t('title')}</span></div>
+      <nav className="d-nav" aria-label={t('title')}>{DUTY_TABS.map(value => <button key={value} type="button" className="d-nav-btn"
+        aria-current={active === value ? 'page' : undefined} onClick={() => go({ page: value })}>{t(LABEL[value])}</button>)}</nav>
+      <div className="d-top-right">
+        <button type="button" className="d-sup-trigger" disabled={!masterId} onClick={openMaster}><Icon name="spark" size={12} />{t('duty.supervisor')}</button>
+        <span className="d-on-duty" data-tone={state?.paused ? 'paused' : undefined}><i className="d-live-dot" />{state?.paused ? t('duty.paused') : t('duty.onDutyQuiet')}</span>
+        <details className="d-more" ref={more}><summary>{t('duty.more')}<Icon name="chevron-down" size={12} /></summary><div className="d-more-menu">
+          <div className="d-more-label">{t('duty.moreGroup')}</div>
+          <button type="button" onClick={() => go({ page: 'overview' })}><Icon name="history" size={13} />{t('tab.overview')}</button>
+          <button type="button" onClick={() => go({ page: 'trigger' })}><Icon name="inbox" size={13} />{t('tab.trigger')}</button>
+          <button type="button" onClick={() => go({ page: 'eval' })}><Icon name="decision" size={13} />{t('tab.eval')}</button>
+          <button type="button" onClick={() => go({ page: 'execution' })}><Icon name="terminal" size={13} />{t('tab.execution')}</button>
+          <div className="d-more-rule" />
+          <button type="button" onClick={() => go(settingsRoute('environment'))}><Icon name="shield" size={13} />{t('settingsGroup.environment')}</button>
+          <button type="button" onClick={() => go(settingsRoute('source'))}><Icon name="settings" size={13} />{t('tab.settings')}</button>
+        </div></details>
+      </div>
+    </header>
+    <main className="d-main"><div className="d-shell" lang={language}>{children}</div></main>
+  </div>
+}
+
+function latestAcceptance(detail: TicketPageView | undefined): AcceptanceEvidence | undefined {
+  return detail?.acceptance.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+}
+function acceptanceText(t: T, item: AcceptanceEvidence): string {
+  if (item.message) return item.message
+  const reason = reasonLabel(t, item.reason)
+  if (reason) return reason
+  const label = t(`duty.acceptance.${item.status}`)
+  return item.gates.length > 0 && item.status === 'rejected' ? `${label} · ${t('duty.gatesRejected', { count: String(item.gates.filter(g => g.status !== 'passed').length) })}` : label
+}
+function whyText(t: T, ticket: TicketRow, detail: TicketPageView | undefined): { lead: string; rest: string } {
+  const note = ticket.note?.text
+  if (ticket.stage === 'person' && ticket.action === 'review') {
+    const latest = latestAcceptance(detail)
+    const text = latest?.status === 'verified' ? t('duty.whyReviewVerified') : t('duty.whyReviewUnverified')
+    return note ? { lead: note, rest: text } : { lead: text, rest: '' }
+  }
+  const byAction: Record<string, string> = { answer: t('duty.whyAnswer'), blocked: t('duty.whyBlocked'),
+    failed: t('duty.whyFailed'), delivery: t('duty.whyDelivery') }
+  const fallback = (ticket.stage === 'person' && byAction[ticket.action]) || t('duty.whyDefault')
+  return note ? { lead: note, rest: fallback } : { lead: fallback, rest: '' }
+}
+function gateMeta(t: T, gate: AcceptanceEvidence['gates'][number]): string {
+  const status = gate.status === 'passed' ? t('duty.gatePassed') : t('duty.gateFailed')
+  return gate.exitCode === null || gate.exitCode === undefined
+    ? t('duty.gateMetaNoCode', { status, duration: String(gate.durationMs) })
+    : t('duty.gateMeta', { status, duration: String(gate.durationMs), code: String(gate.exitCode) })
+}
+
+function DutyHome() {
+  const { t, call, navigate, openSession, notify } = usePanel()
+  const { state, restarts } = usePanelData()
+  const overview = usePoll(() => call('GET overview'), [call, restarts])
+  const openTickets = usePoll(() => call('GET tickets', { query: { state: 'open', limit: 100 } }), [call, restarts])
+  const sources = usePoll(() => call('GET sources'), [call, restarts])
+  const environment = usePoll(() => call('GET environment'), [call, restarts])
+  const focus = overview.data?.person[0]
+  const detail = usePoll(() => focus ? call('GET tickets/:id', { id: focus.id }) : Promise.resolve(undefined), [call, restarts, focus?.id])
+  if (!overview.data) return <StateNotice error={overview.error} onRetry={overview.reload} />
+  const data = overview.data
+  const language = LANG(t)
+  const pending = data.person.length
+  const running = data.executor.running
+  const queued = data.executor.queued
+  const flow = data.flow
+  const now = new Date().toLocaleTimeString(language === 'en' ? 'en' : 'zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+  const masterId = state?.masterId
+  const openMaster = () => { if (masterId) void openSession(masterId).catch(failure => { notify(errorText(failure)) }) }
+  const focusDetail = detail.data
+  const latest = latestAcceptance(focusDetail)
+  const why = focus ? whyText(t, focus, focusDetail) : undefined
+  const recent = (openTickets.data?.items ?? []).slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)
+  const env = environment.data
+  const pendingCandidates = env?.candidates.filter(item => item.status !== 'approved' && item.status !== 'rejected').length ?? 0
+  const pack = env?.pack
+  const pr = focusDetail?.acceptance.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .flatMap(item => item.pullRequest ? [item.pullRequest] : [])[0]
+  const githubChannel = focusDetail?.channels.find(item => item.source === 'github')?.url
+  const githubUrl = pr?.url ?? githubChannel ?? focus?.threads.find(item => item.source === 'github')?.url
+  const latestPassed = latest?.gates.filter(gate => gate.status === 'passed').length ?? 0
+  const sourceId = focus?.threads[0]?.source
+  const focusSource = sourceId ? sourceName(t, sourceId) : undefined
+  const verifiedLabel = latest
+    ? latest.gates.length > 0
+      ? `${t(`duty.acceptance.${latest.status}`)} · ${t(latest.status === 'verified' ? 'duty.gatesPassed' : 'duty.gatesRejected',
+        { count: String(latest.status === 'verified' ? latestPassed : latest.gates.length - latestPassed) })}`
+      : t(`duty.acceptance.${latest.status}`)
+    : t('duty.noHostEvidence')
+  const aside = latest?.status === 'verified'
+    ? t('duty.asideVerified', { commit: short(latest.commit, 10), gates: String(latestPassed) })
+    : latest?.status === 'rejected'
+      ? t('duty.asideRejected', { reason: acceptanceText(t, latest) })
+      : t('duty.asideNone')
+  const deliveredLabel = pr ? `PR #${pr.number}` : focus?.sessionId ? t('duty.workerSession') : focus ? ticketMark(t, focus).label : '—'
+  const whoLabel = focusDetail?.mandate.actor
+    ? `${actorName(t, focusDetail.mandate.actor)} · ${valueLabel(t, 'strength', focusDetail.mandate.strength)}`
+    : focus ? valueLabel(t, 'strength', focus.strength) : '—'
+  const sourcesData = sources.data ?? []
+  return <div className="d-view">
+    <section className="d-hero"><div><div className="d-kicker"><i className="d-live-dot" />{t('duty.kicker', { time: now })}</div>
+      <h1 className="d-display">{t('duty.headlineFlow', { received: String(flow.received) })}<br /><em>{pending > 0
+        ? t('duty.headlineNeed', { count: String(pending) }) : t('duty.headlineQuiet')}</em></h1>
+      <p className="d-lede">{pending > 0 ? t('duty.ledeNeed', { running: String(running), queued: String(queued) }) : t('duty.ledeQuiet')}</p></div>
+      <div className="d-hero-side"><button type="button" className="d-ask" disabled={!masterId} onClick={openMaster}><Icon name="spark" size={15} />{t('duty.askSupervisor')}</button>
+        <span className="d-away">{t('duty.quietByDefault')}</span></div></section>
+    {data.problems.length > 0 && <div className="d-problem-strip"><span><Icon name="alert" size={14} />{t('duty.problemStrip', { count: String(data.problems.length) })}</span>
+      <button type="button" onClick={() => navigate({ page: 'overview' })}>{t('duty.openProblems')}<Icon name="chevron-right" size={13} /></button></div>}
+    {focus && why ? <article className="d-brief"><div className="d-brief-main"><div className="d-brief-top"><span className="d-signal"><i />{t('duty.needsYou', { count: String(pending) })}</span>
+      {focusSource && <span className="d-source-chip"><Icon name={sourceIcon(sourceId ?? '')} size={13} />{focusSource}</span>}<span className="d-age">{when(focus.updatedAt, language)}</span></div>
+      <h2 className="d-brief-title">{focus.title}</h2><p className="d-brief-why"><strong>{why.lead}</strong>{why.rest ? ` ${why.rest}` : ''}</p>
+      <div className="d-facts"><div className="d-fact"><span className="d-fact-label">{t('duty.whoAsked')}</span><span className="d-fact-value">{whoLabel}</span></div>
+        <div className="d-fact"><span className="d-fact-label">{t('duty.delivered')}</span><span className="d-fact-value">{deliveredLabel}</span></div>
+        <div className="d-fact"><span className="d-fact-label">{t('duty.verified')}</span><span className="d-fact-value" data-tone={latest?.status === 'verified' ? 'success' : undefined}>{verifiedLabel}</span></div></div>
+      <div className="d-brief-actions"><button type="button" className="d-btn d-btn-primary" onClick={() => navigate({ page: 'dossier', id: focus.id })}>{t('duty.viewDossier')}<Icon name="chevron-right" size={15} /></button>
+        {githubUrl && <a className="d-btn d-btn-outline" href={githubUrl} target="_blank" rel="noreferrer"><Icon name="external" size={14} />{pr ? t('duty.openPr', { number: String(pr.number) }) : t('duty.openInGithub')}</a>}
+        <button type="button" className="d-btn d-btn-quiet" onClick={openMaster} disabled={!masterId}>{t('duty.askSupervisor')}</button></div></div>
+      <aside className="d-brief-aside"><div className="d-aside-label"><Icon name="spark" size={13} />{t('duty.asideLabel')}</div><p className="d-aside-quote">“{aside}”</p>
+        <div className="d-aside-foot">{t('duty.asideFoot')}</div></aside></article>
+      : <article className="d-brief d-brief-calm"><div className="d-brief-main"><div className="d-brief-top"><span className="d-signal" data-tone="ok"><i />0 · {t('duty.quietTitle')}</span></div>
+        <h2 className="d-brief-title">{t('duty.quietTitle')}</h2><p className="d-brief-why">{t('duty.quietHint')}</p><div className="d-brief-actions"><button type="button" className="d-btn d-btn-primary" disabled={!masterId}
+          onClick={openMaster}><Icon name="spark" size={15} />{t('duty.askSupervisor')}</button><button type="button" className="d-btn d-btn-outline" onClick={() => navigate({ page: 'work' })}>{t('duty.viewWork')}</button></div></div></article>}
+    <div className="d-lower"><section><div className="d-section-head"><h2 className="d-section-title">{t('duty.activityTitle')}</h2><span className="d-section-meta">{t('duty.activityMeta')}</span></div>
+      <div className="d-activity-list"><div className="d-act-row"><span className="d-act-time">24h</span><span className="d-act-marker" data-tone="mint"><Icon name="spark" size={12} /></span>
+        <span className="d-act-body"><span className="d-act-title">{t('duty.flowRowTitle', { received: String(flow.received), accepted: String(flow.accepted) })}</span>
+          <span className="d-act-desc" style={{ display: 'block' }}>{t('duty.flowRowDesc', { filtered: String(flow.filtered), judged: String(flow.judged), evaluating: String(flow.evaluating) })}</span></span>
+        <span className="d-act-status" data-tone="mint">{t('duty.status24h')}</span></div>
+        {recent.map(ticket => { const mark = ticketMark(t, ticket); return <button type="button" className="d-act-row" key={ticket.id}
+          data-clickable="true" onClick={() => navigate({ page: 'dossier', id: ticket.id })}><span className="d-act-time">{when(ticket.updatedAt, language)}</span>
+          <span className="d-act-marker" data-tone={markerTone(mark.tone)}><Icon name={mark.icon} size={12} /></span>
+          <span className="d-act-body"><span className="d-act-title">{ticket.title}</span><span className="d-act-desc" style={{ display: 'block' }}>{ticket.note?.text
+            || ticket.summary.split('\n')[0] || ticket.threads[0]?.title || t('empty')}</span></span>
+          <span className="d-act-status" data-tone={mark.tone === 'warning' ? 'amber' : mark.tone === 'danger' ? 'red' : undefined}>{mark.label}</span></button> })}
+        {recent.length === 0 && openTickets.data && <div className="d-empty"><span className="d-empty-mark"><Icon name="inbox" size={15} /></span><div><strong>{t('duty.noTickets')}</strong></div></div>}
+      </div></section>
+      <aside><div className="d-status-card"><div className="d-status-card-title"><i className="d-live-dot" />{t('duty.statusTitle')}</div>
+        <div className="d-status-list">{sourcesData.slice(0, 3).map(source => { const detailText = source.state === 'ready'
+          ? t('duty.sourceSummary', { received: String(source.stats.received), filtered: String(source.stats.filtered),
+            time: source.stats.lastAt ? when(source.stats.lastAt, language) : t('duty.sourceNever') })
+          : `${t(`duty.sourceState.${source.state}`)}${source.stats.lastAt ? ` · ${when(source.stats.lastAt, language)}` : ''}`
+          return <div className="d-status-row" key={source.id}><i className="d-status-dot" data-tone={source.state === 'error' ? 'error'
+            : source.state === 'off' || source.state === 'missing' ? 'off' : source.state === 'ready' ? undefined : 'amber'} />
+            <div className="d-status-body"><div className="d-status-label">{localized(t, source.title)}</div><div className="d-status-detail">{detailText}</div></div></div> })}
+          {sourcesData.length === 0 && <div className="d-status-row"><i className="d-status-dot" data-tone="off" /><div className="d-status-body"><div className="d-status-label">{t('duty.sources')}</div><div className="d-status-detail">{sources.error ? t('duty.loadFailed') : t('duty.noSources')}</div></div></div>}
+          <div className="d-status-row"><i className="d-status-dot" data-tone={pack ? undefined : 'off'} /><div className="d-status-body"><div className="d-status-label">{pack
+            ? t('duty.environmentLabel', { revision: String(pack.revision) }) : t('settingsGroup.environment')}</div><div className="d-status-detail">{pack
+            ? t('duty.environmentSummary', { gates: String(pack.gates.length), rules: String(pack.rules.length), cases: String(env?.cases.length ?? 0) }) : t('duty.environmentUnavailable')}</div></div>
+            <button type="button" className="d-status-link" onClick={() => navigate({ page: 'standards' })}>{t('duty.standardsShort')}</button></div></div>
+        {sourcesData.length > 0 && <button type="button" className="d-status-link" onClick={() => navigate({ page: 'sources' })}>{t('duty.viewSources')}</button>}
+        {env && <div className="d-learn-line"><Icon name="spark" size={14} /><span>{pendingCandidates > 0 ? t('duty.learningPending', { count: String(pendingCandidates) }) : t('duty.learningNone')}
+          {' '}<button type="button" onClick={() => navigate({ page: 'standards' })}>{t('duty.takeLook')}</button></span></div>}
+      </div></aside></div>
+    <div className="d-bottom-line">{t('duty.quietByDefault')}</div>
+  </div>
+}
+
+function GateRows({ item }: { item: AcceptanceEvidence }) {
+  const { t } = usePanel()
+  return <div className="d-gate-list">{item.gates.map(gate => { const ok = gate.status === 'passed'
+    const output = (gate.stderrTail || gate.stdoutTail || gate.message || '').trim()
+    return <div className="d-gate-row" data-ok={ok} key={`${item.id}-${gate.gateId}`}><span className="d-gate-icon"><Icon name={ok ? 'check' : 'close'} size={11} /></span>
+      <div><div className="d-gate-name">{gate.name} <code>{gate.gateId}</code></div><div className="d-gate-command">{gate.command}</div>
+        {!ok && output && <pre className="d-gate-output">{output.slice(0, 600)}</pre>}</div><span className="d-gate-status">{gateMeta(t, gate)}</span></div> })}
+  </div>
+}
+
+function DutyDossier({ id }: { id: string }) {
+  const { t, call, back, openSession, notify } = usePanel()
+  const { restarts } = usePanelData()
+  const ticket = usePoll(() => call('GET tickets/:id', { id }), [call, restarts, id])
+  if (!ticket.data) return <StateNotice error={ticket.error} onRetry={ticket.reload} />
+  const detail = ticket.data
+  const language = LANG(t)
+  const mark = ticketMark(t, detail)
+  const sortedAcceptance = detail.acceptance.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const latest = sortedAcceptance[0]
+  const pr = sortedAcceptance.flatMap(item => item.pullRequest ? [item.pullRequest] : [])[0]
+  const githubChannel = detail.channels.find(item => item.source === 'github')
+  const githubUrl = pr?.url ?? githubChannel?.url
+  const trigger = detail.inputs.find(item => item.kind === 'trigger' && item.trigger?.preview)?.trigger
+  const request = detail.decision?.preview || trigger?.preview || detail.threads[0]?.title || t('duty.noRequestPreview')
+  const source = detail.threads[0]?.source ?? detail.mandate.actor.source
+  const events: { at: string; title: string; meta?: string; tone?: string; icon: IconName }[] = [
+    { at: detail.createdAt, title: t('duty.trailCreated'), tone: 'mint', icon: 'inbox' },
+  ]
+  detail.assignments.forEach((assignment, index) => {
+    events.push({ at: assignment.startedAt ?? assignment.createdAt, title: t('duty.trailAssignment', { number: String(index + 1),
+      state: valueLabel(t, 'assignment', assignment.state) }), tone: assignment.state === 'running' ? 'mint' : '', icon: assignment.state === 'running' ? 'running' : 'terminal' })
+    if (assignment.report) events.push({ at: assignment.report.at, title: t('duty.trailReport', { state: valueLabel(t, 'report', assignment.report.state) }),
+      tone: assignment.report.state === 'failed' || assignment.report.state === 'dropped' ? 'red' : assignment.report.state === 'blocked' ? 'amber' : '',
+      icon: assignment.report.state === 'ready' ? 'check' : assignment.report.state === 'failed' ? 'alert' : 'terminal' })
+  })
+  sortedAcceptance.forEach(item => events.push({ at: item.createdAt, title: t('duty.trailAcceptance', { state: t(`duty.acceptance.${item.status}`) }),
+    meta: item.gates.length > 0 ? t('duty.trailGateCount', { count: String(item.gates.length) }) : undefined,
+    tone: item.status === 'verified' ? 'mint' : item.status === 'rejected' ? 'red' : 'amber', icon: 'shield' }))
+  if (detail.ended) events.push({ at: detail.ended.at, title: t('duty.trailEnded', { outcome: valueLabel(t, 'outcome', detail.ended.outcome) }),
+    icon: 'stop' })
+  events.sort((a, b) => a.at.localeCompare(b.at))
+  const openWorker = detail.sessionId
+    ? () => { void openSession(detail.sessionId).catch(failure => { notify(errorText(failure)) }) }
+    : undefined
+  return <div className="d-view">
+    <div className="d-view-head"><button type="button" className="d-back" onClick={back}><Icon name="chevron-left" size={14} />{t('duty.backToDesk')}</button>
+      <div className="d-view-eyebrow"><span>{sourceName(t, source)}</span><span>·</span><span>TICKET · {short(detail.id, 12)}</span><span>·</span><span>{t('duty.policy', { version: short(detail.mandate.policyVersion, 8) })}</span></div>
+      <div className="d-title-row"><h1 className="d-h1">{detail.title}</h1><span className="d-pill" data-tone={pillTone(mark.tone)}><i />{mark.label}</span></div>
+      <p className="d-sub">{detail.note?.text || t('duty.dossierIntro')}</p>
+      <div className="d-meta-row"><span><Icon name={sourceIcon(source)} size={12} />{sourceName(t, source)}</span><span><Icon name="user" size={12} />{actorName(t, detail.mandate.actor)} · {valueLabel(t, 'strength', detail.strength)}</span>
+        {detail.mandate.scope && <span><Icon name="shield" size={12} />{t('duty.mandateLabel', { scope: detail.mandate.scope })}</span>}<span><Icon name="clock" size={12} />{t('duty.updatedAt', { time: when(detail.updatedAt, language) })}</span></div>
+      <div className="d-brief-actions"><a className="d-btn d-btn-primary" href={githubUrl ?? undefined} target="_blank" rel="noreferrer" aria-disabled={!githubUrl}
+        onClick={event => { if (!githubUrl) event.preventDefault() }}><Icon name="external" size={15} />{pr ? t('duty.openPr', { number: String(pr.number) }) : t('duty.openInGithub')}</a>
+        {openWorker && <button type="button" className="d-btn d-btn-outline" onClick={openWorker}><Icon name="terminal" size={14} />{t('duty.openWorkerSession')}</button>}</div></div>
+    <div className="d-dossier-grid"><main><section className="d-section"><div className="d-section-heading"><h2>{t('duty.sourceRequest')}</h2><span>{t('duty.sourceRequestMeta')}</span></div>
+      <p className="d-quote-request">“{readableMarkers(t, request)}”</p><p className="d-quote-source">{t('duty.requestSource', { source: sourceName(t, source),
+        actor: actorName(t, detail.mandate.actor), strength: valueLabel(t, 'strength', detail.strength), policy: short(detail.mandate.policyVersion, 8) })}</p></section>
+      <section className="d-section"><div className="d-section-heading"><h2>{t('duty.hostEvidence')}</h2><span>{t('duty.evidenceCount', { count: String(sortedAcceptance.length) })}</span></div>
+        {sortedAcceptance.length === 0 ? <div className="d-empty"><span className="d-empty-mark"><Icon name="shield" size={15} /></span><div><strong>{t('duty.noEvidence')}</strong></div></div>
+          : sortedAcceptance.map(item => <article className="d-evidence" data-state={item.status} key={item.id}><div className="d-evidence-head">
+            <span className="d-evidence-badge"><Icon name={item.status === 'verified' ? 'check' : item.status === 'rejected' ? 'close' : 'clock'} size={12} />{t(`duty.acceptance.${item.status}`)}</span>
+            {item.commit && <span className="d-pill" data-tone={item.status === 'verified' ? 'ok' : item.status === 'rejected' ? 'error' : 'plain'}>{short(item.commit, 12)}</span>}
+            <span className="d-evidence-time">{when(item.createdAt, language)}</span></div><p className="d-evidence-summary">{acceptanceText(t, item)}</p>
+            {item.gates.length > 0 && <GateRows item={item} />}</article>)}</section></main>
+      <aside className="d-side-stack"><div className="d-side-block"><div className="d-side-label">{t('duty.deliverable')}</div>
+        {pr || githubUrl ? <a className="d-deliverable" href={githubUrl} target="_blank" rel="noreferrer"><div className="d-deliverable-top"><Icon name="pull" size={16} />{pr ? `PR #${pr.number}` : localized(t, githubChannel?.label) || sourceName(t, 'github')}</div>
+          <div className="d-deliverable-title">{detail.title}</div><div className="d-deliverable-meta"><span>{pr ? 'GitHub PR' : t('duty.openInGithub')}</span></div></a>
+          : <div className="d-deliverable"><div className="d-deliverable-top"><Icon name="inbox" size={16} />{t('duty.noDeliverable')}</div><div className="d-deliverable-title">{t('duty.noDeliverableHint')}</div></div>}</div>
+        <div className="d-side-block"><div className="d-side-label">{t('duty.executionTrail')}</div><div className="d-exec-list">{events.map((event, index) => <div className="d-exec-row" key={`${event.at}-${index}`} data-tone={event.tone}>
+          <span className="d-exec-mark"><Icon name={event.icon} size={10} /></span><div><div className="d-exec-title">{event.title}</div><div className="d-exec-meta">{when(event.at, language)}{event.meta ? ` · ${event.meta}` : ''}</div></div></div>)}</div></div>
+      </aside></div></div>
+}
+
+function DutyWork() {
+  const { t, call, navigate } = usePanel()
+  const open = useDutyPoll(() => call('GET tickets', { query: { state: 'open', limit: 100 } }))
+  const ended = useDutyPoll(() => call('GET tickets', { query: { state: 'ended', limit: 100 } }))
+  if (!open.data || !ended.data) return <StateNotice error={open.error ?? ended.error} onRetry={async () => { await Promise.all([open.reload(), ended.reload()]) }} />
+  const language = LANG(t)
+  const groups = [
+    { key: 'person', label: t('duty.groupPerson'), items: open.data.items.filter(ticket => ticket.stage === 'person') },
+    { key: 'working', label: t('duty.groupWorking'), items: open.data.items.filter(ticket => ticket.stage === 'working') },
+    { key: 'idle', label: t('duty.groupIdle'), items: open.data.items.filter(ticket => ticket.stage === 'idle') },
+    { key: 'ended', label: t('duty.groupEnded'), items: ended.data.items },
+  ].filter(group => group.items.length > 0)
+  return <div className="d-view"><div className="d-view-head"><div className="d-view-eyebrow"><span>WORK · ONE REPOSITORY</span></div><h1 className="d-h1">{t('duty.workTitle')}</h1>
+    <p className="d-sub">{t('duty.workSub')}</p></div>
+    {groups.length === 0 ? <EmptyBlock title={t('duty.noTickets')} text={t('duty.workSub')} /> : groups.map(group => <section className="d-work-group" key={group.key}>
+      <div className="d-work-group-head"><span className="d-work-group-title">{group.label}</span><span className="d-work-group-count">{t('duty.ticketCount', { count: String(group.items.length) })}</span></div>
+      {group.items.map(ticket => { const mark = ticketMark(t, ticket); const line = ticket.note?.text || ticket.summary.split('\n')[0] || ticket.threads[0]?.title || ''
+        return <button type="button" className="d-ticket-row" key={ticket.id} onClick={() => navigate({ page: 'dossier', id: ticket.id })}><span className="d-act-marker" data-tone={markerTone(mark.tone)}><Icon name={mark.icon} size={12} /></span>
+          <span className="d-ticket-main"><span className="d-ticket-title">{ticket.title}</span><span className="d-ticket-sub">{line.slice(0, 180)}</span></span>
+          <span className="d-ticket-side"><span className="d-pill" data-tone={pillTone(mark.tone)}>{mark.label}</span><span className="d-ticket-time">{when(ticket.updatedAt, language)}</span></span></button> })}
+    </section>)}</div>
+}
+
+function DutySources() {
+  const { t, call, navigate } = usePanel()
+  const sources = useDutyPoll(() => call('GET sources'))
+  if (!sources.data) return <StateNotice error={sources.error} onRetry={sources.reload} />
+  const language = LANG(t)
+  const description = (source: SourceStatusRow): string => {
+    if (source.state === 'error') {
+      const detail = source.health.map(part => healthText(t, part)).filter(Boolean).join(' · ')
+      if (detail) return detail
+    }
+    if (source.id === 'github') return t('duty.sourceDesc.github')
+    if (source.id === 'feishu') return t('duty.sourceDesc.feishu')
+    return t('duty.sourceDesc.generic')
+  }
+  return <div className="d-view"><div className="d-view-head"><div className="d-view-eyebrow"><span>SOURCES</span></div>
+    <div className="d-title-row"><h1 className="d-h1">{t('duty.sourcesTitle')}</h1><button type="button" className="d-btn d-btn-outline" onClick={() => navigate(settingsRoute('source'))}><Icon name="settings" size={14} />{t('duty.sourceSettings')}</button></div>
+    <p className="d-sub">{t('duty.sourcesSub')}</p></div>
+    <div className="d-source-list">{sources.data.length === 0 ? <EmptyBlock title={t('duty.noSources')} text={t('duty.noSourcesHint')} action={<button type="button" className="d-btn d-btn-outline d-btn-sm" onClick={() => navigate(settingsRoute('source'))}>{t('duty.sourceSettings')}</button>} />
+      : sources.data.map(source => <div className="d-source-row" key={source.id}><span className="d-source-mark"><Icon name={sourceIcon(source.id)} size={16} /></span>
+        <div><div className="d-source-name">{localized(t, source.title)}<span className="d-pill" data-tone={source.state === 'ready' ? 'ok' : source.state === 'error' ? 'error' : source.state === 'off' || source.state === 'missing' ? 'plain' : 'wait'}>{t(`duty.sourceState.${source.state}`)}</span></div>
+          <p className="d-source-desc">{description(source)}</p><div className="d-meta-row"><span>{t('duty.sourceStats', { received: String(source.stats.received), filtered: String(source.stats.filtered) })}</span>
+            <span>{source.stats.lastAt ? t('duty.sourceLastActivity', { time: when(source.stats.lastAt, language) }) : t('duty.sourceNever')}</span></div></div>
+        <button type="button" className="d-btn d-btn-outline d-btn-sm" onClick={() => navigate(settingsRoute('source', { source: source.id }))}>{t('duty.manage')}</button></div>)}</div>
+    <p className="d-summary-text">{t('duty.sourcesSub')}</p></div>
+}
+
+function CaseEvidenceRows({ candidate, cases }: { candidate: ApiResponse<'GET environment'>['candidates'][number]; cases: EnvironmentCase[] }) {
+  const { t } = usePanel()
+  const selected = candidate.caseIds.map(id => cases.find(item => item.id === id)).filter((item): item is EnvironmentCase => !!item)
+  return <div className="d-replay-box"><div className="d-replay-head"><span className="d-replay-title">{t('duty.reviewEvidence')}</span><span className="d-replay-meta">{t('duty.reviewCases', { count: String(candidate.caseIds.length) })}</span></div>
+    {selected.length === 0 ? <p className="d-summary-text">{t('duty.caseUnavailable')}</p> : selected.map(item => <div className="d-replay-row" key={item.id}><span className="d-replay-icon"><Icon name="check" size={11} /></span>
+      <span className="d-replay-name">{item.title}</span><span className="d-replay-outcome">{t(`envCaseKind.${item.kind}`)} · {when(item.createdAt, LANG(t))}</span></div>)}</div>
+}
+function ReplayEvidenceRows({ candidate }: { candidate: ApiResponse<'GET environment'>['candidates'][number] }) {
+  const { t } = usePanel()
+  const results = candidate.replay.results
+  return <div className="d-replay-box"><div className="d-replay-head"><span className="d-replay-title">{t('envReplayResults')}</span><span className="d-replay-meta">{t(`envReplayStatus.${candidate.replay.status}`)} · {t('envCandidateCases', { count: String(results.length) })}</span></div>
+    {results.length === 0 ? <p className="d-summary-text">{candidate.replay.summary || t('envRuleReplayHint')}</p> : results.map(result => <div className="d-replay-row" key={result.caseId} title={result.detail || undefined}>
+      <span className="d-replay-icon" data-ok={result.ok}><Icon name={result.ok ? 'check' : 'close'} size={11} /></span><span className="d-replay-name">{result.title}</span>
+      <span className="d-replay-outcome">{t('envExpected')} {t(`envReplayActual.${result.expected}`)} · {t('envActual')} {t(`envReplayActual.${result.actual}`)}</span></div>)}</div>
+}
+
+function DutyStandards() {
+  const { t, call, navigate } = usePanel()
+  const environment = useDutyPoll(() => call('GET environment'))
+  const { run: act, busy } = useAction((work: () => Promise<unknown>) => work(), { reload: environment.reload })
+  if (!environment.data) return <StateNotice error={environment.error} onRetry={environment.reload} />
+  const data = environment.data
+  const pending = data.candidates.find(item => item.status !== 'approved' && item.status !== 'rejected')
+  const pack = data.pack
+  const replayReady = pending ? (pending.proposal.kind === 'rule' ? pending.replay.status !== 'not_run' : pending.status === 'replay_passed') : false
+  const canReview = pending && (pending.proposal.kind === 'gate' || pending.replay.status === 'not_run')
+  const history = data.history.slice().sort((a, b) => b.revision - a.revision).slice(0, 5)
+  return <div className="d-view"><div className="d-view-head"><div className="d-view-eyebrow"><span>STANDARDS & LEARNING</span></div>
+    <div className="d-title-row"><h1 className="d-h1">{t('duty.standardsTitle')}</h1><button type="button" className="d-btn d-btn-outline" onClick={() => navigate(settingsRoute('environment'))}><Icon name="shield" size={14} />{t('duty.manageEnvironment')}</button></div>
+    <p className="d-sub">{t('duty.standardsSub')}</p></div>
+    <div className="d-learn-grid"><div>{pending ? <article className="d-proposal"><div className="d-proposal-top"><Icon name="spark" size={13} />{t('duty.pendingProposal')}
+      <span className="d-pill" data-tone={pending.status === 'replay_failed' ? 'wait' : 'plain'} style={{ marginLeft: 'auto' }}>{t(`envCandidateStatus.${pending.status}`)}</span></div>
+      <h2>{pending.title}</h2><p className="d-proposal-rationale">{pending.rationale}</p>
+      {pending.proposal.kind === 'rule' ? <blockquote className="d-rule-quote">“{pending.proposal.rule.text}”</blockquote> : <div className="d-rule-code"><span>{t('envProposalKind.gate')} · {pending.proposal.gate.timeoutSeconds}s</span><code>{pending.proposal.gate.command}</code></div>}
+      {pending.proposal.kind === 'rule' ? <CaseEvidenceRows candidate={pending} cases={data.cases} /> : <ReplayEvidenceRows candidate={pending} />}
+      {pending.replay.summary && pending.proposal.kind === 'gate' && pending.replay.results.length > 0 && <p className="d-summary-text">{pending.replay.summary}</p>}
+      <div className="d-proposal-actions">{canReview && <button type="button" className="d-btn d-btn-outline" disabled={busy} onClick={() => { void act(() => call('POST environment/candidates/:id/replay', { id: pending.id })) }}>
+        <Icon name={pending.proposal.kind === 'rule' ? 'review' : 'refresh'} size={14} />{pending.proposal.kind === 'rule' ? t('envMarkReviewed') : t('envReplay')}</button>}
+        {replayReady && <button type="button" className="d-btn d-btn-primary" disabled={busy} onClick={() => { void act(() => call('POST environment/candidates/:id/approve', { id: pending.id, body: { by: 'operator' } })) }}>
+          <Icon name="check" size={14} />{t('duty.approvePublish', { revision: String(pack.revision + 1) })}</button>}
+        <button type="button" className="d-btn d-btn-quiet" disabled={busy} onClick={() => { void act(() => call('POST environment/candidates/:id/reject', { id: pending.id, body: { by: 'operator', note: t('duty.rejectedNote') } })) }}>{t('envReject')}</button></div>
+      </article> : <article className="d-proposal"><div className="d-proposal-top"><Icon name="check" size={13} />{t('duty.activeGuards', { revision: String(pack.revision) })}</div><h2>{t('duty.noProposalTitle')}</h2><p className="d-proposal-rationale">{t('duty.noProposalHint')}</p>
+        <div className="d-proposal-actions"><button type="button" className="d-btn d-btn-outline" onClick={() => navigate(settingsRoute('environment'))}>{t('duty.manageEnvironment')}</button></div></article>}</div>
+      <aside className="d-side-stack"><div><div className="d-side-label">{t('duty.activeGuards', { revision: String(pack.revision) })}</div>{pack.gates.length + pack.rules.length === 0 ? <p className="d-summary-text">{t('duty.noGuards')}</p>
+        : <div className="d-guard-list">{pack.gates.map(gate => <div className="d-guard-row" key={`gate-${gate.id}`}><div><span className="d-guard-name">{gate.name}</span><span className="d-guard-id">{gate.id} · {gate.command}</span></div><span className="d-guard-kind">GATE</span></div>)}
+          {pack.rules.map(rule => <div className="d-guard-row" key={`rule-${rule.id}`}><div><span className="d-guard-name">{rule.title}</span><span className="d-guard-id">{rule.id} · Worker prompt</span></div><span className="d-guard-kind">RULE</span></div>)}</div>}</div>
+        <div><div className="d-side-label">{t('duty.recentReleases')}</div>{history.length === 0 ? <p className="d-summary-text">{t('duty.noReleases')}</p> : <div className="d-version-list">{history.map(item => <div className="d-version-row" key={item.revision}>
+          <span className="d-version-id">r{item.revision}</span><span className="d-version-text">{t(`duty.packSource.${item.source}`)}{item.note ? ` · ${item.note}` : ''}</span><span className="d-version-date">{when(item.createdAt, LANG(t))}</span></div>)}</div>}</div></aside></div></div>
+}
+
+export function DutyDesk({ route }: { route: DutyRoute }) {
+  let content: ReactNode
+  if (route.page === 'duty') content = <DutyHome />
+  else if (route.page === 'work') content = <DutyWork />
+  else if (route.page === 'sources') content = <DutySources />
+  else if (route.page === 'standards') content = <DutyStandards />
+  else {
+    if (route.page !== 'dossier' || !route.id) return null
+    content = <DutyDossier id={route.id} />
+  }
+  return <DutyShell route={route}>{content}</DutyShell>
+}
