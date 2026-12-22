@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Environment — Redesign study</title>
+  <link rel="stylesheet" href="../src/client/client.css">
+  <link rel="stylesheet" href="./preview.css">
+  <link rel="stylesheet" href="./redesign.css">
+</head>
+<body>
+  <header class="preview-bar">
+    <div class="preview-brand">
+      <div class="preview-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5z"/><path d="M8 9h8M8 13h5"/></svg>
+      </div>
+      <div>
+        <div class="preview-eyebrow">REDESIGN STUDY 02 · ENVIRONMENT WORKSPACE</div>
+        <h1>From configuration page to review room</h1>
+      </div>
+    </div>
+    <div class="preview-controls">
+      <div class="preview-segment" aria-label="版本">
+        <a class="r-link-active" href="./redesign.html">新设计</a>
+        <a href="./environment.html">旧版对比</a>
+      </div>
+      <div class="preview-segment" id="theme-switch" aria-label="主题">
+        <button type="button" data-theme="light" aria-pressed="true">浅色</button>
+        <button type="button" data-theme="dark" aria-pressed="false">深色</button>
+      </div>
+      <div class="preview-segment" id="width-switch" aria-label="预览宽度">
+        <button type="button" data-width="wide" aria-pressed="true">宽屏</button>
+        <button type="button" data-width="narrow" aria-pressed="false">窄屏</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="preview-stage r-stage" id="stage" data-width="wide">
+    <div class="preview-frame r-frame">
+      <div class="preview-window-bar">
+        <span class="preview-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="preview-window-title" id="window-title">superagent / environment</span>
+        <span class="preview-demo-chip">交互原型 · 示例数据</span>
+      </div>
+      <div class="preview-window-scroll r-scroll">
+        <div id="app"></div>
+      </div>
+    </div>
+    <p class="preview-footnote">A second, more deliberate direction: a top-level workspace for guardrails, review decisions, evidence and releases — not settings nested inside settings.</p>
+  </main>
+
+  <div id="drawer-root"></div>
+  <div id="toast" class="dt-toast" role="status" hidden></div>
+  <script src="./redesign.js"></script>
+</body>
+</html>
