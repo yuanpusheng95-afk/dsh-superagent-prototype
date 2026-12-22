@@ -84,7 +84,7 @@ async function main() {
   }
   const hostAcceptance = checkHostAcceptance({ prNumber: number, head: options.head })
   if (!hostAcceptance.verified) throw new Error(`Host acceptance is not verified for PR #${number} at ${options.head}: ${hostAcceptance.reason}`)
-  const review = readReviewDecision({ ticketId: hostAcceptance.ticketId, head: options.head })
+  const review = readReviewDecision({ ticketId: hostAcceptance.ticketId, head: options.head, prNumber: number })
   if (!review.approved) throw new Error(`No approved superagent review for PR #${number} at ${options.head}: ${review.reason}`)
   const pr = await json('GET', `/pulls/${number}`)
   if (pr.state !== 'open' || pr.draft) throw new Error(`PR #${number} is not open and non-draft`)
@@ -134,7 +134,7 @@ async function main() {
     if (currentMain.object?.sha !== mainSha) throw new Error(`main moved from ${mainSha} to ${currentMain.object?.sha} during the merged-result gate; refusing to merge the stale result`)
     const beforeReviews = await json('GET', `/pulls/${number}/reviews?per_page=100`)
     const freshHost = checkHostAcceptance({ prNumber: number, head: options.head })
-    const freshReview = freshHost.verified ? readReviewDecision({ ticketId: freshHost.ticketId, head: options.head }) : { approved: false }
+    const freshReview = freshHost.verified ? readReviewDecision({ ticketId: freshHost.ticketId, head: options.head, prNumber: number }) : { approved: false }
     const refusal = preMergeError({ state: beforeMerge.state, draft: beforeMerge.draft, headSha: beforeMerge.head?.sha,
       mergeable: beforeMerge.mergeable, mergeableState: beforeMerge.mergeable_state, reviews: beforeReviews,
       reviewedHead: pr.head.sha, reviewApproved: freshHost.verified && freshReview.approved === true })

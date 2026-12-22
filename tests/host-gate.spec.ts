@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vitest'
-import { hostAcceptanceVerdict } from '../scripts/host-gate.mjs'
+import { hostAcceptanceVerdict, readReviewDecision, reviewDecisionForHead } from '../scripts/host-gate.mjs'
 
 const gate = { id: 'repo-check', command: 'pnpm check' }
 const head = 'reviewed-head'
@@ -23,8 +27,6 @@ it('fails closed on a different PR, a different head, a failed gate, a stale gat
   expect(hostAcceptanceVerdict([record()], [], 11, head, 4).verified).toBe(false)
 })
 
-import { reviewDecisionForHead } from '../scripts/host-gate.mjs'
-
 it('accepts only the latest superagent review for the exact head', () => {
   const history = [
     { id: 'r1', head: 'old-head', verdict: 'request_changes', sessionId: 'master', summary: 'Fix it' },
@@ -35,4 +37,61 @@ it('accepts only the latest superagent review for the exact head', () => {
   expect(reviewDecisionForHead(history, 'old-head')).toMatchObject({ verdict: 'request_changes', reviewId: 'r1' })
   expect(reviewDecisionForHead(history, 'unknown-head')).toBeUndefined()
   expect(reviewDecisionForHead([...history, { id: 'r4', head: 'new-head', verdict: 'request_changes', sessionId: 'master', summary: 'Regression' }], 'new-head')).toMatchObject({ verdict: 'request_changes' })
+})
+
+it('matches a supplied PR number and keeps the latest review among those matching both PR and head', () => {
+  const history = [
+    { id: 'r1', prNumber: 11, head: 'new-head', verdict: 'approve', sessionId: 'master', summary: 'Approved PR 11' },
+    { id: 'r2', prNumber: 12, head: 'new-head', verdict: 'approve', sessionId: 'master', summary: 'Approved PR 12' },
+  ]
+  expect(reviewDecisionForHead(history, 'new-head', 11)).toMatchObject({ verdict: 'approve', reviewId: 'r1' })
+  expect(reviewDecisionForHead(history, 'new-head', 12)).toMatchObject({ verdict: 'approve', reviewId: 'r2' })
+  expect(reviewDecisionForHead(history, 'new-head', 13)).toBeUndefined()
+  expect(reviewDecisionForHead(history, 'new-head')).toMatchObject({ verdict: 'approve', reviewId: 'r2' })
+  const withRegression = [...history, { id: 'r3', prNumber: 11, head: 'new-head', verdict: 'request_changes', sessionId: 'master', summary: 'Regression for PR 11' }]
+  expect(reviewDecisionForHead(withRegression, 'new-head', 11)).toMatchObject({ verdict: 'request_changes', reviewId: 'r3' })
+  expect(reviewDecisionForHead(withRegression, 'new-head', 12)).toMatchObject({ verdict: 'approve', reviewId: 'r2' })
+})
+
+it('readReviewDecision rejects a same-ticket same-head approval recorded for a different PR and accepts the matching PR', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'host-gate-'))
+  try {
+    const dbPath = join(directory, 'orchestrator.sqlite')
+    const db = new DatabaseSync(dbPath)
+    db.exec('CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    const history = [
+      { id: 'r1', ticketId: 'ticket-1', prNumber: 11, head, verdict: 'request_changes', sessionId: 'master', summary: 'Changes for PR 11' },
+      { id: 'r2', ticketId: 'ticket-1', prNumber: 12, head, verdict: 'approve', sessionId: 'master', summary: 'Approved PR 12' },
+    ]
+    db.prepare('INSERT INTO kv (key, value) VALUES (?, ?)').run('review-record:ticket-1', JSON.stringify(history))
+    db.close()
+    // PR 11's own latest review is request_changes; the later approval recorded for PR 12 at the same head must not approve it.
+    expect(readReviewDecision({ ticketId: 'ticket-1', head, prNumber: 11, dbPath })).toMatchObject({ approved: false, reason: expect.stringContaining('request_changes') })
+    expect(readReviewDecision({ ticketId: 'ticket-1', head, prNumber: 12, dbPath })).toMatchObject({ approved: true, reviewId: 'r2', sessionId: 'master' })
+    expect(readReviewDecision({ ticketId: 'ticket-1', head, prNumber: 13, dbPath })).toMatchObject({ approved: false, reason: expect.stringContaining('PR #13') })
+    // Omitting prNumber keeps the previous latest-for-that-head behavior.
+    expect(readReviewDecision({ ticketId: 'ticket-1', head, dbPath })).toMatchObject({ approved: true, reviewId: 'r2' })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+it('readReviewDecision picks the latest review matching the PR and head, ignoring later reviews for another PR', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'host-gate-'))
+  try {
+    const dbPath = join(directory, 'orchestrator.sqlite')
+    const db = new DatabaseSync(dbPath)
+    db.exec('CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    const history = [
+      { id: 'r1', ticketId: 'ticket-1', prNumber: 11, head, verdict: 'approve', sessionId: 'master', summary: 'Approved PR 11' },
+      { id: 'r2', ticketId: 'ticket-1', prNumber: 11, head, verdict: 'request_changes', sessionId: 'master', summary: 'Regression in PR 11' },
+      { id: 'r3', ticketId: 'ticket-1', prNumber: 12, head, verdict: 'approve', sessionId: 'master', summary: 'Approved PR 12' },
+    ]
+    db.prepare('INSERT INTO kv (key, value) VALUES (?, ?)').run('review-record:ticket-1', JSON.stringify(history))
+    db.close()
+    expect(readReviewDecision({ ticketId: 'ticket-1', head, prNumber: 11, dbPath })).toMatchObject({ approved: false, reason: expect.stringContaining('request_changes') })
+    expect(readReviewDecision({ ticketId: 'ticket-1', head, prNumber: 12, dbPath })).toMatchObject({ approved: true, reviewId: 'r3' })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 })
