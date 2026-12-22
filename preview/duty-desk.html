@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Superagent · 值班台</title>
+  <link rel="stylesheet" href="../src/client/client.css">
+  <link rel="stylesheet" href="./preview.css">
+  <link rel="stylesheet" href="./duty-desk.css">
+</head>
+<body>
+  <header class="preview-bar">
+    <div class="preview-brand">
+      <div class="preview-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20M5 5l14 14M19 5L5 19"/></svg>
+      </div>
+      <div>
+        <div class="preview-eyebrow">DESIGN STUDY 03 · DUTY DESK</div>
+        <h1>Superagent keeps working while you are away</h1>
+      </div>
+    </div>
+    <div class="preview-controls">
+      <div class="preview-segment" aria-label="版本">
+        <a class="d-link-active" href="./duty-desk.html">值班台</a>
+        <a href="./redesign.html">上一版</a>
+        <a href="./environment.html">最初版</a>
+      </div>
+      <div class="preview-segment" id="theme-switch" aria-label="主题">
+        <button type="button" data-theme="dark" aria-pressed="true">深色</button>
+        <button type="button" data-theme="light" aria-pressed="false">浅色</button>
+      </div>
+      <div class="preview-segment" id="width-switch" aria-label="预览宽度">
+        <button type="button" data-width="wide" aria-pressed="true">宽屏</button>
+        <button type="button" data-width="narrow" aria-pressed="false">窄屏</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="preview-stage d-stage" id="stage" data-width="wide">
+    <div class="preview-frame d-frame">
+      <div class="preview-window-bar">
+        <span class="preview-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="preview-window-title" id="window-title">superagent / 值班台</span>
+        <span class="preview-demo-chip">交互设计稿 · 示例数据</span>
+      </div>
+      <div class="preview-window-scroll d-scroll">
+        <div id="app"></div>
+      </div>
+    </div>
+    <p class="preview-footnote">A duty desk for an autonomous, policy-governed Superagent: a quiet briefing, a small set of decisions, and proof behind every result. Static prototype with sample data.</p>
+  </main>
+
+  <div id="toast" class="dt-toast" role="status" hidden></div>
+  <script src="./duty-desk.js"></script>
+</body>
+</html>
