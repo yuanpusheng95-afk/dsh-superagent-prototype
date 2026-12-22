@@ -50,6 +50,8 @@ Workers are not a merge CLI caller: they report ready and wait. The live deploym
 
 It passes the ticket's worker directory to `code-merge`; no reviewer process, Codex CLI or external model runs inside the merge path.
 
+The `--disable-auto` form is retained only for compatibility; this lane never leaves a pending auto-merge request, so it prints a no-op message and exits successfully.
+
 `code-merge` then independently:
 
 - checks the PR is open, non-draft, targets `main`, was authored by the agent account, is cleanly mergeable and has fewer than 200 changed lines;
