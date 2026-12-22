@@ -9,6 +9,10 @@ This document builds on [003 Execution](003-execution.md) and [009 Coding Enviro
 
 The general lane is implemented by [gh-merge.mjs](../scripts/gh-merge.mjs), which tries the copy lane and otherwise runs [reviewer-agent.mjs](../scripts/reviewer-agent.mjs) and [code-merge.mjs](../scripts/code-merge.mjs). The Reviewer Agent is a separate ephemeral Codex session with read-only tools; it reads the linked Issue, PR description, diff and repository snapshot and must end with `VERDICT: APPROVE` or `VERDICT: REQUEST_CHANGES`. A missing or ambiguous verdict fails closed. Its verdict is posted from the repository-owner GitHub identity, never the Worker account; both the API `commit_id` and the review body's quoted reviewed head must match the current head (GitHub can present an older review against a force-pushed head, so both are checked). If approved, the merge CLI reruns the full gate on a clean archive of the exact reviewed snapshot before merging; a failed gate posts `REQUEST_CHANGES` with the output tail and does not merge. Immediately before merging it re-reads the PR and reviews to refuse if the head moved, mergeability changed, or a later review blocked it. After merging it requires the merged PR to name the same reviewed head and the merge commit to include that head as a parent; otherwise it fails closed rather than reporting success. Snapshots are taken locally with `git archive` from the Worker's checked-out head and API requests retry transient failures.
 
+## Host-enforced repository gate
+
+In addition to the merge CLI's code-lane gate, the host enforces the live Environment Pack on every ready claim. Live Environment Pack r3 contains the `repo-check` gate, which runs `pnpm install --frozen-lockfile --prefer-offline` followed by `pnpm check` (typecheck, tests, build) with a 600 second timeout. Replay evidence: current `main` passed the gate, a deliberately failing negative-control snapshot failed it, replay matched 2/2 expected outcomes, and the operator approved revision 3.
+
 ## Scope
 
 The pilot only accepts an Issue authored by the repository owner, with a `Copy fix:` title and the exact body template:
@@ -72,10 +76,10 @@ Low-risk copy-fix lane: When `/Users/zzsy/.local/bin/gh-merge` exists and is exe
 ## What this pilot does not yet do
 
 - The copy lane is deterministic only; general code changes use the independent Reviewer Agent above.
-- The local merge gate runs the full repository check, but the host Environment Pack is still empty (r2 rollback) and does not yet hold per-package mandatory gates. Before expanding to higher-risk packs, populate the active pack with executable gates and replay cases.
+- The host now enforces repository checks on ready claims through the active Environment Pack's `repo-check` gate. The merge CLI's code-lane gate still reruns them on the reviewed snapshot; broader per-business/pack gates and nightly rule promotion remain future work.
 - The Reviewer Agent uses the local Codex CLI/model and is read-only; it does not run mutating checks itself.
 - There is no polling daemon or GitHub Actions trigger: a Worker calls `gh-merge` when it opens a PR. The repository token available to this pilot lacks the `workflow` scope, so a GitHub Actions workflow cannot be pushed from it.
-- It does not yet include release automation or Magpie's nightly retrospective loop. Environment Pack cases and replay already give the review loop a place to record evidence; a scheduled reviewer and automatic rule promotion remain future work.
+- It does not yet include release automation or Magpie's nightly retrospective loop. Environment Pack cases and replay already give the review loop a place to record evidence; a scheduled reviewer remains future work.
 
 ## Validation
 
