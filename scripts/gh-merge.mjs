@@ -25,12 +25,13 @@ if (args.includes('--disable-auto')) {
 }
 const head = option('--match-head-commit')
 if (!head) { console.error('gh-merge: --match-head-commit <sha> is required'); process.exit(2) }
-const hostAcceptance = checkHostAcceptance({ prNumber: Number(number), head })
+const prNumber = Number(number)
+const hostAcceptance = checkHostAcceptance({ prNumber, head })
 if (!hostAcceptance.verified) {
   console.error(`gh-merge: host gate not verified for PR #${number} at ${head}: ${hostAcceptance.reason}. The Worker must report ready and wait for verified host acceptance before the superagent reviews and merges.`)
   process.exit(1)
 }
-const review = readReviewDecision({ ticketId: hostAcceptance.ticketId, head })
+const review = readReviewDecision({ ticketId: hostAcceptance.ticketId, head, prNumber })
 if (!review.approved) {
   console.error(`gh-merge: no approved superagent review for PR #${number} at ${head}: ${review.reason}. The merge CLI does not review; the superagent must record its approval on this head.`)
   process.exit(1)
