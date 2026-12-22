@@ -33,6 +33,18 @@ export function reviewerDecision(reviews, reviewer, head) {
   if (latest?.state === 'CHANGES_REQUESTED') return 'changes-requested'
   return 'missing'
 }
+export function mergeCommitIncludesHead(parents, head) {
+  return Array.isArray(parents) && parents.some(parent => parent?.sha === head)
+}
+/** Re-check the complete evidence chain immediately before merge; returns a refusal reason or undefined when safe. */
+export function preMergeError({ state, draft, headSha, mergeable, mergeableState, reviews, reviewer, reviewedHead }) {
+  if (state !== 'open' || draft) return 'PR is no longer open before merge'
+  if (headSha !== reviewedHead) return `PR head changed during the evidence gate; refusing to merge (${headSha})`
+  if (mergeable !== true || mergeableState !== 'clean') return `PR is not cleanly mergeable before merge (${mergeableState})`
+  if (reviews.some(review => review.state === 'CHANGES_REQUESTED')) return 'PR has a CHANGES_REQUESTED review before merge; refusing to merge'
+  if (reviewerDecision(reviews, reviewer, reviewedHead) !== 'approved') return `PR has no valid @${reviewer} approval for ${reviewedHead} before merge`
+  return undefined
+}
 
 async function main() {
   const { number, options } = parseArgs(process.argv.slice(2))
@@ -108,6 +120,12 @@ async function main() {
       throw new Error(`Gate failed for PR #${number}; posted REQUEST_CHANGES with output tail`)
     }
     console.log(`PR #${number}: gate passed in ${seconds}s; posting evidence and merging`)
+    // The gate takes about a minute. Re-check that the PR still points at the reviewed head and still has a valid approval.
+    const beforeMerge = await json('GET', `/pulls/${number}`)
+    const beforeReviews = await json('GET', `/pulls/${number}/reviews?per_page=100`)
+    const refusal = preMergeError({ state: beforeMerge.state, draft: beforeMerge.draft, headSha: beforeMerge.head?.sha,
+      mergeable: beforeMerge.mergeable, mergeableState: beforeMerge.mergeable_state, reviews: beforeReviews, reviewer, reviewedHead: pr.head.sha })
+    if (refusal) throw new Error(`PR #${number}: ${refusal}`)
     const evidence = `This is by an automated agent, not a human.\n\nEvidence gate passed for head \`${pr.head.sha}\` in ${seconds}s.\n\n- Command: \`${GATE_COMMAND}\`\n- Result: exit 0\n- Reviewed head: \`${pr.head.sha}\``
     await json('POST', `/issues/${number}/comments`, { body: `${evidence}\n<!-- dsh-gate:${pr.head.sha} -->` })
     let merged
@@ -117,10 +135,16 @@ async function main() {
     } catch (error) {
       // A response can be lost after GitHub already merged; only treat it as success when GitHub confirms this head is merged.
       const after = await json('GET', `/pulls/${number}`)
-      if (after.merged && after.merge_commit_sha) merged = { merged: true, sha: after.merge_commit_sha }
+      if (after.merged === true && after.head?.sha === pr.head.sha && after.merge_commit_sha) merged = { merged: true, sha: after.merge_commit_sha }
       else throw error
     }
     if (!merged.merged) throw new Error(`GitHub refused merge: ${merged.message ?? 'unknown reason'}`)
+    const mergedPr = await json('GET', `/pulls/${number}`)
+    if (mergedPr.merged !== true || mergedPr.head?.sha !== pr.head.sha || mergedPr.merge_commit_sha !== merged.sha) {
+      throw new Error(`Merge evidence mismatch for PR #${number}: reviewed ${pr.head.sha}, merged PR head ${mergedPr.head?.sha}, merge commit ${mergedPr.merge_commit_sha}, reported ${merged.sha}`)
+    }
+    const mergeCommit = await json('GET', `/git/commits/${merged.sha}`)
+    if (!mergeCommitIncludesHead(mergeCommit.parents, pr.head.sha)) throw new Error(`Merge commit ${merged.sha} does not include reviewed head ${pr.head.sha} as a parent`)
     console.log(`PR #${number}: Reviewer approval verified on ${pr.head.sha}; gate passed in ${seconds}s; merged as ${merged.sha}`)
     return merged.sha
   } finally {

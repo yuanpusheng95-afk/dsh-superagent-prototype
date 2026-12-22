@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { reviewerDecision } from '../scripts/code-merge.mjs'
+import { mergeCommitIncludesHead, preMergeError, reviewerDecision } from '../scripts/code-merge.mjs'
 
 const reviewer = 'reviewer'
 const head = 'head-commit'
@@ -35,5 +35,23 @@ describe('reviewerDecision', () => {
     // GitHub can present a review commit_id against the current head after a force-push; the reviewer body pins the reviewed SHA.
     expect(reviewerDecision([review('APPROVED', head, '2026-12-22T08:00:00Z', reviewer, 'reviewed head `older-commit`')], reviewer, head)).toBe('missing')
     expect(reviewerDecision([review('APPROVED', head, '2026-12-22T08:00:00Z', reviewer, '')], reviewer, head)).toBe('missing')
+  })
+
+  it('requires the merge commit to have the reviewed head as a parent', () => {
+    expect(mergeCommitIncludesHead([{ sha: 'main-commit' }, { sha: head }], head)).toBe(true)
+    expect(mergeCommitIncludesHead([{ sha: 'main-commit' }, { sha: 'other-head' }], head)).toBe(false)
+    expect(mergeCommitIncludesHead([], head)).toBe(false)
+    expect(mergeCommitIncludesHead(undefined, head)).toBe(false)
+  })
+
+  it('fails closed if anything in the evidence chain changes while the gate is running', () => {
+    const approval = review('APPROVED', head, '2026-12-22T08:00:00Z')
+    const safe = { state: 'open', draft: false, headSha: head, mergeable: true, mergeableState: 'clean', reviews: [approval], reviewer, reviewedHead: head }
+    expect(preMergeError(safe)).toBeUndefined()
+    expect(preMergeError({ ...safe, headSha: 'new-unreviewed-head' })).toContain('head changed')
+    expect(preMergeError({ ...safe, state: 'closed' })).toContain('no longer open')
+    expect(preMergeError({ ...safe, mergeable: false, mergeableState: 'dirty' })).toContain('not cleanly mergeable')
+    expect(preMergeError({ ...safe, reviews: [approval, review('CHANGES_REQUESTED', head, '2026-12-22T08:05:00Z')] })).toContain('CHANGES_REQUESTED')
+    expect(preMergeError({ ...safe, reviews: [review('APPROVED', head, '2026-12-22T08:00:00Z', reviewer, 'reviewed head `old`')] })).toContain('no valid')
   })
 })
