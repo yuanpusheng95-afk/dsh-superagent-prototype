@@ -92,7 +92,7 @@ function CandidateCard({ candidate, busy, act, openCases }: { candidate: Environ
         </div>
       </div>
       <div className="dt-env-actions">
-        {!final && <Button variant="outline" size="sm" icon={<Icon name={proposal.kind === 'rule' ? 'review' : 'refresh'} size={14} />} disabled={busy}
+        {!final && (proposal.kind === 'gate' || candidate.replay.status === 'not_run') && <Button variant="outline" size="sm" icon={<Icon name={proposal.kind === 'rule' ? 'review' : 'refresh'} size={14} />} disabled={busy}
           onClick={action(() => call('POST environment/candidates/:id/replay', { id: candidate.id }))}>
           {proposal.kind === 'rule' ? t('envMarkReviewed') : t('envReplay')}</Button>}
         {!final && replayReady && <Button variant="primary" size="sm" icon={<Icon name="decision" size={14} />} disabled={busy}

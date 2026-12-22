@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Coding Environment Pack — Interface Preview</title>
+  <link rel="stylesheet" href="../src/client/client.css">
+  <link rel="stylesheet" href="./preview.css">
+</head>
+<body>
+  <header class="preview-bar">
+    <div class="preview-brand">
+      <div class="preview-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>
+      </div>
+      <div>
+        <div class="preview-eyebrow">DSH SUPERAGENT · INTERFACE PREVIEW</div>
+        <h1>Evidence-first coding environment</h1>
+      </div>
+    </div>
+    <div class="preview-controls">
+      <div class="preview-segment" id="screen-switch" aria-label="预览页面">
+        <button type="button" data-screen="environment" aria-pressed="true">环境工程</button>
+        <button type="button" data-screen="acceptance" aria-pressed="false">验收门禁</button>
+        <button type="button" data-screen="ticket" aria-pressed="false">Ticket 验收证据</button>
+      </div>
+      <div class="preview-segment" id="theme-switch" aria-label="主题">
+        <button type="button" data-theme="light" aria-pressed="true">浅色</button>
+        <button type="button" data-theme="dark" aria-pressed="false">深色</button>
+      </div>
+      <div class="preview-segment" id="width-switch" aria-label="预览宽度">
+        <button type="button" data-width="wide" aria-pressed="true">宽屏</button>
+        <button type="button" data-width="narrow" aria-pressed="false">窄屏</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="preview-stage" id="stage" data-width="wide">
+    <div class="preview-frame">
+      <div class="preview-window-bar">
+        <span class="preview-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="preview-window-title" id="window-title">superagent / 设置 / 环境工程</span>
+        <span class="preview-demo-chip">静态设计预览 · 示例数据</span>
+      </div>
+      <div class="preview-window-scroll">
+        <div class="dt-page">
+          <div class="dt-column">
+            <div id="app"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="preview-footnote">This is a static, interactive design preview using the production panel CSS and DSH-style design tokens. It is not connected to live Superagent data.</p>
+  </main>
+
+  <div id="toast" class="dt-toast" role="status" hidden></div>
+  <script src="./preview.js"></script>
+</body>
+</html>
