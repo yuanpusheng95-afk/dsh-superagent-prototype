@@ -26,6 +26,8 @@ The DSH plugin config now accepts `projects` entries (`id`, `name`, optional `re
 
 `src/app/http.ts` now exposes `orchestratorBasePath(projectId?)` and `registerHttp(..., { basePath })`: the legacy/default project stays at `/orchestrator`, while a project Runtime can register its management API at `/orchestrator/projects/<id>/api/...`. The client still calls the default base path; the project switcher will make the base path project-aware when it is wired.
 
+`Runtime` now accepts `{ httpBasePath }` and registers its management API at that path; the default is still `/orchestrator`. The plugin composition currently passes no override, so existing single-project clients are unchanged. A future project-scoped composition can pass `orchestratorBasePath(projectId)` for each isolated Runtime.
+
 This slice is intentionally side-effect free: it does not yet mount extra runtimes, register extra tools or expose a project switcher. The existing single-project runtime remains the active execution path until project-scoped runtime composition is implemented.
 
 ## Next integration steps
