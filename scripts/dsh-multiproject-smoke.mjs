@@ -125,6 +125,12 @@ try {
   try { await openSuperagent(); } catch {}
   await closeOnboarding(2000);
   try { await page.click('loc=role:button[name="工作"]'); await wait(900); } catch {}
+  await page.evaluate((title) => {
+    const button = [...document.querySelectorAll("button")].find(item => item.textContent && item.textContent.includes(title));
+    if (!button) throw new Error("fixture ticket row not found");
+    button.click();
+  }, "Fixture project ticket");
+  await wait(1000);
   const after = await fields();
   result.after = { fields: after, stored: await page.evaluate(() => localStorage.getItem("dsh-superagent.project")), title: await page.title() };
   const afterSnapshot = await page.snapshot({ scope: "full_page" });
