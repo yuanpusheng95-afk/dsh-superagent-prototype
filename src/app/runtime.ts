@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-subprocess'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { lockSync } from 'proper-lockfile'
 import { Engine, key, reasonText, type EngineForSettings, type ReceiveResult, type Ticket, type Trigger } from '../core/index.ts'
@@ -28,6 +28,7 @@ import { Store } from './store.ts'
 import { evalsHealth } from './views/overview.ts'
 import { TextCache } from './cache.ts'
 import { Effects } from './effects.ts'
+
 import { Prompts } from './prompts.ts'
 import { registerHttp, type HttpHost } from './http.ts'
 import { buildModelCatalog } from './model-catalog.ts'
@@ -36,6 +37,28 @@ import type { LinkTarget } from './views/records.ts'
 import { candidateCard, repliedTo, sourceLink, type LinkHost } from './links.ts'
 import { eventNotice, followupNotice } from './notices.ts'
 import { pullEndNotices } from '../sources/github-pull.ts'
+
+/** DSH installation paths for host E2E recipes; the desktop host does not export these as environment variables. */
+function dshHostPaths(): Record<string, string> {
+  const paths: Record<string, string> = {}
+  let install = process.env.DSH_INSTALL_DIR
+  const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath
+  if (!install && resources) {
+    const candidate = join(resources, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh')
+    if (existsSync(join(candidate, 'lib', 'bin.js'))) install = candidate
+  }
+  if (!install) {
+    for (const arg of process.argv.slice(1)) {
+      const candidate = join(arg, 'node_modules', '@deepseek-ai', 'dsh')
+      if (existsSync(join(candidate, 'lib', 'bin.js'))) { install = candidate; break }
+    }
+  }
+  if (install) paths.DSH_INSTALL_DIR = install
+  if (process.env.DSH_NODE_EXECUTABLE) paths.DSH_NODE_EXECUTABLE = process.env.DSH_NODE_EXECUTABLE
+  else if (resources) paths.DSH_NODE_EXECUTABLE = process.execPath
+  if (process.env.DSH_PROFILE_DIR) paths.DSH_PROFILE_DIR = process.env.DSH_PROFILE_DIR
+  return paths
+}
 import { HealthBoard } from '../infra/health.ts'
 import { Outbox } from './outbox.ts'
 import { Passes } from './passes.ts'
@@ -104,10 +127,7 @@ export class Runtime extends Service implements SourceHost {
         environment: ticket => {
           const variables = Object.fromEntries(this.ticketEnvironment(ticket).map(variable => [variable.key, variable.value]))
           // Host gates may run isolated UI/desktop recipes that need the running DSH installation paths; these are not credentials.
-          for (const name of ['DSH_INSTALL_DIR', 'DSH_NODE_EXECUTABLE', 'DSH_PROFILE_DIR']) {
-            const value = process.env[name]
-            if (value) variables[name] = value
-          }
+          Object.assign(variables, dshHostPaths())
           return variables
         } })
       const setup = this.setup = new Setup({ context: ctx, machine, lifetime: this.lifetime, restart })
