@@ -22,6 +22,8 @@ The DSH plugin config now accepts `projects` entries (`id`, `name`, optional `re
 
 `ProjectSupervisor` is the lifecycle foundation for mounting enabled projects: a host-supplied factory creates each project runtime, `start()` is idempotent, `stop()` disposes in reverse order, and a failure while creating a later project disposes the already-created runtimes. It is not yet called by the DSH plugin (the factory and project-scoped routing/UI still need to be wired).
 
+`WorkerQuota` is the shared capacity model for the future project runtimes: one FIFO budget across all projects, per-project usage for observability, idempotent releases and abortable waiters that never take a slot. It is not yet connected to the Executor's worker dispatch; wiring it into a global scheduler is a later step.
+
 This slice is intentionally side-effect free: it does not yet mount extra runtimes, register extra tools or expose a project switcher. The existing single-project runtime remains the active execution path until project-scoped runtime composition is implemented.
 
 ## Next integration steps

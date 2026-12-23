@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ProjectConfigSchema, ProjectRegistry, ProjectSelection, ProjectSupervisor, projectScope, resolveProjectConfiguration } from '../src/projects.ts'
+import { ProjectConfigSchema, ProjectRegistry, ProjectSelection, ProjectSupervisor, WorkerQuota, projectScope, resolveProjectConfiguration } from '../src/projects.ts'
 
 const projects = [
   { id: 'coding', name: 'Coding lane', repository: 'acme/widgets', stateDir: '/tmp/dsh/projects/coding' },
@@ -78,4 +78,45 @@ it('disposes already-created runtimes when another project fails to start', asyn
   expect(supervisor.running).toBe(false)
   expect(supervisor.list()).toEqual([])
   expect(disposed).toEqual(['one'])
+})
+
+it('shares a FIFO worker quota across projects and releases slots idempotently', async () => {
+  const quota = new WorkerQuota(2)
+  const first = quota.tryAcquire('coding')!
+  const second = quota.tryAcquire('fiction')!
+  expect(quota.tryAcquire('coding')).toBeUndefined()
+  expect(quota.snapshot()).toEqual({ limit: 2, inUse: 2, waiting: 0, byProject: { coding: 1, fiction: 1 } })
+  const third = quota.acquire('coding')
+  const fourth = quota.acquire('fiction')
+  expect(quota.waiting).toBe(2)
+  first(); first()
+  const releaseThird = await third
+  expect(releaseThird).toBeTypeOf('function')
+  expect(quota.snapshot()).toEqual({ limit: 2, inUse: 2, waiting: 1, byProject: { coding: 1, fiction: 1 } })
+  second()
+  const releaseFourth = await fourth
+  expect(quota.snapshot()).toEqual({ limit: 2, inUse: 2, waiting: 0, byProject: { coding: 1, fiction: 1 } })
+  releaseFourth()
+  expect(quota.snapshot()).toEqual({ limit: 2, inUse: 1, waiting: 0, byProject: { coding: 1 } })
+  releaseThird()
+  expect(quota.inUse).toBe(0)
+})
+
+it('removes an aborted waiter without taking a worker slot', async () => {
+  const quota = new WorkerQuota(1)
+  const release = quota.tryAcquire('coding')!
+  const controller = new AbortController()
+  const aborted = quota.acquire('fiction', controller.signal)
+  controller.abort(new Error('cancelled'))
+  await expect(aborted).rejects.toThrow('cancelled')
+  expect(quota.waiting).toBe(0)
+  expect(quota.inUse).toBe(1)
+  release()
+  expect(quota.inUse).toBe(0)
+  await expect(quota.acquire('fiction', controller.signal)).rejects.toThrow('cancelled')
+})
+
+it('rejects non-positive worker quotas', () => {
+  expect(() => new WorkerQuota(0)).toThrow('positive integer')
+  expect(() => new WorkerQuota(1.5)).toThrow('positive integer')
 })

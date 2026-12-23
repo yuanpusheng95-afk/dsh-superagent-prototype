@@ -158,3 +158,72 @@ export class ProjectSupervisor<T> {
     return [...this.instances.values()]
   }
 }
+
+/** One shared worker-slot budget for every project Runtime in the DSH process. */
+export class WorkerQuota {
+  private readonly waiters: { projectId: string; resolve: (release: () => void) => void; reject: (error: unknown) => void; signal?: AbortSignal; onAbort?: () => void }[] = []
+  private used = 0
+  private readonly perProject = new Map<string, number>()
+
+  constructor(readonly limit: number) {
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('WorkerQuota limit must be a positive integer')
+  }
+
+  get inUse(): number { return this.used }
+  get waiting(): number { return this.waiters.length }
+
+  snapshot(): { limit: number; inUse: number; waiting: number; byProject: Record<string, number> } {
+    return { limit: this.limit, inUse: this.used, waiting: this.waiters.length, byProject: Object.fromEntries(this.perProject) }
+  }
+
+  /** Take a free slot now, or return undefined when the shared limit is exhausted. */
+  tryAcquire(projectId: string): (() => void) | undefined {
+    if (this.used >= this.limit) return undefined
+    return this.allocate(projectId)
+  }
+
+  /** Wait for the next shared slot, preserving FIFO order across projects; aborting removes the waiter without taking a slot. */
+  acquire(projectId: string, signal?: AbortSignal): Promise<() => void> {
+    if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('Worker slot acquisition was aborted'))
+    if (this.used < this.limit) return Promise.resolve(this.allocate(projectId))
+    return new Promise((resolve, reject) => {
+      const waiter = { projectId, resolve, reject, ...(signal ? { signal } : {}) } as (typeof this.waiters)[number]
+      if (signal) {
+        waiter.onAbort = () => {
+          const index = this.waiters.indexOf(waiter)
+          if (index >= 0) this.waiters.splice(index, 1)
+          reject(signal.reason ?? new Error('Worker slot acquisition was aborted'))
+        }
+        signal.addEventListener('abort', waiter.onAbort, { once: true })
+      }
+      this.waiters.push(waiter)
+    })
+  }
+
+  private allocate(projectId: string): () => void {
+    this.used++
+    this.perProject.set(projectId, (this.perProject.get(projectId) ?? 0) + 1)
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      this.used--
+      const remaining = (this.perProject.get(projectId) ?? 1) - 1
+      if (remaining > 0) this.perProject.set(projectId, remaining)
+      else this.perProject.delete(projectId)
+      this.drain()
+    }
+  }
+
+  private drain(): void {
+    while (this.used < this.limit && this.waiters.length > 0) {
+      const waiter = this.waiters.shift()!
+      if (waiter.onAbort && waiter.signal) waiter.signal.removeEventListener('abort', waiter.onAbort)
+      if (waiter.signal?.aborted) {
+        waiter.reject(waiter.signal.reason ?? new Error('Worker slot acquisition was aborted'))
+        continue
+      }
+      waiter.resolve(this.allocate(waiter.projectId))
+    }
+  }
+}
