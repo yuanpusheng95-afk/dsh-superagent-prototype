@@ -462,6 +462,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/nightly-run.spec.ts` | Scheduled nightly wrapper argument construction: stage 1 + optional stage 2, candidate staging and reflection inputs |
 | `tests/install-nightly.spec.ts` | macOS LaunchAgent plist generation for scheduled nightly runs: fixed schedule, repo/state paths and sanitized PATH |
 | `tests/live-github-smoke.spec.ts` | Dedicated-repo live smoke issue plan, linked-PR discovery and explicit repo/agent requirements |
+| `tests/desktop-smoke.spec.ts` | Packaged DSH Desktop smoke preflight: exclusive single-instance detection and app/profile/seed options |
 | `tests/code-merge.spec.ts` | The evidence-gated merge reviewer guard: approval at the exact head, stale approvals, later change requests and missing votes |
 | `tests/environment-replay.spec.ts` | Real git detached-worktree replay of a gate against rejected and accepted commits, followed by approval |
 | `tests/service-script.spec.ts` | `scripts/dsh-superagent` against fake `ps`, `tmux` and `dsh` |
