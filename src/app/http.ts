@@ -9,6 +9,8 @@ import type { ModelCatalog } from './model-catalog.ts'
 import { PromptConflict, SKILL_NAME, SKILL_PREFIX, TEAM_SECTIONS, builtInBase, builtInParts, defaultPrompts, savePrompts, type Prompts }
   from './prompts.ts'
 import { policyVersion } from '../policy.ts'
+import { orchestratorBasePath } from '../projects.ts'
+export { orchestratorBasePath }
 import { SettingsConflict, type Settings } from './settings.ts'
 import { SetupError, type SetupProblem } from '../setup.ts'
 import { UserError, type EngineForPeople, type Ticket } from '../core/index.ts'
@@ -252,13 +254,6 @@ function match(table: Routes, method: string, segments: string[]) {
   }
   return undefined
 }
-/** Management API base path for the single/default project or one project-scoped Runtime. */
-export function orchestratorBasePath(projectId?: string): string {
-  if (projectId === undefined || projectId === 'default') return '/orchestrator'
-  if (!/^[a-z][a-z0-9-]*$/.test(projectId)) throw new Error(`Invalid project id for HTTP scope: ${projectId}`)
-  return `/orchestrator/projects/${projectId}`
-}
-
 export function registerHttp(ctx: Context, runtime: HttpHost, options: { basePath?: string } = {}): () => void {
   if (ctx.webServer.host !== '127.0.0.1') throw new Error('Orchestrator management requires a loopback Web server')
   const basePath = options.basePath ?? '/orchestrator'

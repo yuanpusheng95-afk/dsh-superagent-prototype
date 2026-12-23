@@ -31,6 +31,13 @@ export function projectScope(projectId: string, key: string): string {
   return `project:${projectId}:${key}`
 }
 
+/** Management API base path for the single/default project or one project-scoped Runtime. */
+export function orchestratorBasePath(projectId?: string): string {
+  if (projectId === undefined || projectId === 'default') return '/orchestrator'
+  if (!/^[a-z][a-z0-9-]*$/.test(projectId)) throw new Error(`Invalid project id for HTTP scope: ${projectId}`)
+  return `/orchestrator/projects/${projectId}`
+}
+
 /** Read-only project registry used while runtimes still boot one project at a time. */
 export class ProjectRegistry {
   private readonly projects: Map<string, ProjectDefinition>
