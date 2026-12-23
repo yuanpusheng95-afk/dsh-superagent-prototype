@@ -91,3 +91,70 @@ export class ProjectSelection {
     return project
   }
 }
+
+/** Factory used by the future DSH plugin composition to mount one Runtime per project. */
+export interface ProjectRuntimeHost<T> {
+  create(project: ProjectDefinition): Promise<T> | T
+  dispose?(runtime: T, project: ProjectDefinition): Promise<void> | void
+}
+
+export interface ManagedProject<T> {
+  readonly project: ProjectDefinition
+  readonly runtime: T
+}
+
+/**
+ * Lifecycle coordinator for project-scoped runtimes. It owns only enabled project instances and cleans up already
+ * created instances if a later project fails to start. It does not register Cordis services, Sources or HTTP routes
+ * yet; the plugin composition will provide the factory and project-scoped route/router.
+ */
+export class ProjectSupervisor<T> {
+  private readonly instances = new Map<string, ManagedProject<T>>()
+  private active = false
+
+  constructor(private readonly registry: ProjectRegistry, private readonly host: ProjectRuntimeHost<T>) {}
+
+  get running(): boolean { return this.active }
+
+  async start(): Promise<void> {
+    if (this.active) return
+    const created: ManagedProject<T>[] = []
+    try {
+      for (const project of this.registry.list()) {
+        if (this.instances.has(project.id)) continue
+        const runtime = await this.host.create(project)
+        const instance = { project, runtime }
+        this.instances.set(project.id, instance)
+        created.push(instance)
+      }
+      this.active = true
+    } catch (error) {
+      for (const instance of created.reverse()) {
+        this.instances.delete(instance.project.id)
+        try { await this.host.dispose?.(instance.runtime, instance.project) } catch { /* preserve the startup error */ }
+      }
+      throw error
+    }
+  }
+
+  async stop(): Promise<void> {
+    const instances = [...this.instances.values()].reverse()
+    this.instances.clear()
+    this.active = false
+    for (const instance of instances) await this.host.dispose?.(instance.runtime, instance.project)
+  }
+
+  get(id: string): T | undefined {
+    return this.instances.get(id)?.runtime
+  }
+
+  require(id: string): T {
+    const runtime = this.get(id)
+    if (runtime === undefined) throw new Error(`Project runtime is not running: ${id}`)
+    return runtime
+  }
+
+  list(): ManagedProject<T>[] {
+    return [...this.instances.values()]
+  }
+}

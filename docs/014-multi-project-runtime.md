@@ -20,6 +20,8 @@ One DSH instance should host several project runtimes:
 
 The DSH plugin config now accepts `projects` entries (`id`, `name`, optional `repository`, `stateDir`, `enabled`) and an optional `activeProject`. `machineOf()` resolves the list, selects `activeProject` (or the first enabled project), and returns a `Machine` carrying `projectId` and `projectName`. During this transition the Runtime still mounts **only the selected project**; the other configured projects are not started until the project supervisor is implemented. A legacy top-level `stateDir` remains the single `default` project.
 
+`ProjectSupervisor` is the lifecycle foundation for mounting enabled projects: a host-supplied factory creates each project runtime, `start()` is idempotent, `stop()` disposes in reverse order, and a failure while creating a later project disposes the already-created runtimes. It is not yet called by the DSH plugin (the factory and project-scoped routing/UI still need to be wired).
+
 This slice is intentionally side-effect free: it does not yet mount extra runtimes, register extra tools or expose a project switcher. The existing single-project runtime remains the active execution path until project-scoped runtime composition is implemented.
 
 ## Next integration steps

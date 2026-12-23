@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ProjectConfigSchema, ProjectRegistry, ProjectSelection, projectScope, resolveProjectConfiguration } from '../src/projects.ts'
+import { ProjectConfigSchema, ProjectRegistry, ProjectSelection, ProjectSupervisor, projectScope, resolveProjectConfiguration } from '../src/projects.ts'
 
 const projects = [
   { id: 'coding', name: 'Coding lane', repository: 'acme/widgets', stateDir: '/tmp/dsh/projects/coding' },
@@ -46,4 +46,36 @@ it('selects only enabled projects for the active UI project', () => {
   expect(() => selection.select('fiction')).toThrow('Project is not selectable: fiction')
   expect(() => selection.select('missing')).toThrow('Project is not selectable: missing')
   expect(() => new ProjectSelection(new ProjectRegistry(projects), 'fiction')).toThrow('Project is not selectable: fiction')
+})
+
+it('starts enabled project runtimes once, lists them and stops them in reverse order', async () => {
+  const registry = new ProjectRegistry(projects)
+  const events: string[] = []
+  const supervisor = new ProjectSupervisor(registry, {
+    create(project) { events.push(`start:${project.id}`); return { id: project.id } },
+    dispose(runtime) { events.push(`stop:${runtime.id}`) },
+  })
+  await supervisor.start()
+  await supervisor.start()
+  expect(supervisor.running).toBe(true)
+  expect(supervisor.list().map(item => item.project.id)).toEqual(['coding'])
+  expect(supervisor.require('coding')).toEqual({ id: 'coding' })
+  expect(() => supervisor.require('fiction')).toThrow('Project runtime is not running: fiction')
+  await supervisor.stop()
+  expect(supervisor.running).toBe(false)
+  expect(supervisor.list()).toEqual([])
+  expect(events).toEqual(['start:coding', 'stop:coding'])
+})
+
+it('disposes already-created runtimes when another project fails to start', async () => {
+  const full = new ProjectRegistry([{ id: 'one', name: 'One', stateDir: '/tmp/one' }, { id: 'two', name: 'Two', stateDir: '/tmp/two' }])
+  const disposed: string[] = []
+  const supervisor = new ProjectSupervisor(full, {
+    create(project) { if (project.id === 'two') throw new Error('two failed'); return project.id },
+    dispose(runtime) { disposed.push(runtime) },
+  })
+  await expect(supervisor.start()).rejects.toThrow('two failed')
+  expect(supervisor.running).toBe(false)
+  expect(supervisor.list()).toEqual([])
+  expect(disposed).toEqual(['one'])
 })
