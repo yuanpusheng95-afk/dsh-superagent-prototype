@@ -12,18 +12,32 @@ type Headers = Record<string, string | undefined>
 /** Mount management HTTP routes on a fake web server and return a request helper that includes default panel headers. */
 function serve(runtime: Partial<Record<keyof HttpHost, unknown>>, host = '127.0.0.1') {
   let handler: Handler = async () => {}
+  let responseHeaders: Record<string, string> = {}
   const ctx = { webServer: { host, port: 3082, register: (route: { handler: Handler }) => { handler = route.handler; return () => {} } } }
   registerHttp(ctx as never, { ready: Promise.resolve(), ...runtime } as unknown as HttpHost)
-  return async (method: string, path: string, body?: unknown, headers: Headers = {}) => {
+  const call = async (method: string, path: string, body?: unknown, headers: Headers = {}) => {
     let status = 0, text = ''
     const chunks = body === undefined ? [] : [Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))]
     const sent = Object.fromEntries(Object.entries({ host: '127.0.0.1:3082', 'x-orchestrator-request': '1', ...headers }).filter(([,
       value]) => value !== undefined))
     const req = { method, url: `/orchestrator/api/${path}`, headers: sent, async *[Symbol.asyncIterator]() { yield* chunks } }
-    await handler(req, { writeHead: (code: number) => { status = code }, end: (data: string) => { text = data } })
+    responseHeaders = {}
+    await handler(req, { writeHead: (code: number, headers: Record<string, string> = {}) => { status = code; responseHeaders = headers },
+      end: (data: string) => { text = data } })
     return { status, body: JSON.parse(text) as Record<string, unknown> }
   }
+  return Object.assign(call, { responseHeaders: () => Object.fromEntries(Object.entries(responseHeaders).map(([name, value]) => [name.toLowerCase(), value])) })
 }
+
+it('marks management JSON responses with Referrer-Policy: no-referrer', async () => {
+  const call = serve({ engine: { dismiss: () => {} } })
+  expect(await call('POST', 'decisions/d1/dismiss')).toEqual({ status: 200, body: { dismissed: true } })
+  expect(call.responseHeaders()).toMatchObject({ 'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
+  // Failure responses go through the same json() helper and carry the policy too.
+  expect(await call('GET', 'missing')).toEqual({ status: 404, body: { error: 'Unknown operation' } })
+  expect(call.responseHeaders()).toMatchObject({ 'referrer-policy': 'no-referrer' })
+})
 
 it('answers each kind of failure with its own status', async () => {
   const saves: unknown[] = []
