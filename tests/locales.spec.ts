@@ -44,3 +44,8 @@ it('has words for every reason code the core records', () => {
 it('words the reasons agents read in the glossary\'s words: a sender on the list, a Thread', () => {
   expect(Object.values(REASONS).filter(text => /\b(member|members|topic)\b/i.test(text))).toEqual([])
 })
+
+it('clarifies the zh-CN recent releases label and leaves the English label unchanged', () => {
+  expect(zh['duty.recentReleases']).toBe('最近发布版本')
+  expect(en['duty.recentReleases']).toBe('Recent releases')
+})
