@@ -32,6 +32,12 @@
       "title": "Wait for superagent review; never self-merge",
       "text": "After a PR is ready, report ready and stop. Do not call gh-merge, enable auto-merge, push to main, or merge the PR yourself. The superagent reviews the exact host-verified head and runs orchestrator_merge_pr. If a review note requests changes or a gate rejects, fix the evidence, push a new revision, and report ready again.",
       "enabled": true
+    },
+    {
+      "id": "regression-test-must-catch-change",
+      "title": "回归测试必须能捕获本次变更",
+      "text": "在满足基线红测试后，行为变更还必须通过反向变更验证：保留文件、接口和其他代码，仅撤销本次逻辑修改时，新增或更新的回归测试必须失败。测试必须执行被修改的路径或运算符；只证明旧版本失败不足以证明它保护了本次行为。",
+      "enabled": true
     }
   ],
   "replayControls": [
