@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, copyFileSync, writeFileSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -24,6 +25,16 @@ let child
 let stderr = ''
 function check(condition, message) { if (!condition) throw new Error(message) }
 function cookieFrom(response) { return (response.headers.getSetCookie?.() ?? []).map(value => value.split(';')[0]).join('; ') }
+function renameFixtureTicket(dbPath, title) {
+  const db = new DatabaseSync(dbPath)
+  try {
+    const row = db.prepare('SELECT rowid, value FROM ticket ORDER BY rowid LIMIT 1').get()
+    if (!row) throw new Error('fixture seed has no ticket to rename')
+    const ticket = JSON.parse(row.value)
+    ticket.title = title
+    db.prepare('UPDATE ticket SET value = ? WHERE rowid = ?').run(JSON.stringify(ticket), row.rowid)
+  } finally { db.close() }
+}
 async function api(origin, cookie, path) {
   const response = await fetch(origin + path, { headers: { 'x-orchestrator-request': '1', ...(cookie ? { cookie } : {}) }, redirect: 'manual' })
   const text = await response.text()
@@ -35,6 +46,7 @@ try {
   mkdirSync(join(home, 'profiles'), { recursive: true }); mkdirSync(stateA, { recursive: true }); mkdirSync(stateB, { recursive: true })
   cpSync(sourceProfile, profile, { recursive: true, verbatimSymlinks: true })
   copyFileSync(seedDb, join(stateA, 'orchestrator.sqlite')); copyFileSync(seedDb, join(stateB, 'orchestrator.sqlite'))
+  renameFixtureTicket(join(stateB, 'orchestrator.sqlite'), 'Fixture project ticket')
   const packagePath = join(profile, 'package.json'); const packageJson = JSON.parse(readFileSync(packagePath, 'utf8'))
   packageJson.dsh ??= {}; packageJson.dsh.profile ??= {}; packageJson.dsh.profile.bundles ??= []
   if (!packageJson.dsh.profile.bundles.includes('dsh-superagent')) packageJson.dsh.profile.bundles.push('dsh-superagent')
@@ -112,6 +124,7 @@ try {
   await closeOnboarding(5000);
   try { await openSuperagent(); } catch {}
   await closeOnboarding(2000);
+  try { await page.click('loc=role:button[name="工作"]'); await wait(900); } catch {}
   const after = await fields();
   result.after = { fields: after, stored: await page.evaluate(() => localStorage.getItem("dsh-superagent.project")), title: await page.title() };
   const afterSnapshot = await page.snapshot({ scope: "full_page" });
@@ -120,8 +133,8 @@ try {
   const dialogAt = afterLines.findIndex(line => line.includes('dialog "开始使用"'));
   if (dialogAt >= 0) result.afterDialog = afterLines.slice(dialogAt, dialogAt + 30);
   const afterSwitcher = after.find(field => field.label === "项目");
-  result.afterPresent = { ticket: afterSnapshot.includes("Clarify recent releases zh-CN label"), acceptance: afterSnapshot.includes("主机验收证据"), review: afterSnapshot.includes("总管审查"), fixture: afterSnapshot.includes("Fixture project") };
-  result.ok = afterSwitcher?.value === "fixture" && result.after.stored === "fixture";
+  result.afterPresent = { ticket: afterSnapshot.includes("Fixture project ticket"), oldTicket: afterSnapshot.includes("Clarify recent releases zh-CN label"), acceptance: afterSnapshot.includes("主机验收证据"), review: afterSnapshot.includes("总管审查"), fixture: afterSnapshot.includes("Fixture project") };
+  result.ok = afterSwitcher?.value === "fixture" && result.after.stored === "fixture" && result.afterPresent.ticket;
 } catch (error) { result.error = String(error?.message ?? error); }
 finally { await fs.writeFile(resultPath, JSON.stringify(result)); try { await task.finish({ keep: [] }); } catch {} }
 `
