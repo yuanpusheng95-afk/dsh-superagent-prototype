@@ -20,6 +20,7 @@ const FLIP = new Map([
   [ts.SyntaxKind.PlusToken, '-'], [ts.SyntaxKind.MinusToken, '+'],
   [ts.SyntaxKind.AsteriskToken, '/'], [ts.SyntaxKind.SlashToken, '*'],
   [ts.SyntaxKind.AmpersandToken, '|'], [ts.SyntaxKind.BarToken, '&'],
+  [ts.SyntaxKind.QuestionQuestionToken, '||'],
 ])
 
 /** Map production file path -> added line numbers in the new file from a `--unified=0` diff. */
@@ -46,7 +47,8 @@ export function mutationCandidates(source, fileName, addedLines) {
   const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const candidates = []
   const push = (line, start, end, to, replacement) => candidates.push({ line, start, end, from: source.slice(start, end), to, replacement })
-  const visit = node => {
+  const visit = (node, moduleSyntax = false) => {
+    const nextModuleSyntax = moduleSyntax || ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isImportEqualsDeclaration(node) || ts.isExternalModuleReference(node)
     if (ts.isBinaryExpression(node)) {
       const token = node.operatorToken
       const line = sourceFile.getLineAndCharacterOfPosition(token.getStart(sourceFile)).line + 1
@@ -68,9 +70,23 @@ export function mutationCandidates(source, fileName, addedLines) {
         push(line, start, end, to, source.slice(0, start) + to + source.slice(end))
       }
     }
-    ts.forEachChild(node, visit)
+    // Do not mutate module specifiers: a module-resolution error is not useful evidence that a test caught behavior.
+    if (!nextModuleSyntax && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))) {
+      const start = node.getStart(sourceFile), end = node.getEnd()
+      const line = sourceFile.getLineAndCharacterOfPosition(start).line + 1
+      if (addedLines.has(line)) push(line, start, end, "''", source.slice(0, start) + "''" + source.slice(end))
+    }
+    if (!nextModuleSyntax && node.kind === ts.SyntaxKind.NumericLiteral) {
+      const start = node.getStart(sourceFile), end = node.getEnd()
+      const line = sourceFile.getLineAndCharacterOfPosition(start).line + 1
+      if (addedLines.has(line)) {
+        const to = String(Number(node.text) === 0 ? 1 : 0)
+        push(line, start, end, to, source.slice(0, start) + to + source.slice(end))
+      }
+    }
+    ts.forEachChild(node, child => visit(child, nextModuleSyntax))
   }
-  visit(sourceFile)
+  visit(sourceFile, false)
   return candidates
 }
 
@@ -113,7 +129,7 @@ async function main() {
     const install = spawnSync('/bin/sh', ['-c', `${PNPM} install --frozen-lockfile --prefer-offline`], { cwd: dir, env, encoding: 'utf8', timeout: 240_000, maxBuffer: 16 * 1024 * 1024 })
     if (install.status !== 0) throw new Error(`break-check could not install dependencies: ${(install.stderr || install.stdout || '').slice(-1500)}`)
     const quoted = tests.map(file => `'${file.replaceAll("'", "'\\''")}'`).join(' ')
-    const limit = Math.min(candidates.length, 8)
+    const limit = Math.min(candidates.length, 10)
     for (let index = 0; index < limit; index++) {
       const candidate = candidates[index]
       const target = join(dir, candidate.file)
