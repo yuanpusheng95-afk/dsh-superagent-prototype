@@ -4,7 +4,8 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { MessageId } from '@deepseek-ai/dsh-llm'
 import { scopeParentOf } from '@deepseek-ai/dsh-scope'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { dirname } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { dirname, resolve } from 'node:path'
 import { z } from 'zod'
 import { key, liveTicket, type Ticket } from '../core/index.ts'
 import { mandateInstructions, ticketOfSession } from '../executor/dsh.ts'
@@ -19,6 +20,15 @@ import { SKILL_PREFIX, type PromptVersion, type Prompts } from './prompts.ts'
 import type { Store } from './store.ts'
 import { KV } from '../kv.ts'
 import type { RegisterTool, Tool } from './tools/tool.ts'
+
+/** The shared Git directory of the worktree at `cwd`, which a linked worktree needs in addition to its own root. */
+function gitCommonDir(cwd: string): string | undefined {
+  if (!cwd) return undefined
+  try {
+    const result = execFileSync('git', ['-C', cwd, 'rev-parse', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    return result ? resolve(cwd, result) : undefined
+  } catch { return undefined }
+}
 
 /** Host dependencies used by `Sessions`. */
 export interface SessionsHost {
@@ -96,6 +106,7 @@ export class Sessions {
   private readonly agentDelivery: AgentDelivery
   /** Decorated agents mapped to their registered disposers and skill scope until the agent is disposed or `Sessions.dispose()` runs. */
   private readonly bindings = new Map<Agent, SessionBinding>()
+  private readonly sandboxGrants = new Map<Agent, () => void>()
   private readonly retryHealth = new RetryHealth()
   private readonly ctx: Context
   /** Registers ordered `relay` and `notice` effect handlers that deliver to the main Session. */
@@ -136,7 +147,7 @@ export class Sessions {
       if (status === 'idle' && !this.host.closing()) { this.retryHealth.clear(agent.id); this.updateModelHealth() }
     })
   }
-  /** Resolves or creates session `id` in workspace `cwd`, initializes its role model, decorates it with prompts/skills/tools, sets `danger-full-access` permissions, and renames it to `title`. */
+  /** Resolves or creates session `id` in workspace `cwd`, initializes its role model, decorates it with prompts/skills/tools, sets role permissions and renames it to `title`. */
   async ensure(id: string, cwd: string, title: string, role: 'orchestrator' | 'worker'): Promise<Agent> {
     const ctx = this.ctx
     let result = await ctx.sessionController.resolveAgent(id as SessionId)
@@ -151,7 +162,18 @@ export class Sessions {
     const settings = this.host.store.settings()
     await initializeRoleModel(ctx, result.agent, role === 'orchestrator' ? settings.eval.model : settings.executor.model)
     await this.decorate(result.agent)
-    ctx.permissionPresets.set(result.agent.session, 'danger-full-access')
+    if (role === 'worker') {
+      // Workers get a workspace-write sandbox; the superagent host keeps full access for its own tools and state.
+      ctx.permissionPresets.set(result.agent.session, 'workspace-write')
+      const sandboxPolicy = ctx.get('sandboxPolicy') as { registerWritableRoot?: (session: Agent['session'], directory: string) => () => void } | undefined
+      if (sandboxPolicy?.registerWritableRoot && !this.sandboxGrants.has(result.agent)) {
+        const common = gitCommonDir(cwd)
+        if (common) {
+          try { this.sandboxGrants.set(result.agent, sandboxPolicy.registerWritableRoot(result.agent.session, common)) }
+          catch (error) { ctx.logger.warn('dsh-superagent could not grant Worker access to its shared Git directory: %s', String(error)) }
+        }
+      }
+    } else ctx.permissionPresets.set(result.agent.session, 'danger-full-access')
     await ctx.sessionController.rename({ sessionId: id as SessionId, title })
     return result.agent
   }
@@ -344,6 +366,8 @@ export class Sessions {
     const binding = this.bindings.get(agent)
     if (!binding) return
     this.bindings.delete(agent)
+    this.sandboxGrants.get(agent)?.()
+    this.sandboxGrants.delete(agent)
     binding.skills?.dispose()
     for (const dispose of binding.disposers.splice(0).reverse()) {
       try { dispose() } catch (error) { this.ctx.logger.warn('dsh-superagent could not release what it registered for a Session: %s', String(error)) }
