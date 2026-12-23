@@ -2,7 +2,7 @@
 import { act, useState, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ApiError, caller, usePoll } from '../src/client/api.ts'
+import { ApiError, caller, rememberProjectSelection, usePoll } from '../src/client/api.ts'
 import { apply } from '../src/client/index.tsx'
 import { zh } from '../src/client/locales.ts'
 import { SettingsSchema } from '../src/policy.ts'
@@ -65,6 +65,15 @@ it('shows a project switcher only when the directory has more than one project',
     sessionStorage.clear()
     view.dispose()
   }
+})
+
+it('remembers a non-default project selection and clears it for the default project', () => {
+  localStorage.clear()
+  rememberProjectSelection('coding')
+  expect(localStorage.getItem('dsh-superagent.project')).toBe('coding')
+  rememberProjectSelection('default')
+  expect(localStorage.getItem('dsh-superagent.project')).toBeNull()
+  localStorage.clear()
 })
 
 it('registers a localized main panel, sidebar entry and Plugin Manager row page, and no settings section', () => {
