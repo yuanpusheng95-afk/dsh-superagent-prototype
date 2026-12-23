@@ -7,6 +7,8 @@ import { testMachine } from './fixtures/deployment.ts'
 import { Runtime } from '../src/app/runtime.ts'
 import { Store } from '../src/app/store.ts'
 import { githubKind } from '../src/sources/github.ts'
+import { WorkerQuota } from '../src/projects.ts'
+import { feishu } from './fixtures/host.ts'
 
 it('keeps two project runtimes separate while the root host fans Source contexts out to its peer', async () => {
   const first = await startRuntime()
@@ -55,4 +57,23 @@ it('mounts a second Runtime in an isolated orchestrator scope of the same fixtur
     await first.stop()
     rmSync(secondDir, { recursive: true, force: true })
   }
+})
+
+it('blocks a second configured project worker when the shared WorkerQuota is already held', async () => {
+  const quota = new WorkerQuota(1)
+  const first = await startRuntime(undefined, { workerQuota: quota })
+  const second = await startRuntime(undefined, { workerQuota: quota })
+  try {
+    const one = await first.acceptedTicket(feishu('1', '@bot first project'))
+    expect(first.agents.get(one.sessionId)!.status).toBe('running')
+    expect(quota.inUse).toBe(1)
+    const two = await second.acceptedTicket(feishu('5', '@bot second project'))
+    expect(second.agents.get(two.sessionId)).toBeUndefined()
+    expect(second.runtime.store.tickets.get(two.ticket.id)!.assignments).toEqual([expect.objectContaining({ state: 'pending' })])
+    expect(quota.inUse).toBe(1)
+  } finally {
+    await second.stop()
+    await first.stop()
+  }
+  expect(quota.inUse).toBe(0)
 })
