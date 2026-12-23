@@ -49,9 +49,10 @@ function main() {
   runPnpm(workdir, ['build'], env)
   const outDir = mkdtempSync(join(tmpdir(), 'dsh-ui-smoke-gate-'))
   try {
-    const extra = process.env.DSH_WEB_SMOKE_SEED_DB ? ['--seed-db', process.env.DSH_WEB_SMOKE_SEED_DB] : []
+    const seedDb = process.env.DSH_WEB_SMOKE_SEED_DB || join(workdir, 'deployments', 'superagent-prototype-coding-lane', 'ui-smoke-seed.sqlite')
+    if (!existsSync(seedDb)) throw new Error(`UI smoke seed fixture not found: ${seedDb}`)
     const run = spawnSync(process.execPath, [join(workdir, 'scripts', 'dsh-web-smoke.mjs'), '--out-dir', outDir,
-      '--expected-head', head, '--base', base, '--phase', 'ready', ...extra], { cwd: workdir, env, encoding: 'utf8', timeout: 120_000, maxBuffer: 24 * 1024 * 1024 })
+      '--expected-head', head, '--base', base, '--phase', 'ready', '--seed-db', seedDb], { cwd: workdir, env, encoding: 'utf8', timeout: 120_000, maxBuffer: 24 * 1024 * 1024 })
     if (run.stdout) process.stdout.write(run.stdout)
     if (run.stderr) process.stderr.write(run.stderr)
     if (run.status !== 0) throw new Error(`UI smoke gate failed (exit ${run.status}); ${(run.stderr || run.stdout || '').slice(-1500)}`)

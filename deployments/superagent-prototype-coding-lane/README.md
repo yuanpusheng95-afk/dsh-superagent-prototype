@@ -13,6 +13,8 @@ generic `teamDefaults` prompts so other deployments keep their existing policy u
   layers with a gateId must reference approved Environment Pack gates; the `web-ui-smoke` browser layer is active via
   the plan-selective `web-ui-smoke` gate, while desktop/live E2E layers remain planned and never count as passed until
   their isolated runners record evidence.
+- `ui-smoke-seed.sqlite`: the sanitized one-Ticket fixture used by the plan-selective `web-ui-smoke` gate for its
+  isolated Ticket-detail, superagent-review and Environment-Pack checks.
 - `branch-protection.json`: the intended `main` protection: one approving review mirrored after superagent approval,
   stale-review dismissal, last-push approval, no force pushes/deletions, and the required commit status
   `dsh/superagent-evidence` posted by `code-merge` after the merged-result gate passes.
