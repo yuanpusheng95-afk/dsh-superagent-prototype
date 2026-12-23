@@ -17,6 +17,9 @@ const FLIP = new Map([
   [ts.SyntaxKind.LessThanToken, '>='], [ts.SyntaxKind.GreaterThanToken, '<='],
   [ts.SyntaxKind.LessThanEqualsToken, '>'], [ts.SyntaxKind.GreaterThanEqualsToken, '<'],
   [ts.SyntaxKind.AmpersandAmpersandToken, '||'], [ts.SyntaxKind.BarBarToken, '&&'],
+  [ts.SyntaxKind.PlusToken, '-'], [ts.SyntaxKind.MinusToken, '+'],
+  [ts.SyntaxKind.AsteriskToken, '/'], [ts.SyntaxKind.SlashToken, '*'],
+  [ts.SyntaxKind.AmpersandToken, '|'], [ts.SyntaxKind.BarToken, '&'],
 ])
 
 /** Map production file path -> added line numbers in the new file from a `--unified=0` diff. */
@@ -42,13 +45,27 @@ export function addedLinesFromDiff(diff) {
 export function mutationCandidates(source, fileName, addedLines) {
   const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const candidates = []
+  const push = (line, start, end, to, replacement) => candidates.push({ line, start, end, from: source.slice(start, end), to, replacement })
   const visit = node => {
     if (ts.isBinaryExpression(node)) {
       const token = node.operatorToken
       const line = sourceFile.getLineAndCharacterOfPosition(token.getStart(sourceFile)).line + 1
       if (addedLines.has(line) && FLIP.has(token.kind)) {
         const start = token.getStart(sourceFile), end = token.getEnd()
-        candidates.push({ line, start, end, from: source.slice(start, end), to: FLIP.get(token.kind), replacement: source.slice(0, start) + FLIP.get(token.kind) + source.slice(end) })
+        push(line, start, end, FLIP.get(token.kind), source.slice(0, start) + FLIP.get(token.kind) + source.slice(end))
+      }
+    }
+    if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+      const start = node.getStart(sourceFile)
+      const line = sourceFile.getLineAndCharacterOfPosition(start).line + 1
+      if (addedLines.has(line)) push(line, start, start + 1, '(remove !)', source.slice(0, start) + source.slice(start + 1))
+    }
+    if (node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword) {
+      const start = node.getStart(sourceFile), end = node.getEnd()
+      const line = sourceFile.getLineAndCharacterOfPosition(start).line + 1
+      if (addedLines.has(line)) {
+        const to = node.kind === ts.SyntaxKind.TrueKeyword ? 'false' : 'true'
+        push(line, start, end, to, source.slice(0, start) + to + source.slice(end))
       }
     }
     ts.forEachChild(node, visit)
@@ -96,7 +113,7 @@ async function main() {
     const install = spawnSync('/bin/sh', ['-c', `${PNPM} install --frozen-lockfile --prefer-offline`], { cwd: dir, env, encoding: 'utf8', timeout: 240_000, maxBuffer: 16 * 1024 * 1024 })
     if (install.status !== 0) throw new Error(`break-check could not install dependencies: ${(install.stderr || install.stdout || '').slice(-1500)}`)
     const quoted = tests.map(file => `'${file.replaceAll("'", "'\\''")}'`).join(' ')
-    const limit = Math.min(candidates.length, 6)
+    const limit = Math.min(candidates.length, 8)
     for (let index = 0; index < limit; index++) {
       const candidate = candidates[index]
       const target = join(dir, candidate.file)

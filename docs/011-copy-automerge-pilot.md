@@ -66,7 +66,7 @@ Before merging, `code-merge` mirrors the recorded DSH superagent approval as a G
 - refuses any outstanding human/automated GitHub `CHANGES_REQUESTED` review (latest substantive review per reviewer wins after resubmission);
 - refuses PRs that change production source under `src/` (`src/**/*.ts`, `src/**/*.tsx`) without also adding or modifying a test file (`**/*.spec.ts`, `**/*.spec.tsx`, `**/*.test.ts`, `**/*.test.tsx`), using changed paths from `git diff --name-only <pr.base.sha>...<pr.head.sha>` in the ticket workdir and failing closed when they cannot be obtained; docs-only, tests-only and scripts-only changes stay allowed;
 - if the PR adds or modifies test files, runs `scripts/red-check.mjs`: it overlays those test files onto the PR base and requires real Vitest test failures there (a compile/import error does not count), then the merged-result gate must pass those tests on the new code;
-- if that PR also changes production `src/` code, runs `scripts/break-check.mjs`: it flips one comparison/boolean operator on changed added production lines at a time and requires the changed tests to fail on at least one such mutant (it skips cleanly when no supported operator/test pair exists);
+- if that PR also changes production `src/` code, runs `scripts/break-check.mjs`: it mutates one added production expression at a time (comparison/boolean/arithmetic/bitwise operators, unary `!`, or boolean literals) and requires the changed tests to fail on at least one mutant (it skips cleanly when no supported mutation/test pair exists);
 - creates a temporary worktree at the reviewed head, fetches the latest main, merges main into it, and only then runs `pnpm install --frozen-lockfile --prefer-offline && pnpm check` — a failure or merge conflict in that merged result blocks the merge;
 - records the tested main SHA and refuses to merge if main advanced during that gate;
 - re-reads host acceptance, superagent review, PR head and mergeability immediately before merging; any change fails closed, except that the expected pre-approval `blocked` state is accepted;
@@ -120,6 +120,6 @@ node scripts/nightly-review.mjs --repo owner/name --since 2026-12-22T00:00:00Z
 
 ## What this lane does not do yet
 
-- The red-test check runs only when a PR adds or changes test files; a production-code change with no test change is refused by the mechanical merge guard. Break-check automation covers flipped comparison/boolean operators on added production lines only; it is not a full mutation-testing engine.
+- The red-test check runs only when a PR adds or changes test files; a production-code change with no test change is refused by the mechanical merge guard. Break-check automation covers the listed operator/unary/boolean-literal mutations on added production lines only; it is not a full mutation-testing engine.
 - Release automation is not implemented. Nightly review currently produces the stage-1 evidence digest only; it does not yet use an agent to synthesise lessons or automatically create/replay rule candidates for operator approval.
 - GitHub branch protection requires one independent approving review and the required status check `dsh/superagent-evidence`, but that status is a local evidence mirror posted by the same merge tool, not an independent GitHub CI workflow; the host/review evidence still relies on the same OS user.

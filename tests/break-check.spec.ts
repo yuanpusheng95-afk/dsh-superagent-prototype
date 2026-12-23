@@ -16,3 +16,10 @@ it('offers semantic operator mutations only on added lines', () => {
   ])
   expect(mutationCandidates(source, 'src/retry.ts', new Set([3]))).toEqual([])
 })
+
+it('also mutates unary not, boolean literals and arithmetic/bitwise operators on added lines', () => {
+  const source = 'function f(a, b) {\n  if (!a && b > 1) return a + b\n  return false\n}\n'
+  const candidates = mutationCandidates(source, 'src/retry.ts', new Set([2, 3]))
+  const forms = candidates.map(candidate => `${candidate.line}:${candidate.from}->${candidate.to}`)
+  expect(forms).toEqual(expect.arrayContaining(['2:&&->||', '2:!->(remove !)', '2:>-><=', '2:+->-', '3:false->true']))
+})
