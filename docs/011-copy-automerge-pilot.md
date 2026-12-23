@@ -131,6 +131,8 @@ node scripts/nightly-review.mjs --repo owner/name --since 2026-12-22T00:00:00Z
 
 Nightly stage 2 is `scripts/nightly-reflect.mjs`. It reads the stage-1 digest and `LESSONS.md`, asks a separate read-only analysis agent (the configured Codex CLI; not a merge or review authority) for a strict JSON reflection, and writes `nightly-reflect-<date>.json` plus a Markdown digest of proposed lessons and rule candidates. With `--stage-candidates` it stages those rule candidates as **proposed** Environment Pack candidates through the same store shape the panel uses; it never approves or activates a rule. A person still reviews the cited cases and approves; rule candidates remain governed by the existing candidate/replay/approval path:
 
+`scripts/nightly-run.mjs` (`pnpm nightly:run -- --repo <owner/name>`) is the scheduler-friendly wrapper for both stages. It runs the stage-1 digest, then stage-2 reflection with `--stage-candidates` (unless `--no-stage-candidates` or `--review-only` is passed), and writes a `nightly-run-<date>.json` manifest with per-stage exit codes, durations, and timeout state. It still leaves candidates `proposed`; a nightly run cannot approve or activate rules.
+
 ```sh
 node scripts/nightly-reflect.mjs --digest <nightly-YYYY-MM-DD.md> --stage-candidates
 ```

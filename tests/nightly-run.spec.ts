@@ -1,0 +1,24 @@
+import { expect, it } from 'vitest'
+import { nightlyCommands, nightlyOptions } from '../scripts/nightly-run.mjs'
+
+it('schedules stage 1 and stage 2 with candidate staging by default', () => {
+  const options = nightlyOptions(['--repo', 'acme/widgets', '--db', '/tmp/state/orchestrator.sqlite', '--date', '2026-12-23'], {}, new Date('2026-12-23T01:00:00Z'))
+  const commands = nightlyCommands(options)
+  expect(commands.map(command => command.name)).toEqual(['review', 'reflection'])
+  expect(commands[0]!.args).toEqual(expect.arrayContaining(['--repo', 'acme/widgets', '--db', '/tmp/state/orchestrator.sqlite', '--out', '/tmp/state/nightly/nightly-2026-12-23.md']))
+  expect(commands[1]!.args).toEqual(expect.arrayContaining(['--digest', '/tmp/state/nightly/nightly-2026-12-23.md', '--out-dir', '/tmp/state/nightly', '--date', '2026-12-23', '--stage-candidates']))
+})
+
+it('supports review-only and explicit reflection input for deterministic runs', () => {
+  const options = nightlyOptions(['--repo', 'acme/widgets', '--db', '/tmp/state.sqlite', '--date', '2026-12-23', '--out-dir', '/tmp/out',
+    '--reflection', '/tmp/reflection.json', '--no-stage-candidates'], {})
+  const commands = nightlyCommands(options)
+  expect(commands[1]!.args).toEqual(expect.arrayContaining(['--reflection', '/tmp/reflection.json']))
+  expect(commands[1]!.args).not.toContain('--stage-candidates')
+  expect(nightlyCommands(nightlyOptions(['--repo', 'acme/widgets', '--db', '/tmp/state.sqlite', '--review-only'], {})).map(command => command.name)).toEqual(['review'])
+})
+
+it('requires an explicit repository and date format', () => {
+  expect(() => nightlyOptions([], {})).toThrow('SUPERAGENT_REPOSITORY is required')
+  expect(() => nightlyOptions(['--repo', 'acme/widgets', '--date', 'today'], {})).toThrow('--date must be YYYY-MM-DD')
+})
