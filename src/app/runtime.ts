@@ -69,6 +69,7 @@ import { Sessions } from './sessions.ts'
 import { runMechanicalMerge } from './merge-cli.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
+import type { SourceKind } from '../sources/kind.ts'
 import type { ResourceHost } from './resources.ts'
 import { mainTools, type MainToolsHost } from './tools/main.ts'
 import { executorTools, type ExecutorToolsHost } from './tools/executor.ts'
@@ -111,6 +112,8 @@ export class Runtime extends Service implements SourceHost {
   private closingFlag = false
   private stopping?: Promise<void>
   private readonly sourceDeps: SourceContextDeps
+  /** Other project runtimes in this DSH process; the root Runtime fans Source polling out to them. */
+  private sourcePeers: Runtime[] = []
   private readonly toolHost: MainToolsHost & ExecutorToolsHost
   /** Non-zero while a main-Session tool is executing an Engine command, suppressing self-triggered domain event notices. */
   private quiet = 0
@@ -217,6 +220,15 @@ export class Runtime extends Service implements SourceHost {
   /** Aborted when dsh-superagent stops or loses its state directory lock, cancelling running reads and subprocesses. */
   get lifetime(): AbortSignal { return this.stopped.signal }
   context(kind: { kind: string; health: readonly string[] }): SourceContext { return sourceContextOf(this.sourceDeps, kind) }
+  /** Register a Source kind on every project runtime before its context is polled. */
+  contexts(kind: SourceKind): SourceContext[] {
+    return [this, ...this.sourcePeers].map(runtime => {
+      if (!runtime.sources.kind(kind.kind)) runtime.sources.register(kind)
+      return runtime.context(kind)
+    })
+  }
+  /** Called by the plugin composition after all project runtimes are created. */
+  setSourcePeers(peers: readonly Runtime[]): void { this.sourcePeers = peers.filter(peer => peer !== this) }
   /** Resolved deployment; throws while waiting for setup (`!configured()`). */
   get deployment(): Deployment { return this.setup.deployment }
   configured(): boolean { return this.setup.configured() }

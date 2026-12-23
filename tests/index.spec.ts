@@ -3,12 +3,14 @@ import { Config, type Machine } from '../src/deployment.ts'
 import { apply } from '../src/index.ts'
 
 // Stub Runtime to capture the resolved Machine settings and restart callback.
-const runtimes = vi.hoisted(() => [] as { context: unknown; machine: Machine; restart: () => void; options?: { httpBasePath?: string; httpAliases?: string[] } }[])
+const runtimes = vi.hoisted(() => [] as { context: unknown; machine: Machine; restart: () => void; options?: { httpBasePath?: string; httpAliases?: string[] }; sourcePeers?: unknown[] }[])
 vi.mock('../src/app/runtime.ts', () => ({ Runtime: class {
   ready = Promise.resolve()
   constructor(readonly context: unknown, readonly machine: Machine, readonly restart: () => void, readonly options: { httpBasePath?: string; httpAliases?: string[] } = {}) { runtimes.push(this) }
   configured() { return true }
   async stop() {}
+  sourcePeers: unknown[] = []
+  setSourcePeers(peers: unknown[]) { this.sourcePeers = peers }
 } }))
 /** Simulate the Cordis loader updating a volatile configuration reference in place. */
 const commit = (reference: unknown, value: unknown) => { (reference as Record<symbol, (value: unknown) => void>)[Symbol.for('cosmokit.volatile.write')]!(value) }
@@ -76,4 +78,5 @@ it('mounts every enabled project as its own Runtime, keeping the active project 
   expect(ctx.isolate).toHaveBeenCalledExactlyOnceWith('orchestrator')
   expect(mounted[0]!.context).toEqual({ isolated: 'orchestrator' })
   expect(mounted[1]!.context).toBe(ctx)
+  expect(mounted[1]!.sourcePeers).toEqual([mounted[0]])
 })

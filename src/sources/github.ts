@@ -112,11 +112,11 @@ export const inject = ['orchestrator']
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.orchestrator.sources.register(githubKind), 'github: source kind')
   ctx.effect(() => {
-    const source = sourceContext(ctx.orchestrator, githubKind)
+    const sources = ctx.orchestrator.contexts?.(githubKind) ?? [sourceContext(ctx.orchestrator, githubKind)]
     const controller = new AbortController()
     // Unhandled rejections terminate the DSH process, so a failure escaping the polling loop is reported as source health instead.
-    const running = watch(source, controller.signal)
-      .catch((error: unknown) => { source.report('github', { state: 'error', detail: String(error) }) })
+    const running = Promise.all(sources.map(source => watch(source, controller.signal)
+      .catch((error: unknown) => { source.report('github', { state: 'error', detail: String(error) }) })))
     return async () => { controller.abort(); await running }
   })
 }

@@ -21,19 +21,25 @@ export async function apply(ctx: Context, config: DeploymentConfig): Promise<voi
     ctx.fiber.restart().then(() => { ctx.get('settings')?.describe() }).catch((error: unknown) => { ctx.logger.error('dsh-superagent restart failed: %s', String(error)) })
   }
   const machines = machinesOf(config)
-  const registry = new ProjectRegistry(machines.map(item => ({ id: item.projectId, name: item.projectName, stateDir: item.stateDir, enabled: true })))
+  // Create non-primary runtimes first so the primary Runtime's Source host can fan out to its peers as soon as it exists.
+  const ordered = [...machines].sort((a, b) => Number(a.projectId === machine.projectId) - Number(b.projectId === machine.projectId))
+  const registry = new ProjectRegistry(ordered.map(item => ({ id: item.projectId, name: item.projectName, stateDir: item.stateDir, enabled: true })))
   let primary: Runtime | undefined
+  const secondaries: Runtime[] = []
   const supervisor = new ProjectSupervisor(registry, {
     create(project) {
       const projectMachine = machines.find(item => item.projectId === project.id)!
       if (project.id === machine.projectId) {
         // Keep the active project on the legacy root route; also expose its scoped route so a switcher can select it by id.
         primary = new Runtime(ctx, projectMachine, restart, { httpAliases: projectMachine.projectId === 'default' ? [] : [orchestratorBasePath(projectMachine.projectId)] })
+        primary.setSourcePeers(secondaries)
         return primary
       }
       // Each additional project gets its own orchestrator service scope and its own HTTP route prefix.
       const isolated = typeof ctx.isolate === 'function' ? ctx.isolate('orchestrator') : ctx
-      return new Runtime(isolated, projectMachine, restart, { httpBasePath: orchestratorBasePath(project.id) })
+      const secondary = new Runtime(isolated, projectMachine, restart, { httpBasePath: orchestratorBasePath(project.id) })
+      secondaries.push(secondary)
+      return secondary
     },
     dispose(runtime) { return runtime.stop() },
   })
