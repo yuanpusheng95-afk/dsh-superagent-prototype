@@ -1,6 +1,6 @@
 /** Root panel shell: header with global search and glossary, top-level navigation tabs, and active route view. */
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { rememberProjectSelection, setProjectApiBasePath, type SearchView } from './api.ts'
+import type { SearchView } from './api.ts'
 import { Button, Dot, Icon, Input, Modal, SegmentedTabs } from './controls.tsx'
 import type { DeploymentForm } from './deployment.tsx'
 import { DutyDesk } from './duty.tsx'
@@ -19,6 +19,7 @@ import { ThreadPage } from './thread.tsx'
 import { TicketPage } from './ticket.tsx'
 import { TriggerStatus } from './trigger.tsx'
 import { When } from './widgets.tsx'
+import { ProjectSwitcher } from './project-switcher.tsx'
 
 export interface AppProps {
   t: T; openSession: (sessionId: string) => Promise<void>
@@ -139,28 +140,6 @@ function Header({ masterId }: { masterId: string | undefined }) {
     </div>
     <Glossary open={glossary} onClose={() => setGlossary(false)} />
   </header>
-}
-
-function ProjectSwitcher() {
-  const { t, call } = usePanel()
-  const [directory, setDirectory] = useState<{ current: string; projects: { id: string; name: string; current: boolean }[] }>()
-  useEffect(() => {
-    let live = true
-    call('GET projects').then(value => { if (live) setDirectory(value) }, () => { /* the main shell reports the host error */ })
-    return () => { live = false }
-  }, [call])
-  if (!directory || directory.projects.length <= 1) return null
-  const select = (id: string) => {
-    setProjectApiBasePath(id)
-    rememberProjectSelection(id)
-    window.location.reload()
-  }
-  return <label className="dt-project-switcher">
-    <span>{t('projectSwitcher')}</span>
-    <select aria-label={t('projectSwitcher')} value={directory.current} onChange={event => select(event.target.value)}>
-      {directory.projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-    </select>
-  </label>
 }
 
 function Pages({ route, openTab, deploymentForm }: { route: Route; openTab: (tab: Tab) => void; deploymentForm: DeploymentForm }) {

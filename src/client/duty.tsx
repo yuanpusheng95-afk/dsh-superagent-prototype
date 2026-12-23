@@ -13,6 +13,7 @@ import { DUTY_TABS, preferencesRoute, type DutyRoute, type DutyTab } from './rou
 import { SettingsPage } from './settings.tsx'
 import { actorName, errorText, healthText, localized, readableMarkers, reasonLabel, setupText, valueLabel, when, type T } from './text.ts'
 import { ConfirmButton } from './widgets.tsx'
+import { ProjectSwitcher } from './project-switcher.tsx'
 
 const short = (value: string | undefined, size = 12): string => !value ? '—' : value.length > size ? value.slice(0, size) : value
 const pillTone = (tone: TagTone): string => tone === 'warning' ? 'wait' : tone === 'danger' ? 'error' : tone === 'success' ? 'ok'
@@ -61,6 +62,7 @@ function DutyShell({ route, children }: { route: DutyRoute; children: ReactNode 
         <button type="button" className="d-nav-btn" aria-current={route.page === 'preferences' ? 'page' : undefined}
           onClick={() => navigate(preferencesRoute('source'))}><Icon name="settings" size={13} />{t('tab.settings')}</button></nav>
       <div className="d-top-right">
+        <ProjectSwitcher />
         <button type="button" className="d-sup-trigger" disabled={!masterId} onClick={openMaster}><Icon name="spark" size={12} />{t('duty.supervisor')}</button>
         <span className="d-on-duty" data-tone={state?.paused ? 'paused' : undefined}><i className="d-live-dot" />{state?.paused ? t('duty.paused') : t('duty.onDutyQuiet')}</span>
       </div>

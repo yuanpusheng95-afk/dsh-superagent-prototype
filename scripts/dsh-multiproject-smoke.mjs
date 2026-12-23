@@ -1,6 +1,6 @@
 // Isolated DSH Web smoke for multiple projects in one DSH process. It uses the original signed DSH binary, a temporary
 // DSH_HOME and profile, and two seeded project state directories; the live DSH profile and state are not touched.
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, copyFileSync, writeFileSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -71,7 +71,65 @@ try {
   check(fixtureState.body?.setup?.problem == null, `fixture setup is not ready: ${JSON.stringify(fixtureState.body?.setup?.problem)}`)
   check(fixtureProjects.response.status === 200 && fixtureProjects.body?.current === 'fixture', 'fixture projects current mismatch')
   check(fixtureProjects.body.projects.some(project => project.id === 'coding' && project.current === false), 'fixture directory did not mark coding non-current')
-  console.log(JSON.stringify({ ok: true, isolatedDshHome: true, liveStateUsed: false, projects: rootProjects.body, stateDirs: { root: rootState.body.setup.machine.stateDir, fixture: fixtureState.body.setup.machine.stateDir }, globalWorkerQuota: 2 }, null, 2))
+
+  const uiPath = join(tmp, 'multiproject-ui-result.json')
+  const uiScript = `
+const fs = await import("node:fs/promises");
+const resultPath = ${JSON.stringify(uiPath)};
+const task = await taskSpace(${JSON.stringify(`DSH multi-project switcher smoke ${Date.now()}`)});
+const page = task.page("p1");
+const result = { ok: false, error: null, initial: null, after: null, afterPresent: null };
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const closeOnboarding = async (timeout) => {
+  try { await page.waitForSelector("loc=role:button[name='关闭']", { state: "visible", timeout }); await page.click("loc=role:button[name='关闭']"); await wait(250); } catch {}
+};
+const openSuperagent = async () => {
+  await page.waitForSelector("loc=role:button[name='Superagent']", { state: "visible", timeout: 15000 });
+  await page.click("loc=role:button[name='Superagent']");
+  await wait(1000);
+  await closeOnboarding(1200);
+};
+const fields = async () => await page.evaluate(() => [...document.querySelectorAll("select")].map(s => ({
+  label: s.getAttribute("aria-label"), value: s.value, options: [...s.options].map(o => ({ value: o.value, label: o.textContent })),
+})));
+try {
+  await page.goto(${JSON.stringify(url)}, { timeout: 30000 });
+  await page.waitForLoadState("load");
+  await wait(700);
+  await closeOnboarding(2500);
+  await openSuperagent();
+  const debugSnapshot = await page.snapshot({ scope: "full_page" });
+  result.debug = { title: await page.title(), url: await page.url(), length: debugSnapshot.length,
+    lines: debugSnapshot.split("\\n").filter(line => /Superagent|项目|简报|开始|关闭|主机|Clarify|Fixture|工作|加载|载入/.test(line)).slice(0, 40) };
+  const initial = await fields();
+  result.initial = initial;
+  const switcher = initial.find(field => field.label === "项目");
+  if (!switcher) throw new Error("project switcher not found: " + JSON.stringify(initial));
+  if (JSON.stringify(switcher.options.map(option => option.value)) !== JSON.stringify(["coding", "fixture"])) throw new Error("unexpected project options: " + JSON.stringify(switcher.options));
+  if (switcher.value !== "coding") throw new Error("expected coding current, got " + switcher.value);
+  await page.selectOption('select[aria-label="项目"]', "fixture");
+  await wait(1800);
+  await closeOnboarding(5000);
+  try { await openSuperagent(); } catch {}
+  await closeOnboarding(2000);
+  const after = await fields();
+  result.after = { fields: after, stored: await page.evaluate(() => localStorage.getItem("dsh-superagent.project")), title: await page.title() };
+  const afterSnapshot = await page.snapshot({ scope: "full_page" });
+  result.afterDebug = { length: afterSnapshot.length, lines: afterSnapshot.split("\\n").filter(line => /Superagent|项目|简报|开始|关闭|主机|Clarify|Fixture|工作|加载|载入/.test(line)).slice(0, 40) };
+  const afterLines = afterSnapshot.split("\\n");
+  const dialogAt = afterLines.findIndex(line => line.includes('dialog "开始使用"'));
+  if (dialogAt >= 0) result.afterDialog = afterLines.slice(dialogAt, dialogAt + 30);
+  const afterSwitcher = after.find(field => field.label === "项目");
+  result.afterPresent = { ticket: afterSnapshot.includes("Clarify recent releases zh-CN label"), acceptance: afterSnapshot.includes("主机验收证据"), review: afterSnapshot.includes("总管审查"), fixture: afterSnapshot.includes("Fixture project") };
+  result.ok = afterSwitcher?.value === "fixture" && result.after.stored === "fixture";
+} catch (error) { result.error = String(error?.message ?? error); }
+finally { await fs.writeFile(resultPath, JSON.stringify(result)); try { await task.finish({ keep: [] }); } catch {} }
+`
+  const run = spawnSync('ego-browser', ['nodejs'], { input: uiScript, encoding: 'utf8', timeout: 120_000, env })
+  if (run.status !== 0) throw new Error(`ego-browser multi-project UI smoke failed (exit ${run.status}): ${(run.stderr || '').slice(-1000)}`)
+  const ui = JSON.parse(readFileSync(uiPath, 'utf8'))
+  check(ui.ok === true, `multi-project project switcher UI smoke failed: ${JSON.stringify(ui).slice(0, 7000)}`)
+  console.log(JSON.stringify({ ok: true, isolatedDshHome: true, liveStateUsed: false, projects: rootProjects.body, stateDirs: { root: rootState.body.setup.machine.stateDir, fixture: fixtureState.body.setup.machine.stateDir }, globalWorkerQuota: 2, ui: { ok: ui.ok, before: ui.initial, after: ui.after, afterPresent: ui.afterPresent } }, null, 2))
 } finally {
   if (child) { child.kill('SIGTERM'); await new Promise(resolve => { if (child.exitCode !== null) resolve(); else child.once('exit', resolve) }) }
   rmSync(tmp, { recursive: true, force: true })
