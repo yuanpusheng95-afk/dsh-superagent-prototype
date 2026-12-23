@@ -55,6 +55,8 @@ The generic superagent core should not embed GitHub, Electron or browser checks.
 
 The harness does not touch the live DSH state, live profile cookies, owner GitHub token, or any external service. If the isolated server, browser script, any expected label or any tab marker fails, it exits non-zero. Console/network error capture is not in this first version. A successful run is recorded as a local UI smoke result, not as a host acceptance gate yet: the `web-ui-smoke` layer remains `planned` until its evidence is bound to a ticket/head and enforced by a runner.
 
+For a seeded Coding-lane run, pass a prepared state DB with `--seed-db <path>` (the harness copies it into the temporary stateDir). The harness reads the active Environment Pack and picks a merged Ticket that has an approved superagent review and verified acceptance covering every active gate; it then opens that Ticket row and checks the detail snapshot for `主机验收证据`, `总管审查` and all active gate ids, in addition to the four main tabs. The seed file is never modified. A suitable snapshot can be prepared by copying a state DB only when no ticket is active; the harness itself never resumes or mutates the source state.
+
 ## Current status
 
 The schema, Coding lane manifest and isolated DSH Web UI smoke harness are implemented. The harness is operator-run (`pnpm test:e2e:web`) and not yet a required Environment Pack gate. Desktop and live-flow recipes remain `planned`; no planned layer is silently treated as passed.

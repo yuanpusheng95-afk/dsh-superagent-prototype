@@ -3,9 +3,10 @@
 // checkout's dsh-superagent bundle, starts a private DSH Web process, and drives the authenticated UI with ego-browser.
 // It never uses the live DSH state or owner credentials, and it never approves/merges anything.
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -15,6 +16,29 @@ const TAB_CHECKS = [
   { label: '来源', slug: 'sources', markers: ['没有已配置的来源。', '来源设置'] },
   { label: '标准与复盘', slug: 'standards', markers: ['现在没有待决定的候选。', '环境包还是空的。'] },
 ]
+
+/** Pick a deterministic seeded ticket and active pack markers from a prepared state DB. */
+function seedInfo(dbPath) {
+  const db = new DatabaseSync(dbPath, { readOnly: true })
+  try {
+    const get = key => { const row = db.prepare('SELECT value FROM kv WHERE key = ?').get(key); return row ? JSON.parse(row.value) : undefined }
+    const revision = Number(get('environment:pack-revision'))
+    const pack = get(`environment:pack-version:${revision}`)
+    if (!pack) throw new Error(`seed DB has no active Environment Pack (revision ${revision})`)
+    const gateIds = pack.gates.map(gate => gate.id)
+    const ruleIds = pack.rules.map(rule => rule.id)
+    const tickets = db.prepare('SELECT value FROM ticket').all().map(row => JSON.parse(row.value))
+      .filter(ticket => ticket.ended?.outcome === 'merged').sort((a, b) => String(b.ended.at).localeCompare(String(a.ended.at)))
+    for (const ticket of tickets) {
+      const reviews = get(`review-record:${ticket.id}`) ?? []
+      if (!reviews.some(review => review.verdict === 'approve')) continue
+      const acceptances = get(`environment:acceptance:${ticket.id}`) ?? []
+      const verified = acceptances.find(item => item.status === 'verified' && gateIds.every(gateId => item.gates?.some(gate => gate.gateId === gateId && gate.status === 'passed')))
+      if (verified) return { title: ticket.title, gateIds, ruleIds, packRevision: revision }
+    }
+    throw new Error('seed DB has no merged ticket with an approved review and verified acceptance covering the active pack')
+  } finally { db.close() }
+}
 
 function startServer({ dshHome, env }) {
   const bin = join(env.DSH_INSTALL_DIR, 'lib', 'bin.js')
@@ -38,11 +62,12 @@ function startServer({ dshHome, env }) {
   })
 }
 
-function egoScript({ url, outDir, resultPath }) {
+function egoScript({ url, outDir, resultPath, seed }) {
   return [
     `const url = ${JSON.stringify(url)};`,
     `const outDir = ${JSON.stringify(outDir)};`,
     `const resultPath = ${JSON.stringify(resultPath)};`,
+    `const seed = ${JSON.stringify(seed)};`,
     'const fs = await import("node:fs/promises");',
     'const path = await import("node:path");',
     'const task = await taskSpace("DSH superagent isolated Web UI smoke");',
@@ -70,13 +95,31 @@ function egoScript({ url, outDir, resultPath }) {
     '  overview.ok = overview.present.length === overviewMarkers.length;',
     '  result.tabs.push(overview);',
     '  await page.screenshot({ path: path.join(outDir, "dsh-web-smoke-briefing.png"), fullPage: true });',
-    '  for (const check of ' + JSON.stringify(TAB_CHECKS) + ') {',
+    '  await fs.writeFile(path.join(outDir, "dsh-web-smoke-briefing.txt"), snapshot);',
+    '  const checks = seed ? [',
+    '    { label: "工作", slug: "work", markers: [seed.title, "PR 已合并"] },',
+    '    { label: "来源", slug: "sources", markers: ["来源设置", "github"] },',
+    '    { label: "标准与复盘", slug: "standards", markers: [`正在保护 MAIN · R${seed.packRevision}`, ...seed.ruleIds] },',
+    '  ] : ' + JSON.stringify(TAB_CHECKS) + ';',
+    '  for (const check of checks) {',
     '    await page.click(`loc=role:button[name="${check.label}"]`);',
     '    await wait(600);',
     '    const tabSnapshot = await page.snapshot({ scope: "full_page" });',
     '    const present = check.markers.filter(marker => tabSnapshot.includes(marker));',
     '    result.tabs.push({ label: check.label, slug: check.slug, expected: check.markers, present, ok: present.length === check.markers.length });',
     '    await page.screenshot({ path: path.join(outDir, `dsh-web-smoke-${check.slug}.png`), fullPage: true });',
+    '    await fs.writeFile(path.join(outDir, `dsh-web-smoke-${check.slug}.txt`), tabSnapshot);',
+    '    if (seed && check.slug === "work") {',
+    '      const clicked = await page.evaluate((title) => { const button = [...document.querySelectorAll("button")].find(item => item.textContent && item.textContent.includes(title)); if (!button) return false; button.click(); return true; }, seed.title);',
+    '      if (!clicked) throw new Error(`ticket row not found for ${seed.title}`);',
+    '      await wait(800);',
+    '      const detail = await page.snapshot({ scope: "full_page" });',
+    '      const detailExpected = ["主机验收证据", "总管审查", ...seed.gateIds];',
+    '      const detailPresent = detailExpected.filter(marker => detail.includes(marker));',
+    '      result.tabs.push({ label: "Ticket 详情", slug: "ticket", expected: detailExpected, present: detailPresent, ok: detailPresent.length === detailExpected.length });',
+    '      await page.screenshot({ path: path.join(outDir, "dsh-web-smoke-ticket.png"), fullPage: true });',
+    '      await fs.writeFile(path.join(outDir, "dsh-web-smoke-ticket.txt"), detail);',
+    '    }',
     '  }',
     '  result.ok = ' + JSON.stringify(REQUIRED_LABELS) + '.every(label => result.labels.includes(label)) && result.tabs.every(tab => tab.ok);',
     '} catch (error) { result.error = String(error?.message ?? error); }',
@@ -105,6 +148,13 @@ async function main() {
   const outDir = option('--out-dir') || join(homedir(), '.dsh', 'state', 'superagent-prototype', 'e2e-artifacts')
   mkdirSync(outDir, { recursive: true })
   mkdirSync(stateDir, { recursive: true })
+  const seedDb = option('--seed-db')
+  let seed
+  if (seedDb) {
+    if (!existsSync(seedDb)) throw new Error(`seed database not found: ${seedDb}`)
+    seed = seedInfo(seedDb)
+    copyFileSync(seedDb, join(stateDir, 'orchestrator.sqlite'))
+  }
   let server
   try {
     cpSync(sourceProfile, profile, { recursive: true, verbatimSymlinks: true })
@@ -130,15 +180,18 @@ async function main() {
     server = started.child
     const resultPath = join(outDir, 'dsh-web-smoke-result.json')
     const startedAt = new Date().toISOString()
-    const script = egoScript({ url: started.url, outDir, resultPath })
+    const script = egoScript({ url: started.url, outDir, resultPath, seed })
     const run = spawnSync(ego, ['nodejs'], { input: script, encoding: 'utf8', timeout: 90_000, env })
     if (run.status !== 0) throw new Error(`ego-browser smoke script failed (exit ${run.status}). ${(run.stderr || '').slice(-1000)}`)
     if (!existsSync(resultPath)) throw new Error('ego-browser smoke script did not write a result')
     const result = JSON.parse(readFileSync(resultPath, 'utf8'))
     const commit = spawnSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim()
     const screenshots = ['briefing', ...TAB_CHECKS.map(tab => tab.slug)].map(slug => join(outDir, `dsh-web-smoke-${slug}.png`)).filter(path => existsSync(path))
+    if (seed) screenshots.push(join(outDir, 'dsh-web-smoke-ticket.png'))
+    const snapshots = ['briefing', ...TAB_CHECKS.map(tab => tab.slug)].map(slug => join(outDir, `dsh-web-smoke-${slug}.txt`)).filter(path => existsSync(path))
+    if (seed) snapshots.push(join(outDir, 'dsh-web-smoke-ticket.txt'))
     result.evidence = { gate: 'web-ui-smoke', runner: 'ego-browser', startedAt, finishedAt: new Date().toISOString(), commit,
-      isolatedDshHome: true, liveStateUsed: false, screenshots, expectedLabels: REQUIRED_LABELS }
+      isolatedDshHome: true, liveStateUsed: false, seeded: Boolean(seedDb), seed, screenshots, snapshots, expectedLabels: REQUIRED_LABELS }
     writeFileSync(resultPath, JSON.stringify(result, null, 2) + '\n')
     if (!result.ok) throw new Error(`UI smoke failed: ${JSON.stringify(result)}`)
     console.log(`DSH Web UI smoke passed: ${result.labels.join(', ')}; tabs ${result.tabs.map(tab => `${tab.label}${tab.ok ? '✓' : '✗'}`).join(', ')} (title: ${result.title})`)
