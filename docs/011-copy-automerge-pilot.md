@@ -43,7 +43,7 @@ The verdict is stored as a `SuperagentReview` record under `review-record:<ticke
 - `approve` enables the host tool `orchestrator_merge_pr`. The superagent calls it with the same ticket and head; the host runs the mechanical merge with its own timeout and returns `merged:true/false`, so the main Session's 5 second shell limit cannot block or misreport a merge.
 - If `orchestrator_merge_pr` returns `merged:false` with a fixable code/test evidence failure (red-check, test-scope, changed-test or repository check), the superagent records a `request_changes` verdict with the same head and the failure lines as findings so the Worker wakes and fixes them; a transient GitHub/mergeability error is retried once, otherwise reported honestly.
 
-Workers are not a merge CLI caller: they report ready and wait. The live deployment's prompt revision 9 overrides the generic built-in prompt sections to encode this workflow; the generic prompt defaults and other deployments are not silently changed. The versioned deployment assets are committed under `deployments/superagent-prototype-coding-lane/`: the prompt configuration, the active gate manifest, and `scripts/install-coding-lane.mjs`, which saves a prompt revision, verifies the Environment Pack matches the manifest, and installs the repo-managed merge wrapper. Activation of a gate still goes through candidate → real replay → operator approval.
+Workers are not a merge CLI caller: they report ready and wait. The live deployment's prompt revision 10 overrides the generic built-in prompt sections to encode this workflow; the generic prompt defaults and other deployments are not silently changed. The versioned deployment assets are committed under `deployments/superagent-prototype-coding-lane/`: the prompt configuration, the active gate manifest, and `scripts/install-coding-lane.mjs`, which saves a prompt revision, verifies the Environment Pack matches the manifest, and installs the repo-managed merge wrapper. Activation of a gate still goes through candidate → real replay → operator approval.
 
 ## Mechanical merge and fail-closed checks
 
@@ -62,7 +62,7 @@ Before merging, `code-merge` mirrors the recorded DSH superagent approval as a G
 
 `code-merge` then independently:
 
-- checks the PR is open, non-draft, targets `main`, was authored by the agent account, is mergeable (accepting a `blocked` state while the required approval is missing) and has fewer than 200 changed lines;
+- checks the PR is open, non-draft, targets `main`, was authored by the agent account and is mergeable (accepting a `blocked` state while the required approval is missing); there is no changed-line cap: all evidence gates must pass regardless of PR size;
 - refuses any outstanding human/automated GitHub `CHANGES_REQUESTED` review (latest substantive review per reviewer wins after resubmission);
 - refuses PRs that change production source under `src/` (`src/**/*.ts`, `src/**/*.tsx`) without also adding or modifying a test file (`**/*.spec.ts`, `**/*.spec.tsx`, `**/*.test.ts`, `**/*.test.tsx`), using changed paths from `git diff --name-only <pr.base.sha>...<pr.head.sha>` in the ticket workdir and failing closed when they cannot be obtained; docs-only, tests-only and scripts-only changes stay allowed;
 - if the PR adds or modifies test files, runs `scripts/red-check.mjs`: it overlays those test files onto the PR base and requires real Vitest test failures there (a compile/import error does not count), then the merged-result gate must pass those tests on the new code;
@@ -108,7 +108,7 @@ Issue #30 → PR #31 exercised real reviewer rejection and resubmission. The Wor
 
 ## Nightly review (stage 1)
 
-`scripts/nightly-review.mjs` is a read-only nightly evidence digest over a time window. It collects merged PRs and files from GitHub, reads local superagent review records and host acceptance records, and writes a Markdown report to `nightly/nightly-<date>.md` under the state directory. It flags review loops (`request_changes` before approval), rejected ready claims, missing host/review evidence, and pairs of merged PRs touching the same production/automation file as follow-up candidates. It never creates or approves rules by itself.
+`scripts/nightly-review.mjs` is a read-only nightly evidence digest over a time window. By default it ignores PRs merged before the native superagent-lane cutover (`2026-12-22T10:09:00.000Z`), so legacy pilot merges are not mislabelled as missing modern evidence; pass `--cutover <iso>` to audit another point. It collects merged PRs and files from GitHub, reads local superagent review records and host acceptance records, and writes a Markdown report to `nightly/nightly-<date>.md` under the state directory. It flags review loops (`request_changes` before approval), rejected ready claims, missing host/review evidence, and pairs of merged PRs touching the same production/automation file as follow-up candidates. It never creates or approves rules by itself.
 
 The running lesson log lives in `LESSONS.md` at the repository root; lessons count by distinct date and should be promoted through an Environment Pack rule candidate when they recur.
 
@@ -120,7 +120,6 @@ node scripts/nightly-review.mjs --repo owner/name --since 2026-12-22T00:00:00Z
 
 ## What this lane does not do yet
 
-- Changes of 200 lines or more still need a human merge.
 - The red-test check runs only when a PR adds or changes test files; a production-code change with no test change is refused by the mechanical merge guard. Break-check automation covers flipped comparison/boolean operators on added production lines only; it is not a full mutation-testing engine.
 - Release automation is not implemented. Nightly review currently produces the stage-1 evidence digest only; it does not yet use an agent to synthesise lessons or automatically create/replay rule candidates for operator approval.
 - GitHub branch protection requires one independent approving review and the required status check `dsh/superagent-evidence`, but that status is a local evidence mirror posted by the same merge tool, not an independent GitHub CI workflow; the host/review evidence still relies on the same OS user.

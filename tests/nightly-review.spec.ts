@@ -28,3 +28,10 @@ it('flags missing approval/host evidence and reports when there is nothing to re
   expect(report.signals).toEqual(expect.arrayContaining([expect.stringContaining('without a verified host acceptance'), expect.stringContaining('without an approved superagent review')]))
   expect(buildNightlyReport({ ...base, merged: [], reviews: [], acceptances: [] }).markdown).toContain('No merged pull requests')
 })
+
+it('excludes legacy merges before the configured cutover', () => {
+  const report = buildNightlyReport({ ...base, cutover: '2026-12-21T11:00:00Z', merged, reviews: [], acceptances: [] })
+  expect(report.merged).toBe(1)
+  expect(report.markdown).toContain('Legacy cutover: 2026-12-21T11:00:00Z')
+  expect(report.signals).toEqual(expect.arrayContaining([expect.stringContaining('PR #4')]))
+})

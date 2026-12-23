@@ -3,7 +3,7 @@
 These files are the committed source of truth for this deployment's live superagent-review lane. They are separate from the
 generic `teamDefaults` prompts so other deployments keep their existing policy until they opt in.
 
-- `prompt-config.json`: prompt configuration for live revision 9. It overrides `runtime/shared`, `runtime/orchestrator`,
+- `prompt-config.json`: prompt configuration for live revision 10. It overrides `runtime/shared`, `runtime/orchestrator`,
   `runtime/worker`, `runtime/dispatch`, `runtime/work` and the team `delivery` text. The superagent reviews with
   `orchestrator_review` and merges with `orchestrator_merge_pr`; the Worker reports ready and never merges.
 - `environment-pack.json`: the active Coding Environment Pack r8 gates (`repo-check`, `red-check`, `break-check`), engineering rules

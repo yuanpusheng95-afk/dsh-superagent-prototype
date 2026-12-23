@@ -115,7 +115,6 @@ async function main() {
   if (pr.head?.sha !== options.head) throw new Error(`PR #${number} head ${pr.head?.sha} is not the reviewed commit ${options.head}`)
   if (pr.mergeable !== true || pr.mergeable_state === 'dirty' || pr.mergeable_state === 'draft') throw new Error(`PR #${number} is not cleanly mergeable (${pr.mergeable_state})`)
   if (!pr.changed_files) throw new Error(`PR #${number} changes no files`)
-  if ((pr.additions ?? 0) + (pr.deletions ?? 0) >= 200) throw new Error(`PR #${number} changes ${pr.additions}+${pr.deletions} lines; evidence-gated auto-merge requires fewer than 200 changed lines`)
   const reviews = await json('GET', `/pulls/${number}/reviews?per_page=100`)
   if (outstandingChangeRequests(reviews).length > 0) throw new Error(`PR #${number} has an outstanding CHANGES_REQUESTED review`)
   const workdir = options.workdir || hostAcceptance.directory

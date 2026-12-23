@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 
 const ghBin = () => process.env.GH_BIN || '/usr/local/bin/gh'
+export const DEFAULT_NIGHTLY_CUTOVER = '2026-12-22T10:09:00.000Z'
 
 function parseEvidence(dbPath) {
   const db = new DatabaseSync(dbPath, { readOnly: true })
@@ -29,10 +30,10 @@ function parseEvidence(dbPath) {
 }
 
 /** Pure report builder so the nightly digest can be tested without GitHub or SQLite. */
-export function buildNightlyReport({ repo, since, until, merged, reviews, acceptances }) {
-  const inWindow = merged.filter(pr => pr.merged_at && pr.merged_at >= since && pr.merged_at <= until)
+export function buildNightlyReport({ repo, since, until, cutover, merged, reviews, acceptances }) {
+  const inWindow = merged.filter(pr => pr.merged_at && pr.merged_at >= since && pr.merged_at <= until && (!cutover || pr.merged_at >= cutover))
     .sort((a, b) => String(a.merged_at).localeCompare(String(b.merged_at)))
-  const lines = [`# Nightly review — ${repo}`, '', `Window: ${since} → ${until}`, `Merged PRs: ${inWindow.length}`, '']
+  const lines = [`# Nightly review — ${repo}`, '', `Window: ${since} → ${until}`, ...(cutover ? [`Legacy cutover: ${cutover} (earlier merges are outside this digest)`] : []), `Merged PRs: ${inWindow.length}`, '']
   const signals = []
   if (!inWindow.length) lines.push('No merged pull requests in this window.', '')
   else {
@@ -99,7 +100,9 @@ async function main() {
     merged.push({ ...pr, files: Array.isArray(files) ? files : [] })
   }
   const { reviews, acceptances } = parseEvidence(dbPath)
-  const report = buildNightlyReport({ repo, since, until: now, merged, reviews, acceptances })
+  const cutover = option('--cutover') ?? DEFAULT_NIGHTLY_CUTOVER
+  if (!Number.isFinite(Date.parse(cutover))) throw new Error('--cutover must be an ISO timestamp')
+  const report = buildNightlyReport({ repo, since, until: now, cutover, merged, reviews, acceptances })
   const out = option('--out') || join(dirname(dbPath), 'nightly', `nightly-${now.slice(0, 10)}.md`)
   mkdirSync(dirname(out), { recursive: true })
   writeFileSync(out, report.markdown)
