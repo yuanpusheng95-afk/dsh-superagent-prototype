@@ -132,6 +132,14 @@ export class Sessions {
       this.updateModelHealth()
     })
     ctx.on('agent/created', async ({ agent }) => { await this.decorate(agent); return undefined })
+    // DSH keeps Session Agents alive across a plugin reload; decorate those already live so their role tools and
+    // prompt sections are restored, not only Agents created after this install.
+    const liveAgents = typeof ctx.agents.list === 'function' ? ctx.agents.list() : []
+    for (const agent of liveAgents) {
+      void this.decorate(agent).catch(error => {
+        ctx.logger.warn('dsh-superagent could not reattach live Session %s: %s', agent.id, String(error))
+      })
+    }
     // Opening a Session in DSH's Web UI before its first turn may select the default preset for it: select ours again. After
     // its first turn DSH refuses any selection, which leaves it as it is.
     ctx.inject(['agentPresets'], child => {
