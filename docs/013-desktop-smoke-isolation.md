@@ -47,6 +47,8 @@ The recipe is recorded as `desktop-smoke` in the Coding lane verification plan a
 
 `scripts/dsh-desktop-smoke.mjs` is the prepared smoke runner: it copies the desktop profile and seed DB into a temporary `DSH_HOME`, disables Sources, launches the real `/Applications/DeepSeek Harness.app` binary, and waits for the plugin state DB to record `runtime:masterId`. Because the installed app has no isolated Electron userData override, it refuses while a live desktop main process is running (`pnpm desktop-smoke -- --preflight-only`). In this session it correctly reports live main pid 11484; a clean macOS test session or the DSH userData contract is still required to execute it. Window clicks are intended to be performed by Computer Use after this runner succeeds; the script itself verifies plugin initialization only.
 
+On 2026-12-23 a read-only Computer Use smoke was also run against the current packaged DSH Desktop app (pid 11484, window 24633): it opened the Superagent sidebar button, observed the four tabs `简报 / 工作 / 来源 / 标准与复盘`, the live repository context, the briefing summary and the `环境包 r10` status, captured a screenshot, then restored the original chat session. Artifacts are `~/.dsh/state/superagent-prototype/e2e-artifacts/dsh-desktop-live-smoke-2026-12-23.webp` and `.json`. This validates the packaged window and current live profile, but is not an isolated-profile or restart-persistence run; the automated isolated runner remains pending an exclusive/clean session.
+
 ## Current one-off evidence
 
 - `~/.dsh/state/superagent-prototype/e2e-artifacts/dsh-desktop-live-superagent.webp`
