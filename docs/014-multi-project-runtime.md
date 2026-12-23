@@ -38,6 +38,8 @@ Source plugins now poll every project context: the root Runtime exposes `context
 
 `tests/project-runtimes.spec.ts` is the first two-Runtime integration check: two fixture hosts have distinct stores, master Session ids and command clients, while the root host returns both Source contexts through `contexts(githubKind)`. A second check mounts a Runtime inside `ctx.isolate('orchestrator')` of the same fixture Cordis context: it gets its own store, master Session id and commands, and is returned as the peer Source context. That second Runtime is mounted in setup-pending state because the fixture's fake subprocess answers are bound to the first temp directory; concurrent *configured* Sources and worker turns across projects still need a richer fixture and real DSH validation.
 
+`GET /orchestrator/api/projects` (and each project-scoped API base) now returns the project directory with the current project marked, using the project options passed by the plugin composition. The fallback for a Runtime without directory options is its own `Machine`. A front-end switcher consumes this route later; the API exists now.
+
 ## Next integration steps
 
 1. make deployment configuration accept either the legacy single `stateDir` or a `projects` list, mapping the legacy case to one project;

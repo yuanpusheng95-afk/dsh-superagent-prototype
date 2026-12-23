@@ -50,6 +50,20 @@ it('mounts management routes under a validated project-scoped base path', async 
   expect(() => serve(runtime, '127.0.0.1', '/elsewhere')).toThrow('Invalid orchestrator base path')
 })
 
+it('lists the configured project directory with the current project marked', async () => {
+  const machine = { projectId: 'fiction', projectName: 'Fiction', stateDir: '/tmp/fiction' }
+  const projectOptions = [
+    { id: 'coding', name: 'Coding', stateDir: '/tmp/coding', enabled: true, current: false },
+    { id: 'fiction', name: 'Fiction', stateDir: '/tmp/fiction', enabled: true, current: true },
+  ]
+  expect(await serve({ machine, projectOptions })('GET', 'projects')).toEqual({
+    status: 200, body: { current: 'fiction', projects: projectOptions },
+  })
+  expect(await serve({ machine })('GET', 'projects')).toEqual({
+    status: 200, body: { current: 'fiction', projects: [{ id: 'fiction', name: 'Fiction', stateDir: '/tmp/fiction', enabled: true, current: true }] },
+  })
+})
+
 it('answers each kind of failure with its own status', async () => {
   const saves: unknown[] = []
   const call = serve({

@@ -3,10 +3,10 @@ import { Config, type Machine } from '../src/deployment.ts'
 import { apply } from '../src/index.ts'
 
 // Stub Runtime to capture the resolved Machine settings and restart callback.
-const runtimes = vi.hoisted(() => [] as { context: unknown; machine: Machine; restart: () => void; options?: { httpBasePath?: string; httpAliases?: string[] }; sourcePeers?: unknown[] }[])
+const runtimes = vi.hoisted(() => [] as { context: unknown; machine: Machine; restart: () => void; options?: { httpBasePath?: string; httpAliases?: string[]; projectOptions?: unknown[] }; sourcePeers?: unknown[] }[])
 vi.mock('../src/app/runtime.ts', () => ({ Runtime: class {
   ready = Promise.resolve()
-  constructor(readonly context: unknown, readonly machine: Machine, readonly restart: () => void, readonly options: { httpBasePath?: string; httpAliases?: string[] } = {}) { runtimes.push(this) }
+  constructor(readonly context: unknown, readonly machine: Machine, readonly restart: () => void, readonly options: { httpBasePath?: string; httpAliases?: string[]; projectOptions?: unknown[] } = {}) { runtimes.push(this) }
   configured() { return true }
   async stop() {}
   sourcePeers: unknown[] = []
@@ -73,8 +73,12 @@ it('mounts every enabled project as its own Runtime, keeping the active project 
   await apply(ctx as never, config)
   const mounted = runtimes.slice(-2)
   expect(mounted.map(item => item.machine.projectId)).toEqual(['coding', 'fiction'])
-  expect(mounted[0]!.options).toEqual({ httpBasePath: '/orchestrator/projects/coding' })
-  expect(mounted[1]!.options).toEqual({ httpAliases: ['/orchestrator/projects/fiction'] })
+  expect(mounted[0]!.options).toMatchObject({ httpBasePath: '/orchestrator/projects/coding' })
+  expect(mounted[1]!.options).toMatchObject({ httpAliases: ['/orchestrator/projects/fiction'] })
+  expect(mounted[0]!.options?.projectOptions).toEqual(mounted[1]!.options?.projectOptions)
+  expect(mounted[1]!.options?.projectOptions).toMatchObject([
+    { id: 'coding', current: false }, { id: 'fiction', current: true },
+  ])
   expect(ctx.isolate).toHaveBeenCalledExactlyOnceWith('orchestrator')
   expect(mounted[0]!.context).toEqual({ isolated: 'orchestrator' })
   expect(mounted[1]!.context).toBe(ctx)

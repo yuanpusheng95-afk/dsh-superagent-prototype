@@ -295,6 +295,7 @@ const ticketOf = (id: string) =>
 const SourceSave = z.object({ enabled: z.boolean(), config: z.unknown() })
 
 const ROUTES: { [K in keyof Api]: Route<K> } = {
+  'GET projects': { answer: () => ({ current: 'default', projects: [{ id: 'default', name: 'Default project', stateDir: '/srv/state', enabled: true, current: true }] }) },
   'GET state': { answer: stateView },
   'GET overview': { answer: overviewView },
   'GET search': { query: ['q'], answer: async ({ query }) => {

@@ -10,6 +10,7 @@ import { PromptConflict, SKILL_NAME, SKILL_PREFIX, TEAM_SECTIONS, builtInBase, b
   from './prompts.ts'
 import { policyVersion } from '../policy.ts'
 import { orchestratorBasePath } from '../projects.ts'
+import type { ProjectDirectoryView, ProjectOption } from '../projects.ts'
 export { orchestratorBasePath }
 import { SettingsConflict, type Settings } from './settings.ts'
 import { SetupError, type SetupProblem } from '../setup.ts'
@@ -44,6 +45,7 @@ export interface HttpHost {
   readonly executor: Pick<DshExecutor, 'activeCount'>
   readonly health: Record<string, Health>
   readonly machine: Machine
+  readonly projectOptions?: readonly ProjectOption[]
   readonly masterId: string
   /** Resolves once startup finishes or setup determines what is still missing. */
   readonly ready: Promise<void>
@@ -163,6 +165,7 @@ function routes(runtime: HttpHost): Routes {
   const ticket = (id: string) => { if (!store.tickets.get(id)) throw new RouteError(404, 'Ticket not found'); return id }
   const promptBody = (input: { body: (maxBytes?: number) => Promise<unknown> }) => input.body(4 * runtime.machine.promptMaxChars.get() + 4096)
   return {
+    'GET projects': () => projectDirectory(runtime),
     'GET state': () => stateView(runtime),
     'GET overview': () => overview(views(runtime), runtime.health, policyVersion(store.settings()),
       executorLoad(store, runtime.executor.activeCount()), runtime.setupProblem ?? runtime.feishuProblem),
@@ -238,6 +241,11 @@ function routes(runtime: HttpHost): Routes {
       return runtime.environment.rollback(review.revision, review.by, review.note)
     },
   }
+}
+
+function projectDirectory(runtime: HttpHost): ProjectDirectoryView {
+  const projects = runtime.projectOptions ?? [{ id: runtime.machine.projectId, name: runtime.machine.projectName, stateDir: runtime.machine.stateDir, enabled: true, current: true }]
+  return { current: runtime.machine.projectId, projects: projects.map(project => ({ ...project })) }
 }
 function decoded(segment: string): string {
   try { return decodeURIComponent(segment) } catch { throw new RouteError(400, 'A path segment has a malformed escape') }

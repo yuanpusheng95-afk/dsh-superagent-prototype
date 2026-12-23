@@ -70,6 +70,7 @@ import { runMechanicalMerge } from './merge-cli.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
 import type { SourceKind } from '../sources/kind.ts'
+import type { ProjectOption } from '../projects.ts'
 import type { ResourceHost } from './resources.ts'
 import { mainTools, type MainToolsHost } from './tools/main.ts'
 import { executorTools, type ExecutorToolsHost } from './tools/executor.ts'
@@ -87,6 +88,7 @@ export class Runtime extends Service implements SourceHost {
   /** Management API base path; default preserves the legacy single-project route, a project Runtime can use its scoped path. */
   readonly httpBasePath: string
   private readonly httpAliases: readonly string[]
+  readonly projectOptions: readonly ProjectOption[] | undefined
   readonly store: Store
   readonly setup: Setup
   readonly prompts: Prompts
@@ -117,10 +119,11 @@ export class Runtime extends Service implements SourceHost {
   private readonly toolHost: MainToolsHost & ExecutorToolsHost
   /** Non-zero while a main-Session tool is executing an Engine command, suppressing self-triggered domain event notices. */
   private quiet = 0
-  constructor(ctx: Context, readonly machine: Machine, restart: () => void, options: { httpBasePath?: string; httpAliases?: readonly string[] } = {}) {
+  constructor(ctx: Context, readonly machine: Machine, restart: () => void, options: { httpBasePath?: string; httpAliases?: readonly string[]; projectOptions?: readonly ProjectOption[] } = {}) {
     super(ctx, 'orchestrator')
     this.httpBasePath = options.httpBasePath ?? '/orchestrator'
     this.httpAliases = options.httpAliases ?? []
+    this.projectOptions = options.projectOptions
     const runtime = this
     // Lock the state directory before opening the database so another process cannot migrate or write concurrently.
     mkdirSync(machine.stateDir, { recursive: true, mode: 0o700 })
@@ -274,7 +277,7 @@ export class Runtime extends Service implements SourceHost {
   private httpHost(): HttpHost {
     const runtime = this
     const { store, sources, prompts, sessions, settings, engine, executor, health, machine, masterId, ready, sourceLinks, setup, passes, environment } = this
-    return { store, sources, prompts, sessions, settings, engine, executor, health, machine, masterId, ready, sourceLinks, environment,
+    return { store, sources, prompts, sessions, settings, engine, executor, health, machine, masterId, ready, sourceLinks, environment, projectOptions: this.projectOptions,
       get deployment() { return setup.deployment },
       get setupProblem() { return setup.problem }, get feishuProblem() { return setup.feishuProblem },
       configured: () => setup.configured(), links: () => runtime.links(), ticketEnvironment: ticket => runtime.ticketEnvironment(ticket),

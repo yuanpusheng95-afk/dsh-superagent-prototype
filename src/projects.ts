@@ -12,6 +12,8 @@ export const ProjectDefinitionSchema = z.object({
   enabled: z.boolean().default(true),
 }).strict()
 export type ProjectDefinition = z.infer<typeof ProjectDefinitionSchema>
+export type ProjectOption = ProjectDefinition & { current: boolean }
+export interface ProjectDirectoryView { current: string; projects: ProjectOption[] }
 
 /** Ordered project list; ids and state directories must be unique so two projects can never share or lock one store. */
 export const ProjectConfigSchema = z.array(ProjectDefinitionSchema).min(1).max(64).superRefine((projects, context) => {
@@ -99,7 +101,7 @@ export class ProjectSelection {
   }
 
   /** Selectable projects with the current choice marked, in the order a project switcher should show them. */
-  options(): (ProjectDefinition & { current: boolean })[] {
+  options(): ProjectOption[] {
     return this.registry.list().map(project => ({ ...project, current: project.id === this.selected }))
   }
 }
