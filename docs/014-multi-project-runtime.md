@@ -46,6 +46,8 @@ The panel header now renders `ProjectSwitcher` when more than one project is ret
 
 The optional plugin config `globalWorkerQuota` creates one `WorkerQuota` shared by every project Runtime in the DSH process. `DshExecutor` passes it to `WorkerSlots`, which reserves a shared slot together with a start, retains it while the worker runs or settles its background work, and releases it when the turn/background work ends; `dispose()` releases any remaining reservations. Each project still applies its own `executor.maxWorkers` as a lower local limit.
 
+`pnpm test:e2e:multiproject` runs `scripts/dsh-multiproject-smoke.mjs`: it starts the original DSH binary in an isolated temporary `DSH_HOME` with two seeded project state directories and `globalWorkerQuota: 2`, then verifies the root and `/orchestrator/projects/fixture` APIs have distinct state directories, ready setup, and correct `current` project directories. It passed against the packaged DSH Web server on 2026-12-23; this is an API smoke, not yet a Computer Use desktop-ui click test.
+
 ## Next integration steps
 
 1. make deployment configuration accept either the legacy single `stateDir` or a `projects` list, mapping the legacy case to one project;
