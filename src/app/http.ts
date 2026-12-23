@@ -245,7 +245,7 @@ function routes(runtime: HttpHost): Routes {
 
 function projectDirectory(runtime: HttpHost): ProjectDirectoryView {
   const projects = runtime.projectOptions ?? [{ id: runtime.machine.projectId, name: runtime.machine.projectName, stateDir: runtime.machine.stateDir, enabled: true, current: true }]
-  return { current: runtime.machine.projectId, projects: projects.map(project => ({ ...project })) }
+  return { current: runtime.machine.projectId, projects: projects.map(project => ({ ...project, current: project.id === runtime.machine.projectId })) }
 }
 function decoded(segment: string): string {
   try { return decodeURIComponent(segment) } catch { throw new RouteError(400, 'A path segment has a malformed escape') }

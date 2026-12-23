@@ -1,6 +1,6 @@
 /** Root panel shell: header with global search and glossary, top-level navigation tabs, and active route view. */
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import type { SearchView } from './api.ts'
+import { rememberProjectSelection, setProjectApiBasePath, type SearchView } from './api.ts'
 import { Button, Dot, Icon, Input, Modal, SegmentedTabs } from './controls.tsx'
 import type { DeploymentForm } from './deployment.tsx'
 import { DutyDesk } from './duty.tsx'
@@ -125,6 +125,7 @@ function Header({ masterId }: { masterId: string | undefined }) {
   return <header className="dt-head">
     <div className="dt-head-title"><h1 className="dt-title">{t('title')}</h1></div>
     <div className="dt-toolbar">
+      <ProjectSwitcher />
       <Button variant="ghost" size="sm" icon={<Icon name="spark" size={14} />} onClick={() => navigate(HOME)}>{t('tab.duty')}</Button>
       <form ref={search} className="dt-search" role="search" onSubmit={submit} onKeyDown={event => { if (event.key === 'Escape') show() }}>
         <Input type="search" icon={<Icon name="search" />} value={query} placeholder={t('searchPlaceholder')} aria-label={t('searchLabel')}
@@ -138,6 +139,28 @@ function Header({ masterId }: { masterId: string | undefined }) {
     </div>
     <Glossary open={glossary} onClose={() => setGlossary(false)} />
   </header>
+}
+
+function ProjectSwitcher() {
+  const { t, call } = usePanel()
+  const [directory, setDirectory] = useState<{ current: string; projects: { id: string; name: string; current: boolean }[] }>()
+  useEffect(() => {
+    let live = true
+    call('GET projects').then(value => { if (live) setDirectory(value) }, () => { /* the main shell reports the host error */ })
+    return () => { live = false }
+  }, [call])
+  if (!directory || directory.projects.length <= 1) return null
+  const select = (id: string) => {
+    setProjectApiBasePath(id)
+    rememberProjectSelection(id)
+    window.location.reload()
+  }
+  return <label className="dt-project-switcher">
+    <span>{t('projectSwitcher')}</span>
+    <select aria-label={t('projectSwitcher')} value={directory.current} onChange={event => select(event.target.value)}>
+      {directory.projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+    </select>
+  </label>
 }
 
 function Pages({ route, openTab, deploymentForm }: { route: Route; openTab: (tab: Tab) => void; deploymentForm: DeploymentForm }) {

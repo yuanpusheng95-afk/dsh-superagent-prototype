@@ -30,7 +30,20 @@ export interface ApiMessages {
 }
 const isUserError = (code: unknown): code is UserErrorCode => typeof code === 'string' && Object.hasOwn(USER_ERRORS, code)
 
+const PROJECT_STORAGE_KEY = 'dsh-superagent.project'
+function storedProjectId(): string | undefined {
+  try { return typeof localStorage === 'undefined' ? undefined : localStorage.getItem(PROJECT_STORAGE_KEY) ?? undefined } catch { return undefined }
+}
 let apiBasePath = '/orchestrator'
+try { const saved = storedProjectId(); if (saved) apiBasePath = orchestratorBasePath(saved) } catch { apiBasePath = '/orchestrator' }
+/** Remember the selected project across a panel reload; the default project clears the stored choice. */
+export function rememberProjectSelection(projectId?: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return
+    if (projectId === undefined || projectId === 'default') localStorage.removeItem(PROJECT_STORAGE_KEY)
+    else localStorage.setItem(PROJECT_STORAGE_KEY, projectId)
+  } catch { /* storage can be unavailable in a sandboxed webview; selection still applies to this page */ }
+}
 /** Select the management API mounted for the active project; default preserves the legacy `/orchestrator/api` calls. */
 export function setProjectApiBasePath(projectId?: string): void {
   apiBasePath = orchestratorBasePath(projectId)

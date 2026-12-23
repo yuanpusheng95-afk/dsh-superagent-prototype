@@ -40,6 +40,8 @@ Source plugins now poll every project context: the root Runtime exposes `context
 
 `GET /orchestrator/api/projects` (and each project-scoped API base) now returns the project directory with the current project marked, using the project options passed by the plugin composition. The fallback for a Runtime without directory options is its own `Machine`. A front-end switcher consumes this route later; the API exists now.
 
+The panel header now renders `ProjectSwitcher` when more than one project is returned by `GET projects`. Selecting a project stores the id in local storage, switches the client API base path and reloads the panel so every view refetches from the selected project's Runtime. The default project clears the stored selection. The switcher is hidden for single-project deployments.
+
 ## Next integration steps
 
 1. make deployment configuration accept either the legacy single `stateDir` or a `projects` list, mapping the legacy case to one project;
