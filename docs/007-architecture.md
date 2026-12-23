@@ -453,6 +453,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/reviews.spec.ts` | The superagent review record: head-bound schema and latest-review-for-head selection |
 | `tests/verification-plan.spec.ts` | Verification plan schema, phase/path selection, planned required layers and glob matching |
 | `tests/projects.spec.ts` | Multi-project config validation, enabled/disabled registry views and project-scoped key namespaces |
+| `tests/project-runtimes.spec.ts` | Two Runtime fixtures with isolated stores/sessions and root Source context fan-out |
 | `tests/superagent-review-tool.spec.ts` | The main-session `orchestrator_review` tool: request_changes note delivery and head/host mismatch refusal |
 | `tests/superagent-review-runtime.spec.ts` | Runtime integration: a request_changes verdict records evidence and leaves a resumable Worker note |
 | `tests/host-gate.spec.ts` | The merge-side host-acceptance evidence guard: exact PR, head, active gate set and commands |

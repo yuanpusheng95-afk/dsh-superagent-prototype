@@ -36,6 +36,8 @@ The plugin entry constructs a `ProjectSupervisor` from every enabled project. Th
 
 Source plugins now poll every project context: the root Runtime exposes `contexts(kind)` and is given the secondary runtimes via `setSourcePeers`; GitHub and Feishu watchers start one polling loop per returned context. A peer Source kind is registered lazily in that peer's `SourceRegistry`. A client project switcher and shared `WorkerQuota` consumption by the Executor are still follow-up work.
 
+`tests/project-runtimes.spec.ts` is the first two-Runtime integration check: two fixture hosts have distinct stores, master Session ids and command clients, while the root host returns both Source contexts through `contexts(githubKind)`.
+
 ## Next integration steps
 
 1. make deployment configuration accept either the legacy single `stateDir` or a `projects` list, mapping the legacy case to one project;
