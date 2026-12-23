@@ -191,8 +191,11 @@ async function main() {
   let seed
   if (seedDb) {
     if (!existsSync(seedDb)) throw new Error(`seed database not found: ${seedDb}`)
-    seed = seedInfo(seedDb)
-    copyFileSync(seedDb, join(stateDir, 'orchestrator.sqlite'))
+    // Never open the source fixture in place: SQLite may create WAL sidecars next to it. Inspect and run a temp copy.
+    const seedCopy = join(stateDir, 'seed.sqlite')
+    copyFileSync(seedDb, seedCopy)
+    seed = seedInfo(seedCopy)
+    copyFileSync(seedCopy, join(stateDir, 'orchestrator.sqlite'))
   }
   let server
   try {
