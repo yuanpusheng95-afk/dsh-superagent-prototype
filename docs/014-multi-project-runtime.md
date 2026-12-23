@@ -16,6 +16,8 @@ One DSH instance should host several project runtimes:
 
 `ProjectDefinitionSchema` records a project id, name, optional GitHub repository, absolute state directory and enabled flag. `ProjectConfigSchema` requires unique project ids and unique state directories. `ProjectRegistry` exposes enabled projects by default and defensive copies for runtime composition. `projectScope()` defines a stable namespace for project-scoped keys, tool arguments and future event metadata.
 
+`resolveProjectConfiguration()` maps the existing single-project `stateDir` to project `default`, or validates a future `projects` list into the same project-aware shape. `ProjectSelection` models the current management-UI project and refuses disabled or unknown project ids. These helpers are still pure: the DSH plugin config and Runtime do not read them yet.
+
 This slice is intentionally side-effect free: it does not yet mount extra runtimes, register extra tools or expose a project switcher. The existing single-project runtime remains the active execution path until project-scoped runtime composition is implemented.
 
 ## Next integration steps

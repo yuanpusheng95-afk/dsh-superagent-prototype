@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ProjectConfigSchema, ProjectRegistry, projectScope } from '../src/projects.ts'
+import { ProjectConfigSchema, ProjectRegistry, ProjectSelection, projectScope, resolveProjectConfiguration } from '../src/projects.ts'
 
 const projects = [
   { id: 'coding', name: 'Coding lane', repository: 'acme/widgets', stateDir: '/tmp/dsh/projects/coding' },
@@ -29,4 +29,21 @@ it('lists enabled projects by default, keeps disabled projects inspectable and d
 it('builds stable project-scoped namespaced keys', () => {
   expect(projectScope('coding', 'ticket:123')).toBe('project:coding:ticket:123')
   expect(projectScope('fiction', 'ticket:123')).not.toBe(projectScope('coding', 'ticket:123'))
+})
+
+it('maps the legacy single-project configuration to the same project-aware shape', () => {
+  expect(resolveProjectConfiguration({ stateDir: '/tmp/dsh/state' })).toEqual([
+    { id: 'default', name: 'Default project', stateDir: '/tmp/dsh/state', enabled: true },
+  ])
+  expect(resolveProjectConfiguration({ projects }).map(project => project.id)).toEqual(['coding', 'fiction'])
+  expect(() => resolveProjectConfiguration({})).toThrow('Either stateDir or a non-empty projects list is required')
+})
+
+it('selects only enabled projects for the active UI project', () => {
+  const selection = new ProjectSelection(new ProjectRegistry(projects))
+  expect(selection.current()?.id).toBe('coding')
+  expect(selection.select('coding').id).toBe('coding')
+  expect(() => selection.select('fiction')).toThrow('Project is not selectable: fiction')
+  expect(() => selection.select('missing')).toThrow('Project is not selectable: missing')
+  expect(() => new ProjectSelection(new ProjectRegistry(projects), 'fiction')).toThrow('Project is not selectable: fiction')
 })

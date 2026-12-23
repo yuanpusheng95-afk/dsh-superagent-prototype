@@ -60,3 +60,34 @@ export class ProjectRegistry {
     return this.projects.get(id)?.enabled === true
   }
 }
+
+/**
+ * Resolve the legacy single-project config (top-level stateDir) and the future projects list into one registry.
+ * The legacy path becomes project `default`, so callers can use one project-aware interface during migration.
+ */
+export function resolveProjectConfiguration(input: { stateDir?: string; projects?: readonly z.input<typeof ProjectDefinitionSchema>[] }): ProjectDefinition[] {
+  if (input.projects && input.projects.length > 0) return ProjectConfigSchema.parse(input.projects).map(project => ({ ...project }))
+  if (!input.stateDir) throw new Error('Either stateDir or a non-empty projects list is required')
+  return [ProjectDefinitionSchema.parse({ id: 'default', name: 'Default project', stateDir: input.stateDir })]
+}
+
+/** Current project choice for a management UI; only enabled projects are selectable. */
+export class ProjectSelection {
+  private selected: string | undefined
+
+  constructor(private readonly registry: ProjectRegistry, initial?: string) {
+    if (initial !== undefined) this.select(initial)
+    else this.selected = registry.list()[0]?.id
+  }
+
+  current(): ProjectDefinition | undefined {
+    return this.selected ? this.registry.get(this.selected) : undefined
+  }
+
+  select(id: string): ProjectDefinition {
+    if (!this.registry.enabled(id)) throw new Error(`Project is not selectable: ${id}`)
+    const project = this.registry.require(id)
+    this.selected = id
+    return project
+  }
+}
