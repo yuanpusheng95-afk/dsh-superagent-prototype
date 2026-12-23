@@ -62,10 +62,10 @@ try {
     if (ids.has(layer.id)) throw new Error(`duplicate layer id: ${layer.id}`)
     ids.add(layer.id)
     if (layer.kind === 'host-command' && layer.status === 'active' && !layer.gateId) throw new Error(`active host-command layer ${layer.id} needs a gateId`)
+    if (layer.status === 'active' && layer.gateId && !packManifest.gates.some(gate => gate.id === layer.gateId)) throw new Error(`active layer ${layer.id} references unknown Environment Pack gate: ${layer.gateId}`)
     if (layer.kind !== 'host-command' && layer.kind !== 'manual-evidence' && !layer.recipe) throw new Error(`layer ${layer.id} needs a recipe`)
   }
-  const activeGateIds = plan.layers.filter(layer => layer.kind === 'host-command' && layer.status === 'active').map(layer => layer.gateId)
-  for (const gateId of activeGateIds) if (!packManifest.gates.some(gate => gate.id === gateId)) throw new Error(`active layer references unknown Environment Pack gate: ${gateId}`)
+  const activeGateIds = plan.layers.filter(layer => layer.status === 'active' && layer.gateId).map(layer => layer.gateId)
   for (const gate of packManifest.gates) if (!activeGateIds.includes(gate.id)) throw new Error(`Environment Pack gate ${gate.id} is not mapped to an active verification layer`)
   const planned = plan.layers.filter(layer => layer.status === 'planned').map(layer => layer.id)
   console.log(`verification-plan: v${plan.version} maps all ${activeGateIds.length} active gate(s); planned layers: ${planned.join(', ') || 'none'}`)

@@ -26,13 +26,13 @@ The schema supports `*`, `**` and `?` globs. The current Coding lane asset is `d
 | `repo-check` | active | ready, merge | always | Environment Pack gate |
 | `red-check` | active | ready, merge | changed test files | Environment Pack gate |
 | `break-check` | active | ready, merge | changed `src/` files | Environment Pack gate |
-| `web-ui-smoke` | planned | ready, release | `src/client/**` or `src/app/http.ts` | ego-browser recipe against isolated DSH Web |
+| `web-ui-smoke` | active gate | ready, release | `src/client/**` or `src/app/http.ts` | `ui-smoke-gate.mjs` → ego-browser recipe against isolated DSH Web |
 | `desktop-smoke` | planned | release, nightly | package, Cordis patch, runtime/session changes | packaged DeepSeek Harness app recipe |
 | `live-github-smoke` | planned | nightly | optional | dedicated test-repository flow |
 
-Active host-command layers still execute through the approved Environment Pack, not through a second duplicate command list. Planned E2E layers are explicit policy only until their isolated runners and evidence recorders are implemented.
+Active layers still execute through the approved Environment Pack, not through a second duplicate command list. `web-ui-smoke` is backed by the Environment Pack gate `web-ui-smoke`, whose `ui-smoke-gate.mjs` bridge consults this plan and skips unless the layer is selected. Planned E2E layers are explicit policy only until their isolated runners and evidence recorders are implemented.
 
-`scripts/install-coding-lane.mjs --check` validates that the plan has unique layer ids, every active host-command layer references an Environment Pack gate in the deployment manifest, every manifest gate is mapped to an active layer, and non-command layers name a recipe.
+`scripts/install-coding-lane.mjs --check` validates that the plan has unique layer ids, every active layer with a `gateId` references an Environment Pack gate in the deployment manifest, every manifest gate is mapped to an active layer, and non-command layers name a recipe.
 
 ## Boundary with the Environment Pack
 
@@ -53,7 +53,7 @@ The generic superagent core should not embed GitHub, Electron or browser checks.
 - writes `dsh-web-smoke-result.json` with tab expectations, observed markers, pass/fail, title, runner, start/finish time, commit and screenshot list (the tokenized login URL is never written);
 - terminates the test server and removes the temporary DSH_HOME.
 
-The harness does not touch the live DSH state, live profile cookies, owner GitHub token, or any external service. If the isolated server, browser script, any expected label or any tab marker fails, it exits non-zero. Console/network error capture is not in this first version. A successful run is recorded as a local UI smoke result, not as a host acceptance gate yet: the `web-ui-smoke` layer remains `planned` until its evidence is bound to a ticket/head and enforced by a runner.
+The harness does not touch the live DSH state, live profile cookies, owner GitHub token, or any external service. If the isolated server, browser script, any expected label or any tab marker fails, it exits non-zero. Console/network error capture is not in this first version. `scripts/ui-smoke-gate.mjs` bridges it into the host Environment Pack: when the Verification Plan selects `web-ui-smoke` for the changed paths, the gate installs/builds the checkout, runs this harness with the gate's base/head, and fails the acceptance if any check fails. When the plan does not select it, the gate exits successfully with an explicit skip message. Internal UI E2E artifacts stay in the gate's temporary directory and are summarized in the gate output; the default harness run still stores artifacts under `~/.dsh/state/superagent-prototype/e2e-artifacts/`.
 
 For a seeded Coding-lane run, pass a prepared state DB with `--seed-db <path>` (the harness copies it into the temporary stateDir). The harness reads the active Environment Pack and picks a merged Ticket that has an approved superagent review and verified acceptance covering every active gate; it then opens that Ticket row and checks the detail snapshot for `主机验收证据`, `总管审查` and all active gate ids, in addition to the four main tabs. The seed file is never modified. A suitable snapshot can be prepared by copying a state DB only when no ticket is active; the harness itself never resumes or mutates the source state.
 

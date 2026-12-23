@@ -42,9 +42,10 @@
       "kind": "browser-e2e",
       "phases": ["ready", "release"],
       "anyChangedPaths": ["src/client/**", "src/app/http.ts"],
+      "gateId": "web-ui-smoke",
       "recipe": "ego-browser/dsh-web-smoke",
       "required": true,
-      "status": "planned",
+      "status": "active",
       "evidence": ["screenshots", "tabDomMarkers", "ticketDetailMarkers", "reviewSection", "runnerMetadata", "screenshotsList"]
     },
     {
