@@ -8,6 +8,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
+import { selectVerificationLayers, VerificationPlanSchema } from '../src/verification/plan.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const REQUIRED_LABELS = ['简报', '工作', '来源', '标准与复盘']
@@ -134,6 +135,24 @@ async function main() {
   const args = process.argv.slice(2)
   const option = name => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined }
   const env = process.env
+  const git = gitArgs => spawnSync('git', ['-C', ROOT, ...gitArgs], { encoding: 'utf8' })
+  const head = git(['rev-parse', 'HEAD']).stdout.trim()
+  const expectedHead = option('--expected-head')
+  if (expectedHead && expectedHead !== head) throw new Error(`checked-out head ${head} does not match --expected-head ${expectedHead}`)
+  const dirty = git(['status', '--porcelain', '--untracked-files=normal']).stdout.split('\n').map(line => line.trim()).filter(Boolean)
+  if (expectedHead && dirty.length) throw new Error(`worktree is dirty; commit/stash before binding evidence to ${expectedHead}: ${dirty.slice(0, 5).join(', ')}`)
+  const planPath = option('--plan') || join(ROOT, 'deployments', 'superagent-prototype-coding-lane', 'verification-plan.json')
+  const plan = VerificationPlanSchema.parse(JSON.parse(readFileSync(planPath, 'utf8')))
+  const phase = option('--phase') || 'ready'
+  const base = option('--base')
+  let changedPaths = (option('--changed-paths') || '').split(',').map(path => path.trim()).filter(Boolean)
+  if (base) {
+    if (git(['rev-parse', '--verify', `${base}^{commit}`]).status !== 0) throw new Error(`--base is not a commit in this checkout: ${base}`)
+    const diff = git(['diff', '--name-only', `${base}...HEAD`])
+    if (diff.status !== 0) throw new Error(`could not diff base ${base}: ${diff.stderr}`)
+    changedPaths = diff.stdout.split('\n').map(path => path.trim()).filter(Boolean)
+  }
+  const selectedLayers = selectVerificationLayers(plan, { phase, changedPaths }).map(layer => ({ id: layer.id, kind: layer.kind, status: layer.status, required: layer.required }))
   const sourceProfile = option('--profile-dir')
     || (env.DSH_PROFILE_DIR ? join(dirname(env.DSH_PROFILE_DIR), 'web') : join(homedir(), '.dsh', 'profiles', 'web'))
   if (!existsSync(sourceProfile)) throw new Error(`source DSH web profile not found: ${sourceProfile}`)
@@ -192,11 +211,16 @@ async function main() {
     if (seed) snapshots.push(join(outDir, 'dsh-web-smoke-ticket.txt'))
     result.evidence = { gate: 'web-ui-smoke', runner: 'ego-browser', startedAt, finishedAt: new Date().toISOString(), commit,
       isolatedDshHome: true, liveStateUsed: false, seeded: Boolean(seedDb), seed, screenshots, snapshots, expectedLabels: REQUIRED_LABELS }
+    result.evidence.head = head
+    result.evidence.expectedHead = expectedHead ?? null
+    result.evidence.worktreeDirty = dirty
+    result.evidence.verificationPlan = { profile: plan.profile, phase, changedPaths, selectedLayers }
     writeFileSync(resultPath, JSON.stringify(result, null, 2) + '\n')
     if (!result.ok) throw new Error(`UI smoke failed: ${JSON.stringify(result)}`)
     console.log(`DSH Web UI smoke passed: ${result.labels.join(', ')}; tabs ${result.tabs.map(tab => `${tab.label}${tab.ok ? '✓' : '✗'}`).join(', ')} (title: ${result.title})`)
     console.log(`evidence: ${resultPath}`)
     console.log(`screenshots: ${screenshots.join(', ')}`)
+    console.log(`head: ${head}; plan phase ${phase}; selected: ${selectedLayers.map(layer => `${layer.id}${layer.status === 'planned' ? ' (planned)' : ''}`).join(', ') || 'none'}`)
     console.log('state: isolated temp DSH_HOME; live DSH state and credentials were not used')
   } finally {
     server?.kill('SIGTERM')

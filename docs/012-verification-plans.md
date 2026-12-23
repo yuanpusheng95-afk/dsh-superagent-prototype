@@ -57,6 +57,14 @@ The harness does not touch the live DSH state, live profile cookies, owner GitHu
 
 For a seeded Coding-lane run, pass a prepared state DB with `--seed-db <path>` (the harness copies it into the temporary stateDir). The harness reads the active Environment Pack and picks a merged Ticket that has an approved superagent review and verified acceptance covering every active gate; it then opens that Ticket row and checks the detail snapshot for `主机验收证据`, `总管审查` and all active gate ids, in addition to the four main tabs. The seed file is never modified. A suitable snapshot can be prepared by copying a state DB only when no ticket is active; the harness itself never resumes or mutates the source state.
 
+Evidence binding options:
+
+- `--expected-head <sha>` refuses to run unless the checkout HEAD matches; a dirty worktree is also refused when binding, so evidence describes a committed revision.
+- `--base <sha>` derives `changedPaths` from `git diff --name-only <base>...HEAD`; otherwise `--changed-paths a,b` may name them directly.
+- `--phase ready|merge|release|nightly` and `--plan <path>` select layers through `selectVerificationLayers` using the same schema as the rest of the plan tooling.
+
+The result manifest records `head`, `expectedHead`, `worktreeDirty`, and a `verificationPlan` object with the profile, phase, changed paths and selected layer ids/kinds/statuses. This is an evidence record; it is still not a replacement for environment-pack acceptance.
+
 ## Current status
 
 The schema, Coding lane manifest and isolated DSH Web UI smoke harness are implemented. The harness is operator-run (`pnpm test:e2e:web`) and not yet a required Environment Pack gate. Desktop and live-flow recipes remain `planned`; no planned layer is silently treated as passed.
