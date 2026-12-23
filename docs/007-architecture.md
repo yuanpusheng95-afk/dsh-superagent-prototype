@@ -456,6 +456,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/red-check.spec.ts` | Red-test file selection and assertion-failure parsing for the base-code regression check |
 | `tests/break-check.spec.ts` | Break-check mutation candidate selection from changed production lines and unified-diff parsing |
 | `tests/nightly-review.spec.ts` | The stage-1 nightly digest: merged work, review/gate rework signals and shared-file follow-up candidates |
+| `tests/nightly-reflect.spec.ts` | Nightly stage-2 reflection parsing, prompt construction and unapproved rule-candidate staging |
 | `tests/code-merge.spec.ts` | The evidence-gated merge reviewer guard: approval at the exact head, stale approvals, later change requests and missing votes |
 | `tests/environment-replay.spec.ts` | Real git detached-worktree replay of a gate against rejected and accepted commits, followed by approval |
 | `tests/service-script.spec.ts` | `scripts/dsh-superagent` against fake `ps`, `tmux` and `dsh` |

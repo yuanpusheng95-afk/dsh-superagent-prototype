@@ -1,0 +1,10 @@
+export function parseReflection(text: string): {
+  lessons: { title: string; text: string; evidence: string }[]
+  ruleCandidates: { id: string; title: string; text: string; rationale: string; caseIds: string[] }[]
+}
+export function buildReflectionPrompt(input: { digest: string; lessons: string; activeRules: { id: string; title: string; text: string }[]; cases: { id: string; kind: string; title: string }[] }): string
+export function stageRuleCandidates(db: import('node:sqlite').DatabaseSync, reflection: ReturnType<typeof parseReflection>, options?: { now?: string }): {
+  id: string; createdAt: string; updatedAt: string; title: string; rationale: string
+  proposal: { kind: 'rule'; rule: { id: string; title: string; text: string; enabled: boolean } }
+  caseIds: string[]; status: string; replay: { status: string; summary: string; results: unknown[] }
+}[]

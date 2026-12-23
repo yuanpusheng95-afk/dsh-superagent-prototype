@@ -119,8 +119,14 @@ Run it for a window with:
 node scripts/nightly-review.mjs --repo owner/name --since 2026-12-22T00:00:00Z
 ```
 
+Nightly stage 2 is `scripts/nightly-reflect.mjs`. It reads the stage-1 digest and `LESSONS.md`, asks a separate read-only analysis agent (the configured Codex CLI; not a merge or review authority) for a strict JSON reflection, and writes `nightly-reflect-<date>.json` plus a Markdown digest of proposed lessons and rule candidates. With `--stage-candidates` it stages those rule candidates as **proposed** Environment Pack candidates through the same store shape the panel uses; it never approves or activates a rule. A person still reviews the cited cases and approves; rule candidates remain governed by the existing candidate/replay/approval path:
+
+```sh
+node scripts/nightly-reflect.mjs --digest <nightly-YYYY-MM-DD.md> --stage-candidates
+```
+
 ## What this lane does not do yet
 
 - The red-test check runs only when a PR adds or changes test files; a production-code change with no test change is refused by the mechanical merge guard. Break-check automation covers the listed operator/unary/boolean-literal mutations on added production lines only; it is not a full mutation-testing engine.
-- Merge-scoped GitHub release provenance is automated. Semantic-version bumping and deployment/promotion of a built artifact are not implemented. Nightly review currently produces the stage-1 evidence digest only; it does not yet use an agent to synthesise lessons or automatically create/replay rule candidates for operator approval.
+- Merge-scoped GitHub release provenance is automated. Semantic-version bumping and deployment/promotion of a built artifact are not implemented. Nightly stage-2 reflection is an operator-run script; there is no built-in scheduler, and the analysis agent is off the review/merge trust path. Rule candidates it stages still require operator review and approval.
 - GitHub branch protection requires one independent approving review and the required status check `dsh/superagent-evidence`, but that status is a local evidence mirror posted by the same merge tool, not an independent GitHub CI workflow; the host/review evidence still relies on the same OS user.
