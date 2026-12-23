@@ -20,3 +20,12 @@ it('rejects invalid schedule fields', () => {
   expect(() => buildPlist({ ...base, hour: 24, minute: 0 })).toThrow('--hour must be an integer 0..23')
   expect(() => buildPlist({ ...base, hour: 3, minute: 60 })).toThrow('--minute must be an integer 0..59')
 })
+
+it('passes optional dedicated live-smoke repo and agent to the LaunchAgent environment', () => {
+  const base = { hour: 3, minute: 17, node: '/usr/local/bin/node', repo: 'acme/widgets', db: '/tmp/state/orchestrator.sqlite', outDir: '/tmp/out',
+    agentBin: '/usr/local/bin/codex', ghConfig: '/tmp/gh', logDir: '/tmp/out', path: '/usr/bin' }
+  const plist = buildPlist({ ...base, liveRepo: 'acme/smoke', liveAgent: 'agent-bot' })
+  expect(plist).toContain('<key>LIVE_GITHUB_SMOKE_REPO</key><string>acme/smoke</string>')
+  expect(plist).toContain('<key>LIVE_GITHUB_SMOKE_AGENT</key><string>agent-bot</string>')
+  expect(buildPlist(base)).not.toContain('LIVE_GITHUB_SMOKE_REPO')
+})

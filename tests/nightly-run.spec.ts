@@ -22,3 +22,13 @@ it('requires an explicit repository and date format', () => {
   expect(() => nightlyOptions([], {})).toThrow('SUPERAGENT_REPOSITORY is required')
   expect(() => nightlyOptions(['--repo', 'acme/widgets', '--date', 'today'], {})).toThrow('--date must be YYYY-MM-DD')
 })
+
+it('adds an optional live-github-smoke stage only when a dedicated repo and agent are both configured', () => {
+  const base = ['--repo', 'acme/widgets', '--db', '/tmp/state.sqlite', '--date', '2026-12-23', '--out-dir', '/tmp/out']
+  expect(nightlyCommands(nightlyOptions(base, {})).map(command => command.name)).not.toContain('live-github-smoke')
+  expect(() => nightlyOptions([...base, '--live-repo', 'acme/smoke'], {})).toThrow('--live-repo and --live-agent must be provided together')
+  const commands = nightlyCommands(nightlyOptions([...base, '--live-repo', 'acme/smoke', '--live-agent', 'agent-bot', '--live-timeout-seconds', '120'], {}))
+  const live = commands.find(command => command.name === 'live-github-smoke')
+  expect(live?.args).toEqual(expect.arrayContaining(['--repo', 'acme/smoke', '--agent', 'agent-bot', '--db', '/tmp/state.sqlite', '--out', '/tmp/out/live-github-smoke-2026-12-23.json', '--timeout-seconds', '120']))
+  expect(live?.timeoutMs).toBe(180_000)
+})

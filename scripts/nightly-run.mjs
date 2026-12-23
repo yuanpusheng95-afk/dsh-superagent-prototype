@@ -19,8 +19,13 @@ export function nightlyOptions(argv = process.argv.slice(2), env = process.env, 
   const outDir = option('--out-dir') || dirname(option('--out') || join(dirname(db), 'nightly', `nightly-${date}.md`))
   const repo = option('--repo') || env.SUPERAGENT_REPOSITORY
   if (!repo) throw new Error('--repo or SUPERAGENT_REPOSITORY is required')
+  const liveRepo = option('--live-repo') || env.LIVE_GITHUB_SMOKE_REPO
+  const liveAgent = option('--live-agent') || env.LIVE_GITHUB_SMOKE_AGENT
+  if (Boolean(liveRepo) !== Boolean(liveAgent)) throw new Error('--live-repo and --live-agent must be provided together')
+  const liveTimeoutSeconds = Number(option('--live-timeout-seconds') || 1800)
+  if (!Number.isFinite(liveTimeoutSeconds) || liveTimeoutSeconds <= 0) throw new Error('--live-timeout-seconds must be positive')
   return {
-    date, db, outDir, repo,
+    date, db, outDir, repo, liveRepo, liveAgent, liveTimeoutSeconds,
     digest: join(outDir, `nightly-${date}.md`),
     since: option('--since'), until: option('--until'), cutover: option('--cutover'),
     reflection: option('--reflection'), skipReflection: flag('--skip-reflection') || flag('--review-only'),
@@ -41,6 +46,9 @@ export function nightlyCommands(options) {
     if (options.reflection) reflect.push('--reflection', options.reflection)
     if (options.stageCandidates) reflect.push('--stage-candidates')
     commands.push({ name: 'reflection', args: reflect, timeoutMs: 420_000 })
+  }
+  if (options.liveRepo && options.liveAgent) {
+    commands.push({ name: 'live-github-smoke', args: [join(ROOT, 'scripts', 'live-github-smoke.mjs'), '--repo', options.liveRepo, '--agent', options.liveAgent, '--db', options.db, '--out', join(options.outDir, `live-github-smoke-${options.date}.json`), '--timeout-seconds', String(options.liveTimeoutSeconds)], timeoutMs: (options.liveTimeoutSeconds + 60) * 1000 })
   }
   return commands
 }

@@ -30,7 +30,7 @@ export function buildPlist(options) {
     <key>PATH</key><string>${XML(options.path)}</string>
     <key>NIGHTLY_AGENT_BIN</key><string>${XML(agentBin)}</string>
     <key>CODING_LANE_GH_CONFIG</key><string>${XML(ghConfig)}</string>
-    <key>SUPERAGENT_REPOSITORY</key><string>${XML(repo)}</string>
+    <key>SUPERAGENT_REPOSITORY</key><string>${XML(repo)}</string>${options.liveRepo ? `\n    <key>LIVE_GITHUB_SMOKE_REPO</key><string>${XML(options.liveRepo)}</string>\n    <key>LIVE_GITHUB_SMOKE_AGENT</key><string>${XML(options.liveAgent)}</string>` : ''}
   </dict>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>${hour}</integer><key>Minute</key><integer>${minute}</integer></dict>
   <key>RunAtLoad</key><false/>
@@ -52,7 +52,7 @@ function optionsFromArgv(argv = process.argv.slice(2), env = process.env) {
   const cleanPath = (env.PATH || '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin').split(':').filter(segment => segment && !segment.includes('/worker-bin')).join(':')
   return {
     action: argv.find(item => item === '--install' || item === '--uninstall' || item === '--check' || item === '--print') || '--check',
-    label: LABEL, repo, db, outDir, hour, minute,
+    label: LABEL, repo, db, outDir, hour, minute, liveRepo: option('--live-repo'), liveAgent: option('--live-agent'),
     plist: join(homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`),
     node: option('--node') || process.execPath,
     agentBin: option('--agent-bin') || env.NIGHTLY_AGENT_BIN || (existsSync(siblingCodex) ? siblingCodex : 'codex'),
