@@ -252,18 +252,28 @@ function match(table: Routes, method: string, segments: string[]) {
   }
   return undefined
 }
-export function registerHttp(ctx: Context, runtime: HttpHost): () => void {
+/** Management API base path for the single/default project or one project-scoped Runtime. */
+export function orchestratorBasePath(projectId?: string): string {
+  if (projectId === undefined || projectId === 'default') return '/orchestrator'
+  if (!/^[a-z][a-z0-9-]*$/.test(projectId)) throw new Error(`Invalid project id for HTTP scope: ${projectId}`)
+  return `/orchestrator/projects/${projectId}`
+}
+
+export function registerHttp(ctx: Context, runtime: HttpHost, options: { basePath?: string } = {}): () => void {
   if (ctx.webServer.host !== '127.0.0.1') throw new Error('Orchestrator management requires a loopback Web server')
+  const basePath = options.basePath ?? '/orchestrator'
+  if (!basePath.startsWith('/orchestrator') || basePath.includes('?') || basePath.endsWith('/')) throw new Error(`Invalid orchestrator base path: ${basePath}`)
+  const apiPrefix = `${basePath}/api/`
   const table = routes(runtime)
   const disposers = [
-    ctx.webServer.register({ kind: 'prefix', path: '/orchestrator', handler: async (req, res) => {
+    ctx.webServer.register({ kind: 'prefix', path: basePath, handler: async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
-      if (!url.pathname.startsWith('/orchestrator/api/')) { res.writeHead(404); res.end(); return }
+      if (!url.pathname.startsWith(apiPrefix)) { res.writeHead(404); res.end(); return }
       const port = ctx.webServer.port
       if (port === undefined || !sameOrigin(req, port)) { json(res, 403, { error: 'Same-origin management request required' }); return }
       try {
         await runtime.ready
-        const route = match(table, req.method ?? 'GET', url.pathname.slice('/orchestrator/api/'.length).split('/'))
+        const route = match(table, req.method ?? 'GET', url.pathname.slice(apiPrefix.length).split('/'))
         if (!route) throw new RouteError(404, 'Unknown operation')
         const query = Object.fromEntries(url.searchParams)
         json(res, 200, await route.run({ params: route.params as never, query, body: maxBytes => readBody(req, maxBytes) }))

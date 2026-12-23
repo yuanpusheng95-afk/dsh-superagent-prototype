@@ -24,6 +24,8 @@ The DSH plugin config now accepts `projects` entries (`id`, `name`, optional `re
 
 `WorkerQuota` is the shared capacity model for the future project runtimes: one FIFO budget across all projects, per-project usage for observability, idempotent releases and abortable waiters that never take a slot. It is not yet connected to the Executor's worker dispatch; wiring it into a global scheduler is a later step.
 
+`src/app/http.ts` now exposes `orchestratorBasePath(projectId?)` and `registerHttp(..., { basePath })`: the legacy/default project stays at `/orchestrator`, while a project Runtime can register its management API at `/orchestrator/projects/<id>/api/...`. The client still calls the default base path; the project switcher will make the base path project-aware when it is wired.
+
 This slice is intentionally side-effect free: it does not yet mount extra runtimes, register extra tools or expose a project switcher. The existing single-project runtime remains the active execution path until project-scoped runtime composition is implemented.
 
 ## Next integration steps
