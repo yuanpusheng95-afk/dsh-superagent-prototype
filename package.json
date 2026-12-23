@@ -52,7 +52,8 @@
     "check": "pnpm typecheck && pnpm test && pnpm build",
     "copy-review": "node scripts/copy-review-merge.mjs",
     "nightly:run": "node scripts/nightly-run.mjs",
-    "nightly:install": "node scripts/install-nightly.mjs"
+    "nightly:install": "node scripts/install-nightly.mjs",
+    "live-github-smoke": "node scripts/live-github-smoke.mjs"
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",

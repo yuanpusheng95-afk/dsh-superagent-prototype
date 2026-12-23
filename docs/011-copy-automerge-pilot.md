@@ -135,6 +135,8 @@ Nightly stage 2 is `scripts/nightly-reflect.mjs`. It reads the stage-1 digest an
 
 `scripts/install-nightly.mjs` installs a per-user macOS LaunchAgent (`local.dsh.superagent.nightly`) that runs `nightly-run.mjs` once a day (default 03:17 local time) with the configured repo, state DB and output directory. Its launchd environment uses absolute node/codex paths, the owner gh config (`CODING_LANE_GH_CONFIG`), and a PATH without the Worker shim directory. `--install`, `--check`, `--uninstall` and `--print` are supported; `--install` only schedules the read-only nightly report and proposed-candidate staging.
 
+`scripts/live-github-smoke.mjs` (`pnpm live-github-smoke -- --repo <dedicated-owner/name> --agent <agent-login> --db <dedicated-state.sqlite> --dry-run`) is the operator driver for a dedicated live test repository. Without `--dry-run` it creates one docs-only smoke Issue (unique `[live-smoke]` stamp), waits for an agent-authored PR linked to the Issue, and requires the README smoke marker, verified host acceptance and approved superagent review from the given state DB at that PR head, a merge commit containing the head, Issue closure, and the `releaseTagFor` merge-scoped Release. It refuses production-repo assumptions: repo and agent are explicit arguments, and it writes nothing to the repository except that single smoke Issue. The dedicated deployment must be configured to watch that repo; this script is not required until a dedicated repository and deployment are provided.
+
 ```sh
 node scripts/nightly-reflect.mjs --digest <nightly-YYYY-MM-DD.md> --stage-candidates
 ```
