@@ -69,6 +69,7 @@ Before merging, `code-merge` mirrors the recorded DSH superagent approval as a G
 - if that PR also changes production `src/` code, runs `scripts/break-check.mjs`: it mutates one added production expression at a time (comparison/boolean/arithmetic/bitwise operators, unary `!`, or boolean literals) and requires the changed tests to fail on at least one mutant (it skips cleanly when no supported mutation/test pair exists);
 - creates a temporary worktree at the reviewed head, fetches the latest main, merges main into it, and only then runs `pnpm install --frozen-lockfile --prefer-offline && pnpm check` — a failure or merge conflict in that merged result blocks the merge;
 - records the tested main SHA and refuses to merge if main advanced during that gate;
+- after confirming the merged commit includes the reviewed head as a parent, creates an idempotent merge-scoped GitHub Release (tag `dsh-<YYYYMMDD>-<merge-sha8>`) whose notes point back to the superagent review, host acceptance, tested main, PR and required status; release failure is logged but does not undo an already-confirmed merge;
 - re-reads host acceptance, superagent review, PR head and mergeability immediately before merging; any change fails closed, except that the expected pre-approval `blocked` state is accepted;
 - posts the mirrored `APPROVED` review (skipped if the repository owner already approved the exact head with the same superagent review marker);
 - merges with the reviewed head pinned in the GitHub merge API (`sha` parameter), retrying briefly if approval propagation delays the merge;
@@ -121,5 +122,5 @@ node scripts/nightly-review.mjs --repo owner/name --since 2026-12-22T00:00:00Z
 ## What this lane does not do yet
 
 - The red-test check runs only when a PR adds or changes test files; a production-code change with no test change is refused by the mechanical merge guard. Break-check automation covers the listed operator/unary/boolean-literal mutations on added production lines only; it is not a full mutation-testing engine.
-- Release automation is not implemented. Nightly review currently produces the stage-1 evidence digest only; it does not yet use an agent to synthesise lessons or automatically create/replay rule candidates for operator approval.
+- Merge-scoped GitHub release provenance is automated. Semantic-version bumping and deployment/promotion of a built artifact are not implemented. Nightly review currently produces the stage-1 evidence digest only; it does not yet use an agent to synthesise lessons or automatically create/replay rule candidates for operator approval.
 - GitHub branch protection requires one independent approving review and the required status check `dsh/superagent-evidence`, but that status is a local evidence mirror posted by the same merge tool, not an independent GitHub CI workflow; the host/review evidence still relies on the same OS user.

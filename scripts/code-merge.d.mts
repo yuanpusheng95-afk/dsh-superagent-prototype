@@ -7,6 +7,7 @@ export interface PullRequestReview {
 }
 export function outstandingChangeRequests(reviews: PullRequestReview[]): PullRequestReview[]
 export function mergeCommitIncludesHead(parents: readonly { sha?: string }[] | undefined, head: string): boolean
+export function releaseTagFor(sha: string, mergedAt?: string | null): string
 export function preMergeError(input: {
   state?: string
   draft?: boolean

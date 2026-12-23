@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mergeCommitIncludesHead, outstandingChangeRequests, preMergeError } from '../scripts/code-merge.mjs'
+import { mergeCommitIncludesHead, outstandingChangeRequests, preMergeError, releaseTagFor } from '../scripts/code-merge.mjs'
 
 const reviewer = 'human-reviewer'
 const head = 'a89a5ff51b7d673ebe3f9a22d1b0c68eaab9f47c'
@@ -13,6 +13,11 @@ describe('mechanical merge evidence guard', () => {
     expect(mergeCommitIncludesHead([{ sha: 'main-commit' }, { sha: 'other-head' }], head)).toBe(false)
     expect(mergeCommitIncludesHead([], head)).toBe(false)
     expect(mergeCommitIncludesHead(undefined, head)).toBe(false)
+  })
+
+  it('builds a stable merge-scoped release tag for provenance', () => {
+    expect(releaseTagFor('57024eb868720155fdcafa49452ac18602dd6a70', '2026-12-22T13:03:32Z')).toBe('dsh-20261222-57024eb8')
+    expect(releaseTagFor('abcdef0123456789', null)).toBe('dsh-unknown-date-abcdef01')
   })
 
   it('refuses missing superagent approval, a moved head, closure, dirty mergeability, or outstanding change requests', () => {

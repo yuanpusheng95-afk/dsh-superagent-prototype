@@ -41,6 +41,11 @@ export function outstandingChangeRequests(reviews) {
 export function mergeCommitIncludesHead(parents, head) {
   return Array.isArray(parents) && parents.some(parent => parent?.sha === head)
 }
+/** Unique, merge-scoped release tag used as release provenance for a verified merge. */
+export function releaseTagFor(sha, mergedAt) {
+  const date = String(mergedAt ?? '').slice(0, 10).replaceAll('-', '') || 'unknown-date'
+  return `dsh-${date}-${String(sha ?? '').slice(0, 8)}`
+}
 const TEST_FILE = /(?:^|\/)[^/]+\.(?:spec|test)\.(?:ts|tsx)$/
 const PRODUCTION_SOURCE = /^src\/(?:.*\/)?[^/]+\.(?:ts|tsx)$/
 
@@ -215,6 +220,20 @@ async function main() {
     }
     const mergeCommit = await json('GET', `/git/commits/${merged.sha}`)
     if (!mergeCommitIncludesHead(mergeCommit.parents, pr.head.sha)) throw new Error(`Merge commit ${merged.sha} does not include reviewed head ${pr.head.sha} as a parent`)
+    const releaseTag = releaseTagFor(merged.sha, mergedPr.merged_at)
+    try {
+      let exists = false
+      try { await json('GET', `/releases/tags/${releaseTag}`); exists = true }
+      catch (error) { if (!(error instanceof Error && /: 404 /.test(error.message))) throw error }
+      if (!exists) {
+        await json('POST', '/releases', { tag_name: releaseTag, target_commitish: merged.sha,
+          name: `DSH superagent merge ${merged.sha.slice(0, 8)}`, prerelease: false, draft: false, generate_release_notes: false,
+          body: `This is by an automated agent, not a human.\n\nRelease provenance for merged PR #${number}: ${pr.title}\n\n- Superagent review: \`${review.reviewId}\` (approved head \`${pr.head.sha}\`)\n- Host acceptance: \`${freshHost.acceptanceId}\`\n- Tested merge with main: \`${mainSha}\`\n- Merged commit: \`${merged.sha}\`\n- PR: https://github.com/${repo}/pull/${number}\n- Required status: \`${statusContext}\` = success\n- Gates: red-check, break-check and merged-result repository gate passed` })
+        console.log(`PR #${number}: created release ${releaseTag} at ${merged.sha}`)
+      }
+    } catch (error) {
+      console.error(`PR #${number} merged, but creating release provenance failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
     if (freshHost.sourceIssue && freshHost.sourceIssue !== number) {
       try {
         const issue = await json('GET', `/issues/${freshHost.sourceIssue}`)
