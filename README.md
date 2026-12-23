@@ -12,6 +12,8 @@ It is also a way of working with an agent: **take as little human attention as p
 
 For code changes, a Worker reports ready rather than merging. The host Environment Pack gate verifies the exact PR head, and the existing superagent reviews the change and records its decision in the Ticket/DSH panel. The host then runs the mechanical merge only when both the verified acceptance and a recorded approval match that head. `main` is branch-protected: it requires an independent approving GitHub review (mirrored from the superagent approval), dismisses stale approvals on new pushes, and blocks force-pushes and deletion.
 
+After a verified merge is confirmed, `code-merge` creates an idempotent, merge-scoped GitHub Release with tag `dsh-<YYYYMMDD>-<merge-sha8>` (the merge date and the first eight characters of the merge commit SHA). The release notes link the PR and record the superagent review, host acceptance, tested `main` SHA and required status. If release creation fails, the failure is logged and never undoes the already-confirmed merge.
+
 Shared tool primitives and schemas for the main and Worker Sessions are defined in [`src/app/tools/tool.ts`](src/app/tools/tool.ts).
 
 ## Setup
