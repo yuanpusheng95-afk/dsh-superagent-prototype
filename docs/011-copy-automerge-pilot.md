@@ -133,6 +133,8 @@ Nightly stage 2 is `scripts/nightly-reflect.mjs`. It reads the stage-1 digest an
 
 `scripts/nightly-run.mjs` (`pnpm nightly:run -- --repo <owner/name>`) is the scheduler-friendly wrapper for both stages. It runs the stage-1 digest, then stage-2 reflection with `--stage-candidates` (unless `--no-stage-candidates` or `--review-only` is passed), and writes a `nightly-run-<date>.json` manifest with per-stage exit codes, durations, and timeout state. It still leaves candidates `proposed`; a nightly run cannot approve or activate rules.
 
+`scripts/install-nightly.mjs` installs a per-user macOS LaunchAgent (`local.dsh.superagent.nightly`) that runs `nightly-run.mjs` once a day (default 03:17 local time) with the configured repo, state DB and output directory. Its launchd environment uses absolute node/codex paths, the owner gh config (`CODING_LANE_GH_CONFIG`), and a PATH without the Worker shim directory. `--install`, `--check`, `--uninstall` and `--print` are supported; `--install` only schedules the read-only nightly report and proposed-candidate staging.
+
 ```sh
 node scripts/nightly-reflect.mjs --digest <nightly-YYYY-MM-DD.md> --stage-candidates
 ```

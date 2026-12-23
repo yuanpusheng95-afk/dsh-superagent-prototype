@@ -51,7 +51,8 @@
     "test:e2e:web": "node scripts/dsh-web-smoke.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm build",
     "copy-review": "node scripts/copy-review-merge.mjs",
-    "nightly:run": "node scripts/nightly-run.mjs"
+    "nightly:run": "node scripts/nightly-run.mjs",
+    "nightly:install": "node scripts/install-nightly.mjs"
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
