@@ -67,4 +67,4 @@ The result manifest records `head`, `expectedHead`, `worktreeDirty`, and a `veri
 
 ## Current status
 
-The schema, Coding lane manifest and isolated DSH Web UI smoke harness are implemented. The harness is operator-run (`pnpm test:e2e:web`) and not yet a required Environment Pack gate. Desktop and live-flow recipes remain `planned`; no planned layer is silently treated as passed.
+The schema, Coding lane manifest, isolated DSH Web UI smoke harness and the plan-selective `web-ui-smoke` Environment Pack gate are implemented. The gate is now active in Environment Pack r10: Host acceptance runs the browser smoke only when the Verification Plan selects the layer from the change set, and skips it otherwise with an explicit gate message. The harness can also be run directly with `pnpm test:e2e:web`. Desktop and live-flow recipes remain `planned`; no planned layer is silently treated as passed.

@@ -18,6 +18,12 @@
       "name": "Break-check: changed tests detect mutations of added production operators",
       "command": "export CI=true PATH=\"/usr/local/bin:/usr/bin:/bin:/Users/zzsy/Library/pnpm:$PATH\"; base=$(git merge-base HEAD origin/main) && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS /Users/zzsy/Library/pnpm/pnpm install --frozen-lockfile --prefer-offline && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS node scripts/break-check.mjs --workdir . --base \"$base\" --head HEAD",
       "timeoutSeconds": 600
+    },
+    {
+      "id": "web-ui-smoke",
+      "name": "Web UI smoke: isolated DSH Web when Verification Plan selects it",
+      "command": "export CI=true PATH=\"/usr/local/bin:/usr/bin:/bin:/Users/zzsy/Library/pnpm:$PATH\"; base=$(git merge-base HEAD origin/main) && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS /Users/zzsy/Library/pnpm/pnpm install --frozen-lockfile --prefer-offline && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS node scripts/ui-smoke-gate.mjs --workdir . --base \"$base\" --head HEAD",
+      "timeoutSeconds": 600
     }
   ],
   "rules": [
@@ -75,6 +81,18 @@
       "gate": "break-check",
       "kind": "human_rework",
       "title": "Break-check replay control: tests ignore changed operator",
+      "expect": "fail"
+    },
+    {
+      "gate": "web-ui-smoke",
+      "kind": "human_accepted",
+      "title": "UI smoke gate replay control: non-UI change skips the gate",
+      "expect": "pass"
+    },
+    {
+      "gate": "web-ui-smoke",
+      "kind": "human_rework",
+      "title": "UI smoke gate replay control: broken Standards tab label is rejected",
       "expect": "fail"
     }
   ]
