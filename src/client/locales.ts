@@ -1035,7 +1035,7 @@ const TEXT = {
   'duty.noProposalHint': ['当新的返工值得变成规则或门禁时，候选会出现在这里。完整案例、回放和版本仍在环境工程页。', 'When rework is worth turning into a rule or gate, the proposal appears here. Full cases, replays and versions live in Environment engineering.'],
   'duty.activeGuards': ['正在保护 main · r{revision}', 'Protecting main · r{revision}'],
   'duty.noGuards': ['环境包还是空的。', 'The environment pack is empty.'],
-  'duty.recentReleases': ['最近发布', 'Recent releases'],
+  'duty.recentReleases': ['最近发布版本', 'Recent releases'],
   'duty.noReleases': ['还没有发布记录。', 'No releases yet.'],
   'duty.packSource.baseline': ['基线', 'Baseline'],
   'duty.packSource.candidate': ['候选批准', 'Candidate approved'],
