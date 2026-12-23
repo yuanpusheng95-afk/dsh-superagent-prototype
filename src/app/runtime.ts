@@ -70,7 +70,7 @@ import { runMechanicalMerge } from './merge-cli.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
 import type { SourceKind } from '../sources/kind.ts'
-import type { ProjectOption } from '../projects.ts'
+import type { ProjectOption, WorkerQuota } from '../projects.ts'
 import type { ResourceHost } from './resources.ts'
 import { mainTools, type MainToolsHost } from './tools/main.ts'
 import { executorTools, type ExecutorToolsHost } from './tools/executor.ts'
@@ -119,7 +119,7 @@ export class Runtime extends Service implements SourceHost {
   private readonly toolHost: MainToolsHost & ExecutorToolsHost
   /** Non-zero while a main-Session tool is executing an Engine command, suppressing self-triggered domain event notices. */
   private quiet = 0
-  constructor(ctx: Context, readonly machine: Machine, restart: () => void, options: { httpBasePath?: string; httpAliases?: readonly string[]; projectOptions?: readonly ProjectOption[] } = {}) {
+  constructor(ctx: Context, readonly machine: Machine, restart: () => void, options: { httpBasePath?: string; httpAliases?: readonly string[]; projectOptions?: readonly ProjectOption[]; workerQuota?: WorkerQuota } = {}) {
     super(ctx, 'orchestrator')
     this.httpBasePath = options.httpBasePath ?? '/orchestrator'
     this.httpAliases = options.httpAliases ?? []
@@ -171,7 +171,7 @@ export class Runtime extends Service implements SourceHost {
       const policyChanged: EngineForSettings['policyChanged'] = (from, to, effects) => { this.engine.policyChanged(from, to, effects) }
       this.settings = new Settings({ store, sources, engine: { policyChanged }, health: board, context: ctx, lifetime: this.lifetime, sessions,
         sourceHost: this, setup, requestPass: () => { this.passes.request() } })
-      this.executor = new DshExecutor({ context: ctx, get engine() { return runtime.engine }, store, effects, health: board.claim('worker'), machine,
+      this.executor = new DshExecutor({ context: ctx, get engine() { return runtime.engine }, store, effects, health: board.claim('worker'), machine, workerQuota: options.workerQuota,
         lifetime: this.lifetime, sessions, closing: () => this.closing(), paused: () => this.paused(), environment, sourceLink: link,
         repliedTo: trigger => repliedTo({ store, sources }, trigger) })
       this.assessor = new MasterAssessor({ get engine() { return runtime.engine }, commands, get deployment() { return setup.deployment }, effects,

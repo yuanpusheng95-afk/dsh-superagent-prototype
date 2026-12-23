@@ -4,6 +4,7 @@ import { latestAssignment, waitsForPerson, type Ticket, type Trigger } from '../
 import { Later } from '../src/app/effects.ts'
 import { reportRelay } from '../src/app/notices.ts'
 import { WorkerSlots, inputMessage, mandateInstructions, ticketExecution, transient, triggerMessage } from '../src/executor/dsh.ts'
+import { WorkerQuota } from '../src/projects.ts'
 import { SettingsSchema } from '../src/policy.ts'
 import { Commands } from '../src/infra/commands.ts'
 import { deferred, waitUntil } from './fixtures/async.ts'
@@ -879,6 +880,26 @@ describe('the Executor\'s parts', () => {
     expect(() => slots.reserve('t7', 'launch')).toThrow(Later)
     slots.reserve('t6', 'person')
     expect(slots.used()).toBe(4)
+  })
+  it('accounts running workers against one shared quota across projects and releases only after their worker ends', () => {
+    const quota = new WorkerQuota(1)
+    const runningA: string[] = [], runningB: string[] = []
+    const a = new WorkerSlots(() => runningA, () => 3, { quota, projectId: 'a' })
+    const b = new WorkerSlots(() => runningB, () => 3, { quota, projectId: 'b' })
+    a.reserve('t1', 'launch')
+    runningA.push('t1')
+    a.free('t1')
+    expect(quota.inUse).toBe(1)
+    expect(() => b.reserve('t2', 'launch')).toThrow('No shared worker slot is free')
+    runningA.splice(0, 1)
+    a.sync()
+    expect(quota.inUse).toBe(0)
+    b.reserve('t2', 'launch')
+    expect(quota.snapshot()).toEqual({ limit: 1, inUse: 1, waiting: 0, byProject: { b: 1 } })
+    runningB.push('t2')
+    b.free('t2')
+    b.releaseAll()
+    expect(quota.inUse).toBe(0)
   })
   it('words an assignment, and the limits an inferred mandate sets, from the ticket alone', () => {
     const settings = SettingsSchema.parse({ policy: { rules: [{ id: 'copy', name: 'Copy fixes', enabled: true,

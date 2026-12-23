@@ -42,6 +42,8 @@ Source plugins now poll every project context: the root Runtime exposes `context
 
 The panel header now renders `ProjectSwitcher` when more than one project is returned by `GET projects`. Selecting a project stores the id in local storage, switches the client API base path and reloads the panel so every view refetches from the selected project's Runtime. The default project clears the stored selection. The switcher is hidden for single-project deployments.
 
+The optional plugin config `globalWorkerQuota` creates one `WorkerQuota` shared by every project Runtime in the DSH process. `DshExecutor` passes it to `WorkerSlots`, which reserves a shared slot together with a start, retains it while the worker runs or settles its background work, and releases it when the turn/background work ends; `dispose()` releases any remaining reservations. Each project still applies its own `executor.maxWorkers` as a lower local limit.
+
 ## Next integration steps
 
 1. make deployment configuration accept either the legacy single `stateDir` or a `projects` list, mapping the legacy case to one project;

@@ -15,6 +15,7 @@ const absolute = (description: string) => s.string().pattern(/^\//).description(
 /** Plugin configuration of the dsh-superagent entry. Volatile fields apply without a restart because dsh-superagent reads them on each use; changing `stateDir` remounts the plugin. */
 export const Config = s.object({
   stateDir: absolute('Directory for the database, locks, worker shims, the agent\'s git configuration and, by default, the ticket directories.'),
+  globalWorkerQuota: s.number().min(1).max(64).step(1).description('Optional total concurrent Worker limit shared by all projects in this DSH process. Each project keeps its own maxWorkers setting as a lower local limit.'),
   projects: s.array(s.any()).default([]).description('Project registry objects ({ id, name, repository?, stateDir, enabled? }) validated by the project plan. The current runtime mounts only the selected project; the project supervisor will mount all enabled projects.'),
   activeProject: s.string().pattern(/^[a-z][a-z0-9-]*$/).description('Project id to mount now. Defaults to the first enabled project.'),
   promptMaxChars: s.number().min(LIMITS.promptMaxChars.min).max(LIMITS.promptMaxChars.max).step(1).default(100000)

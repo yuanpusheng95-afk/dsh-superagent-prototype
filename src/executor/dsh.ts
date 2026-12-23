@@ -18,6 +18,7 @@ import { WorktreeNameSchema } from '../app/assessment.ts'
 import { resultRelay } from '../app/notices.ts'
 import type { HealthEntry } from '../infra/health.ts'
 import { cancelled, collectJob, killJobs, runningJobs, stopBackground, stopSubagents, until, untilQuiet } from './background.ts'
+import type { WorkerQuota } from '../projects.ts'
 
 const now = (): string => new Date().toISOString()
 /** Returns the worker session ID (`worker-<ticketId>`) for a ticket. */
@@ -67,7 +68,9 @@ export interface ExecutorHost {
   readonly effects: Pick<Effects, 'enqueue' | 'handle'>
   /** The `worker` health entry, which reports whether background worker event handling failed. */
   readonly health: HealthEntry
-  readonly machine: Pick<Machine, 'stateDir'>
+  readonly machine: Pick<Machine, 'stateDir' | 'projectId'>
+  /** Optional shared worker-slot budget used across all project runtimes in this DSH process. */
+  readonly workerQuota?: WorkerQuota
   readonly lifetime: AbortSignal
   /** Session manager for worker sessions and for relaying worker reports to the main Session. */
   readonly sessions: Pick<Sessions, 'ensure' | 'prompt' | 'promptedId' | 'relay' | 'holds'>
@@ -171,15 +174,34 @@ export function inputMessage(input: TicketInput, trigger?: object): string | und
 export class WorkerSlots {
   /** Tickets currently holding a startup slot, mapped to whether the start is a launch, a wake, or a wake for a person's message. */
   private readonly starting = new Map<string, 'launch' | 'wake' | 'person'>()
+  /** Shared quota releases held by tickets that started under the global project budget. */
+  private readonly held = new Map<string, () => void>()
   /**
    * @param running - Returns the ticket IDs whose worker holds a slot (see `DshExecutor.running`).
    * @param max - Returns the configured maximum number of concurrent worker slots.
+   * @param shared - Optional cross-project WorkerQuota and the project this executor accounts to.
    */
-  constructor(private readonly running: () => string[], private readonly max: () => number) {}
+  constructor(private readonly running: () => string[], private readonly max: () => number,
+    private readonly shared?: { quota: WorkerQuota; projectId: string }) {}
+  /** Release quota slots for tickets whose run and startup both ended; retained slots cover running workers and their background work. */
+  sync(): void {
+    if (!this.shared) return
+    const active = new Set([...this.running(), ...this.starting.keys()])
+    for (const [ticketId, release] of [...this.held]) {
+      if (!active.has(ticketId)) { release(); this.held.delete(ticketId) }
+    }
+  }
+  /** Releases all shared quota reservations held by this executor (used during shutdown). */
+  releaseAll(): void {
+    for (const release of this.held.values()) release()
+    this.held.clear()
+    this.starting.clear()
+  }
   /** Number of slots currently in use across running workers and starting reservations. */
-  used(): number { return new Set([...this.running(), ...this.starting.keys()]).size }
+  used(): number { this.sync(); return new Set([...this.running(), ...this.starting.keys()]).size }
   /** How many launches may run concurrently: the slots not held by a running worker or a wake reservation. */
   launches(): number {
+    this.sync()
     const wakes = [...this.starting].flatMap(([ticketId, by]) => by !== 'launch' ? [ticketId] : [])
     return this.max() - new Set([...this.running(), ...wakes]).size
   }
@@ -191,11 +213,17 @@ export class WorkerSlots {
    */
   reserve(ticketId: string, by: 'launch' | 'wake' | 'person'): void {
     if (this.starting.has(ticketId)) return
+    this.sync()
     if (this.used() >= this.max() + (by === 'person' ? 1 : 0)) throw new Later('No worker slot is free')
+    if (this.shared && !this.held.has(ticketId) && !this.running().includes(ticketId)) {
+      const release = this.shared.quota.tryAcquire(this.shared.projectId)
+      if (!release) throw new Later('No shared worker slot is free')
+      this.held.set(ticketId, release)
+    }
     this.starting.set(ticketId, by)
   }
   /** Releases `ticketId`'s starting slot once its worker session is running or the launch/wake attempt has ended. */
-  free(ticketId: string): void { this.starting.delete(ticketId) }
+  free(ticketId: string): void { this.starting.delete(ticketId); this.sync() }
 }
 
 /**
@@ -227,7 +255,7 @@ export class DshExecutor implements Executor {
   /** Registers the `launch` and `delivery` effect handlers; both are held (concurrency limit 0) while processing is paused. */
   constructor(private readonly host: ExecutorHost) {
     this.slots = new WorkerSlots(() => host.store.tickets.open().filter(ticket => this.running(ticket)).map(ticket => ticket.id),
-      () => host.store.settings().executor.maxWorkers)
+      () => host.store.settings().executor.maxWorkers, host.workerQuota ? { quota: host.workerQuota, projectId: host.machine.projectId } : undefined)
     // Each launch reserves a worker slot so launches run concurrently while slots are free.
     host.effects.handle('launch', payload => this.launchQueued(payload), { limit: () => host.paused() ? 0 : this.slots.launches(),
       retry: [5000, 300_000] })
@@ -480,10 +508,13 @@ export class DshExecutor implements Executor {
       // A turn that starts ends the look at its worker's background work; the turn's own idle looks afresh.
       if (status === 'running') { this.settling.get(ticketOfSession(agent.id) ?? '')?.abort(); return }
       // The turn a stop of the worker's subagents woke and cancelled is no turn of the worker's.
-      if (status !== 'idle' || cancelled.delete(agent) || this.host.closing()) return
+      if (status !== 'idle' || cancelled.delete(agent) || this.host.closing()) { this.slots.sync(); return }
       const ticket = this.ticketOf(agent)
       const assignment = ticket && runningAssignment(ticket)
-      if (ticket && assignment && liveTicket(ticket)) void this.background(this.workerIdle(ticket, assignment, agent))
+      if (ticket && assignment && liveTicket(ticket)) {
+        const settled = () => { this.slots.sync() }
+        void this.background(this.workerIdle(ticket, assignment, agent)).then(settled, settled)
+      } else this.slots.sync()
     }))
     // A person's message typed into a worker's Session, which the ticket does not record.
     this.disposers.push(ctx.on('agent/inbox/claimed', ({ agent, message }) => {
@@ -515,6 +546,7 @@ export class DshExecutor implements Executor {
     for (const dispose of this.disposers.splice(0)) dispose()
     for (const timer of this.timers) clearTimeout(timer)
     this.timers.clear()
+    this.slots.releaseAll()
   }
   /**
    * Reconciles running and pending assignments across open tickets after a host restart: notifies Engine of interrupted
