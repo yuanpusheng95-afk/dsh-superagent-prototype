@@ -48,6 +48,7 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:e2e:web": "node scripts/dsh-web-smoke.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm build",
     "copy-review": "node scripts/copy-review-merge.mjs"
   },

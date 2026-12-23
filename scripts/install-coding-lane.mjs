@@ -52,6 +52,28 @@ try {
   db.close()
 }
 
+const planPath = join(assets, 'verification-plan.json')
+try {
+  const plan = JSON.parse(readFileSync(planPath, 'utf8'))
+  if (plan.version !== 1 || !Array.isArray(plan.layers) || plan.layers.length === 0) throw new Error('expected version 1 with a non-empty layers array')
+  const ids = new Set()
+  for (const layer of plan.layers) {
+    if (!layer || typeof layer.id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(layer.id)) throw new Error(`invalid layer id: ${String(layer?.id)}`)
+    if (ids.has(layer.id)) throw new Error(`duplicate layer id: ${layer.id}`)
+    ids.add(layer.id)
+    if (layer.kind === 'host-command' && layer.status === 'active' && !layer.gateId) throw new Error(`active host-command layer ${layer.id} needs a gateId`)
+    if (layer.kind !== 'host-command' && layer.kind !== 'manual-evidence' && !layer.recipe) throw new Error(`layer ${layer.id} needs a recipe`)
+  }
+  const activeGateIds = plan.layers.filter(layer => layer.kind === 'host-command' && layer.status === 'active').map(layer => layer.gateId)
+  for (const gateId of activeGateIds) if (!packManifest.gates.some(gate => gate.id === gateId)) throw new Error(`active layer references unknown Environment Pack gate: ${gateId}`)
+  for (const gate of packManifest.gates) if (!activeGateIds.includes(gate.id)) throw new Error(`Environment Pack gate ${gate.id} is not mapped to an active verification layer`)
+  const planned = plan.layers.filter(layer => layer.status === 'planned').map(layer => layer.id)
+  console.log(`verification-plan: v${plan.version} maps all ${activeGateIds.length} active gate(s); planned layers: ${planned.join(', ') || 'none'}`)
+} catch (error) {
+  failure = true
+  console.error(`verification-plan: ${error instanceof Error ? error.message : String(error)}`)
+}
+
 const wrapper = join(homedir(), '.local', 'bin', 'gh-merge')
 const content = `#!/bin/sh\n# Repo-managed superagent mechanical merge wrapper.\nexec /usr/local/bin/node "${join(root, 'scripts', 'gh-merge.mjs')}" "$@"\n`
 if (existsSync(wrapper) && readFileSync(wrapper, 'utf8') === content) console.log(`wrapper: ${wrapper} already matches`)

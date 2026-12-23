@@ -32,6 +32,8 @@ The schema supports `*`, `**` and `?` globs. The current Coding lane asset is `d
 
 Active host-command layers still execute through the approved Environment Pack, not through a second duplicate command list. Planned E2E layers are explicit policy only until their isolated runners and evidence recorders are implemented.
 
+`scripts/install-coding-lane.mjs --check` validates that the plan has unique layer ids, every active host-command layer references an Environment Pack gate in the deployment manifest, every manifest gate is mapped to an active layer, and non-command layers name a recipe.
+
 ## Boundary with the Environment Pack
 
 - **Environment Pack**: immutable gate/rule revisions, candidate replay, operator approval and rollback; the source of truth for commands that are enforced today.
@@ -40,6 +42,18 @@ Active host-command layers still execute through the approved Environment Pack, 
 
 The generic superagent core should not embed GitHub, Electron or browser checks. A future novel or other business Pack can supply its own plan with continuity, style, version-snapshot or human-review layers.
 
+## DSH Web UI smoke harness
+
+`scripts/dsh-web-smoke.mjs` (`pnpm test:e2e:web`) is the first browser E2E runner. It:
+
+- copies the local DSH `web` profile into a temporary `DSH_HOME` and adds this checkout's `dsh-superagent` bundle;
+- gives the plugin a temporary empty `stateDir`, disables GitHub/Feishu Sources, and starts an isolated DSH Web process on a random loopback port;
+- reads that process's tokenized login URL without printing it;
+- drives the real built UI with `ego-browser`, opens the Superagent panel, checks the visible labels `简报`, `工作`, `来源`, `标准与复盘`, and saves a full-page screenshot under `~/.dsh/state/superagent-prototype/e2e-artifacts/`;
+- terminates the test server and removes the temporary DSH_HOME.
+
+The harness does not touch the live DSH state, live profile cookies, owner GitHub token, or any external service. If the isolated server, browser script or any expected label fails, it exits non-zero. A successful run is recorded as a local UI smoke result, not as a host acceptance gate yet: the `web-ui-smoke` layer remains `planned` until its evidence is bound to a ticket/head and enforced by a runner.
+
 ## Current status
 
-The schema and Coding lane manifest are implemented and unit tested. Browser, desktop and live-flow recipes are declared as `planned`; no planned layer is silently treated as passed. The first E2E implementation target is an isolated DSH Web UI smoke runner.
+The schema, Coding lane manifest and isolated DSH Web UI smoke harness are implemented. The harness is operator-run (`pnpm test:e2e:web`) and not yet a required Environment Pack gate. Desktop and live-flow recipes remain `planned`; no planned layer is silently treated as passed.

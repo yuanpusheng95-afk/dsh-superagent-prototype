@@ -9,6 +9,9 @@ generic `teamDefaults` prompts so other deployments keep their existing policy u
 - `environment-pack.json`: the active Coding Environment Pack r9 gates (`repo-check`, `red-check`, `break-check`), engineering rules
   (`red-evidence-first`, `wait-for-superagent-review`, `regression-test-must-catch-change`), and replay controls. Gate/rule activation is never done by copying
   this file directly: create a candidate, replay a gate or review a rule, and approve it as operator.
+- `verification-plan.json`: the per-application verification policy mapped to phases and changed paths. Active
+  host-command layers must reference the approved Environment Pack gates; planned E2E layers are visible policy only
+  and never count as passed until their isolated runners record evidence.
 - `branch-protection.json`: the intended `main` protection: one approving review mirrored after superagent approval,
   stale-review dismissal, last-push approval, no force pushes/deletions, and the required commit status
   `dsh/superagent-evidence` posted by `code-merge` after the merged-result gate passes.
