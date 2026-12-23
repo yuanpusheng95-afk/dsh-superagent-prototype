@@ -36,7 +36,7 @@ The plugin entry constructs a `ProjectSupervisor` from every enabled project. Th
 
 Source plugins now poll every project context: the root Runtime exposes `contexts(kind)` and is given the secondary runtimes via `setSourcePeers`; GitHub and Feishu watchers start one polling loop per returned context. A peer Source kind is registered lazily in that peer's `SourceRegistry`. A client project switcher and shared `WorkerQuota` consumption by the Executor are still follow-up work.
 
-`tests/project-runtimes.spec.ts` is the first two-Runtime integration check: two fixture hosts have distinct stores, master Session ids and command clients, while the root host returns both Source contexts through `contexts(githubKind)`.
+`tests/project-runtimes.spec.ts` is the first two-Runtime integration check: two fixture hosts have distinct stores, master Session ids and command clients, while the root host returns both Source contexts through `contexts(githubKind)`. A second check mounts a Runtime inside `ctx.isolate('orchestrator')` of the same fixture Cordis context: it gets its own store, master Session id and commands, and is returned as the peer Source context. That second Runtime is mounted in setup-pending state because the fixture's fake subprocess answers are bound to the first temp directory; concurrent *configured* Sources and worker turns across projects still need a richer fixture and real DSH validation.
 
 ## Next integration steps
 
