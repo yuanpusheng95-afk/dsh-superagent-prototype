@@ -42,7 +42,7 @@ Read the numbered documents in order; each builds only on the ones before it.
 - [009 Coding Environment Pack](docs/009-coding-environment.md): host-enforced acceptance gates, evidence, cases, replay, approval and rollback
 - [010 Interface design](docs/010-interface-design.md): evidence-first visual direction and the Environment page design
 - [012 Verification plans](docs/012-verification-plans.md): per-application verification policy and planned browser/desktop/live evidence layers
-- [013 Desktop smoke isolation](docs/013-desktop-smoke-isolation.md): the required DSH Desktop userData contract and the planned CUA desktop-smoke flow
+- [013 Desktop smoke on the current instance](docs/013-desktop-smoke-isolation.md): Computer Use checks on the current packaged DSH Desktop app; no second app instance is started
 
 ## Development
 

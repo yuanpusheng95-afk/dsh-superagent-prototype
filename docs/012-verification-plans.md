@@ -27,7 +27,7 @@ The schema supports `*`, `**` and `?` globs. The current Coding lane asset is `d
 | `red-check` | active | ready, merge | changed test files | Environment Pack gate |
 | `break-check` | active | ready, merge | changed `src/` files | Environment Pack gate |
 | `web-ui-smoke` | active gate | ready, release | `src/client/**` or `src/app/http.ts` | `ui-smoke-gate.mjs` → ego-browser recipe against isolated DSH Web |
-| `desktop-smoke` | planned | release, nightly | package, Cordis patch, runtime/session changes | packaged DeepSeek Harness app recipe |
+| `desktop-smoke` | planned | release, nightly | package, Cordis patch, runtime/session changes | current packaged DSH Desktop app via Computer Use (no second instance) |
 | `live-github-smoke` | planned | nightly | optional | dedicated test-repository flow |
 
 Active layers still execute through the approved Environment Pack, not through a second duplicate command list. `web-ui-smoke` is backed by the Environment Pack gate `web-ui-smoke`, whose `ui-smoke-gate.mjs` bridge consults this plan and skips unless the layer is selected. Planned E2E layers are explicit policy only until their isolated runners and evidence recorders are implemented.

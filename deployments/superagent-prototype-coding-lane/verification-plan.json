@@ -50,14 +50,14 @@
     },
     {
       "id": "desktop-smoke",
-      "name": "Packaged DeepSeek Harness desktop smoke",
+      "name": "Current DeepSeek Harness desktop Computer Use smoke",
       "kind": "desktop-e2e",
       "phases": ["release", "nightly"],
       "anyChangedPaths": ["package.json", "cordis.patch.yml", "src/app/runtime.ts", "src/app/sessions.ts"],
-      "recipe": "dsh-desktop-smoke",
+      "recipe": "dsh-cua-current-desktop",
       "required": true,
       "status": "planned",
-      "evidence": ["appLog", "screenshots", "pluginLoaded", "restartPersistence"]
+      "evidence": ["screenshots", "axMarkers", "briefingMarkers", "environmentPackStatus"]
     },
     {
       "id": "live-github-smoke",
