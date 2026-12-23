@@ -1,0 +1,62 @@
+/** Multi-project configuration and stable scoped identifiers for one DSH superagent instance. */
+import { z } from 'zod'
+
+const Identifier = (label: string) => z.string().trim().min(1).max(64).regex(/^[a-z][a-z0-9-]*$/, `${label} must be lowercase letters, digits and hyphens, starting with a letter`)
+
+/** One independent repository workspace hosted by the same DSH process; each keeps its own state directory. */
+export const ProjectDefinitionSchema = z.object({
+  id: Identifier('Project id'),
+  name: z.string().trim().min(1).max(120),
+  repository: z.string().trim().regex(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?$/, 'repository must be owner/name').optional(),
+  stateDir: z.string().trim().min(1).max(1000).regex(/^\//, 'stateDir must be an absolute path'),
+  enabled: z.boolean().default(true),
+}).strict()
+export type ProjectDefinition = z.infer<typeof ProjectDefinitionSchema>
+
+/** Ordered project list; ids and state directories must be unique so two projects can never share or lock one store. */
+export const ProjectConfigSchema = z.array(ProjectDefinitionSchema).min(1).max(64).superRefine((projects, context) => {
+  const ids = new Set<string>()
+  const dirs = new Set<string>()
+  for (const [index, project] of projects.entries()) {
+    if (ids.has(project.id)) context.addIssue({ code: 'custom', path: [index, 'id'], message: `Duplicate project id: ${project.id}` })
+    if (dirs.has(project.stateDir)) context.addIssue({ code: 'custom', path: [index, 'stateDir'], message: `Two projects cannot share stateDir: ${project.stateDir}` })
+    ids.add(project.id)
+    dirs.add(project.stateDir)
+  }
+})
+export type ProjectConfig = z.infer<typeof ProjectConfigSchema>
+
+/** Stable namespace for project-scoped keys, tool arguments and event metadata. */
+export function projectScope(projectId: string, key: string): string {
+  return `project:${projectId}:${key}`
+}
+
+/** Read-only project registry used while runtimes still boot one project at a time. */
+export class ProjectRegistry {
+  private readonly projects: Map<string, ProjectDefinition>
+  private readonly definitions: ProjectDefinition[]
+
+  constructor(definitions: readonly z.input<typeof ProjectDefinitionSchema>[]) {
+    this.definitions = ProjectConfigSchema.parse(definitions).map(project => ({ ...project }))
+    this.projects = new Map(this.definitions.map(project => [project.id, project]))
+  }
+
+  list(includeDisabled = false): ProjectDefinition[] {
+    return this.definitions.filter(project => includeDisabled || project.enabled).map(project => ({ ...project }))
+  }
+
+  get(id: string): ProjectDefinition | undefined {
+    const project = this.projects.get(id)
+    return project ? { ...project } : undefined
+  }
+
+  require(id: string): ProjectDefinition {
+    const project = this.get(id)
+    if (!project) throw new Error(`Unknown project: ${id}`)
+    return project
+  }
+
+  enabled(id: string): boolean {
+    return this.projects.get(id)?.enabled === true
+  }
+}
