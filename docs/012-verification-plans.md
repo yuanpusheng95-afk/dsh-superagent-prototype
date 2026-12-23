@@ -49,10 +49,11 @@ The generic superagent core should not embed GitHub, Electron or browser checks.
 - copies the local DSH `web` profile into a temporary `DSH_HOME` and adds this checkout's `dsh-superagent` bundle;
 - gives the plugin a temporary empty `stateDir`, disables GitHub/Feishu Sources, and starts an isolated DSH Web process on a random loopback port;
 - reads that process's tokenized login URL without printing it;
-- drives the real built UI with `ego-browser`, opens the Superagent panel, checks the visible labels `简报`, `工作`, `来源`, `标准与复盘`, and saves a full-page screenshot under `~/.dsh/state/superagent-prototype/e2e-artifacts/`;
+- drives the real built UI with `ego-browser`, opens the Superagent panel, checks the visible labels `简报`, `工作`, `来源`, `标准与复盘`, clicks every tab and checks its expected empty-state DOM markers, and saves a full-page screenshot for each tab under `~/.dsh/state/superagent-prototype/e2e-artifacts/`;
+- writes `dsh-web-smoke-result.json` with tab expectations, observed markers, pass/fail, title, runner, start/finish time, commit and screenshot list (the tokenized login URL is never written);
 - terminates the test server and removes the temporary DSH_HOME.
 
-The harness does not touch the live DSH state, live profile cookies, owner GitHub token, or any external service. If the isolated server, browser script or any expected label fails, it exits non-zero. A successful run is recorded as a local UI smoke result, not as a host acceptance gate yet: the `web-ui-smoke` layer remains `planned` until its evidence is bound to a ticket/head and enforced by a runner.
+The harness does not touch the live DSH state, live profile cookies, owner GitHub token, or any external service. If the isolated server, browser script, any expected label or any tab marker fails, it exits non-zero. Console/network error capture is not in this first version. A successful run is recorded as a local UI smoke result, not as a host acceptance gate yet: the `web-ui-smoke` layer remains `planned` until its evidence is bound to a ticket/head and enforced by a runner.
 
 ## Current status
 

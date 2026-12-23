@@ -45,7 +45,7 @@
       "recipe": "ego-browser/dsh-web-smoke",
       "required": true,
       "status": "planned",
-      "evidence": ["screenshots", "consoleErrors", "networkErrors", "keyDomText"]
+      "evidence": ["screenshots", "tabDomMarkers", "runnerMetadata", "screenshotsList"]
     },
     {
       "id": "desktop-smoke",

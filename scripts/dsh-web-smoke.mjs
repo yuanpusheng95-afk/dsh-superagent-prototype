@@ -10,6 +10,11 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const REQUIRED_LABELS = ['简报', '工作', '来源', '标准与复盘']
+const TAB_CHECKS = [
+  { label: '工作', slug: 'work', markers: ['每件被授权的工作都有一个 Ticket', '还没有 Ticket'] },
+  { label: '来源', slug: 'sources', markers: ['没有已配置的来源。', '来源设置'] },
+  { label: '标准与复盘', slug: 'standards', markers: ['现在没有待决定的候选。', '环境包还是空的。'] },
+]
 
 function startServer({ dshHome, env }) {
   const bin = join(env.DSH_INSTALL_DIR, 'lib', 'bin.js')
@@ -33,32 +38,47 @@ function startServer({ dshHome, env }) {
   })
 }
 
-function egoScript({ url, screenshotPath, resultPath }) {
+function egoScript({ url, outDir, resultPath }) {
   return [
     `const url = ${JSON.stringify(url)};`,
-    `const screenshotPath = ${JSON.stringify(screenshotPath)};`,
+    `const outDir = ${JSON.stringify(outDir)};`,
     `const resultPath = ${JSON.stringify(resultPath)};`,
     'const fs = await import("node:fs/promises");',
+    'const path = await import("node:path");',
     'const task = await taskSpace("DSH superagent isolated Web UI smoke");',
     'const page = task.page("p1");',
-    'const result = { ok: false, labels: [], title: null, error: null };',
+    'const result = { ok: false, labels: [], tabs: [], title: null, error: null };',
+    'const wait = ms => new Promise(resolve => setTimeout(resolve, ms));',
+    'const closeOnboarding = async (timeout) => {',
+    '  try { await page.waitForSelector("loc=role:button[name=\'关闭\']", { state: "visible", timeout }); await page.click("loc=role:button[name=\'关闭\']"); await wait(300); } catch {}',
+    '};',
     'try {',
     '  await page.goto(url, { timeout: 30000 });',
     '  await page.waitForLoadState("load");',
     '  await page.waitForSelector("loc=role:button[name=\'Superagent\']", { state: "visible", timeout: 15000 });',
+    '  await wait(700);',
+    '  await closeOnboarding(2500);',
     '  await page.click("loc=role:button[name=\'Superagent\']");',
-    '  await new Promise(resolve => setTimeout(resolve, 1000));',
-    '  try {',
-    '    await page.waitForSelector("loc=role:button[name=\'关闭\']", { state: "visible", timeout: 2500 });',
-    '    await page.click("loc=role:button[name=\'关闭\']");',
-    '    await new Promise(resolve => setTimeout(resolve, 300));',
-    '  } catch {}',
+    '  await wait(900);',
+    '  await closeOnboarding(1500);',
     '  const snapshot = await page.snapshot({ scope: "full_page" });',
     '  if (snapshot.includes(\'dialog "开始使用"\')) throw new Error("onboarding dialog is still blocking the Superagent panel");',
     '  result.labels = ' + JSON.stringify(REQUIRED_LABELS) + '.filter(label => snapshot.includes(label));',
     '  result.title = await page.title();',
-    '  await page.screenshot({ path: screenshotPath, fullPage: true });',
-    '  result.ok = ' + JSON.stringify(REQUIRED_LABELS) + '.every(label => result.labels.includes(label));',
+    '  const overviewMarkers = ["过去 24 小时", "Superagent 接收了"];',
+    '  const overview = { label: "简报", slug: "briefing", expected: overviewMarkers, present: overviewMarkers.filter(marker => snapshot.includes(marker)) };',
+    '  overview.ok = overview.present.length === overviewMarkers.length;',
+    '  result.tabs.push(overview);',
+    '  await page.screenshot({ path: path.join(outDir, "dsh-web-smoke-briefing.png"), fullPage: true });',
+    '  for (const check of ' + JSON.stringify(TAB_CHECKS) + ') {',
+    '    await page.click(`loc=role:button[name="${check.label}"]`);',
+    '    await wait(600);',
+    '    const tabSnapshot = await page.snapshot({ scope: "full_page" });',
+    '    const present = check.markers.filter(marker => tabSnapshot.includes(marker));',
+    '    result.tabs.push({ label: check.label, slug: check.slug, expected: check.markers, present, ok: present.length === check.markers.length });',
+    '    await page.screenshot({ path: path.join(outDir, `dsh-web-smoke-${check.slug}.png`), fullPage: true });',
+    '  }',
+    '  result.ok = ' + JSON.stringify(REQUIRED_LABELS) + '.every(label => result.labels.includes(label)) && result.tabs.every(tab => tab.ok);',
     '} catch (error) { result.error = String(error?.message ?? error); }',
     'finally {',
     '  await fs.writeFile(resultPath, JSON.stringify(result));',
@@ -109,15 +129,21 @@ async function main() {
     const started = await startServer({ dshHome, env: { ...env, DSH_PROFILE_DIR: profile } })
     server = started.child
     const resultPath = join(outDir, 'dsh-web-smoke-result.json')
-    const screenshotPath = join(outDir, 'dsh-web-smoke.png')
-    const script = egoScript({ url: started.url, screenshotPath, resultPath })
+    const startedAt = new Date().toISOString()
+    const script = egoScript({ url: started.url, outDir, resultPath })
     const run = spawnSync(ego, ['nodejs'], { input: script, encoding: 'utf8', timeout: 90_000, env })
     if (run.status !== 0) throw new Error(`ego-browser smoke script failed (exit ${run.status}). ${(run.stderr || '').slice(-1000)}`)
     if (!existsSync(resultPath)) throw new Error('ego-browser smoke script did not write a result')
     const result = JSON.parse(readFileSync(resultPath, 'utf8'))
+    const commit = spawnSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim()
+    const screenshots = ['briefing', ...TAB_CHECKS.map(tab => tab.slug)].map(slug => join(outDir, `dsh-web-smoke-${slug}.png`)).filter(path => existsSync(path))
+    result.evidence = { gate: 'web-ui-smoke', runner: 'ego-browser', startedAt, finishedAt: new Date().toISOString(), commit,
+      isolatedDshHome: true, liveStateUsed: false, screenshots, expectedLabels: REQUIRED_LABELS }
+    writeFileSync(resultPath, JSON.stringify(result, null, 2) + '\n')
     if (!result.ok) throw new Error(`UI smoke failed: ${JSON.stringify(result)}`)
-    console.log(`DSH Web UI smoke passed: ${result.labels.join(', ')} (title: ${result.title})`)
-    console.log(`screenshot: ${screenshotPath}`)
+    console.log(`DSH Web UI smoke passed: ${result.labels.join(', ')}; tabs ${result.tabs.map(tab => `${tab.label}${tab.ok ? '✓' : '✗'}`).join(', ')} (title: ${result.title})`)
+    console.log(`evidence: ${resultPath}`)
+    console.log(`screenshots: ${screenshots.join(', ')}`)
     console.log('state: isolated temp DSH_HOME; live DSH state and credentials were not used')
   } finally {
     server?.kill('SIGTERM')
