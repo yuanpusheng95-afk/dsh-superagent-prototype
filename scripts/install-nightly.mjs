@@ -48,13 +48,14 @@ function optionsFromArgv(argv = process.argv.slice(2), env = process.env) {
   const repo = option('--repo') || env.SUPERAGENT_REPOSITORY
   if (!repo) throw new Error('--repo or SUPERAGENT_REPOSITORY is required')
   const hour = Number(option('--hour') ?? 3), minute = Number(option('--minute') ?? 17)
+  const siblingCodex = join(dirname(process.execPath), 'codex')
   const cleanPath = (env.PATH || '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin').split(':').filter(segment => segment && !segment.includes('/worker-bin')).join(':')
   return {
     action: argv.find(item => item === '--install' || item === '--uninstall' || item === '--check' || item === '--print') || '--check',
     label: LABEL, repo, db, outDir, hour, minute,
     plist: join(homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`),
     node: option('--node') || process.execPath,
-    agentBin: option('--agent-bin') || env.NIGHTLY_AGENT_BIN || join(homedir(), '.nvm', 'versions', 'node', process.versions.node, 'bin', 'codex'),
+    agentBin: option('--agent-bin') || env.NIGHTLY_AGENT_BIN || (existsSync(siblingCodex) ? siblingCodex : 'codex'),
     ghConfig: resolve(option('--gh-config') || env.CODING_LANE_GH_CONFIG || join(homedir(), '.config', 'gh')),
     logDir: outDir, path: cleanPath,
   }
