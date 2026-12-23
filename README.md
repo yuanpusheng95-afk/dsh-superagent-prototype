@@ -14,6 +14,8 @@ For code changes, a Worker reports ready rather than merging. The host Environme
 
 After a verified merge is confirmed, `code-merge` creates an idempotent, merge-scoped GitHub Release with tag `dsh-<YYYYMMDD>-<merge-sha8>` (the merge date and the first eight characters of the merge commit SHA). The release notes link the PR and record the superagent review, host acceptance, tested `main` SHA and required status. If release creation fails, the failure is logged and never undoes the already-confirmed merge.
 
+Worker Sessions run in the DSH `workspace-write` sandbox and may write only their ticket worktree (plus the shared Git directory needed for commits and pushes), while the superagent host keeps broader access for host gates and merge tools.
+
 Shared tool primitives and schemas for the main and Worker Sessions are defined in [`src/app/tools/tool.ts`](src/app/tools/tool.ts).
 
 ## Setup
