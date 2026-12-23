@@ -15,6 +15,8 @@ export async function runMechanicalMerge(input: {
   prNumber: number
   head: string
   repo: string
+  /** The host's isolated superagent SQLite state; the merge CLI must verify the same evidence store, not the live default. */
+  stateDb?: string
   cwd?: string
   timeoutMs?: number
 }): Promise<MechanicalMergeResult> {
@@ -22,7 +24,7 @@ export async function runMechanicalMerge(input: {
   if (!existsSync(cli)) return { merged: false, exitCode: null, signal: null, output: '', error: `merge CLI not found: ${cli}` }
   return await new Promise(resolve => {
     const child = spawn(cli, ['pr', 'merge', String(input.prNumber), '--auto', '--merge', '--match-head-commit', input.head, '--repo', input.repo], {
-      cwd: input.cwd, env: { ...process.env, CI: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
+      cwd: input.cwd, env: { ...process.env, CI: '1', ...(input.stateDb ? { GH_MERGE_STATE_DB: input.stateDb } : {}) }, stdio: ['ignore', 'pipe', 'pipe'],
     })
     let output = ''
     const add = (chunk: unknown) => { if (output.length < 2_000_000) output += String(chunk) }

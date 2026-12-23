@@ -5,6 +5,7 @@ it('builds a docs-only smoke issue with a unique marker', () => {
   const issue = liveSmokeIssue({ stamp: '20261223T120000', agent: 'agent-bot', repo: 'acme/widgets' })
   expect(issue.title).toBe('[live-smoke] README smoke 20261223T120000')
   expect(issue.body).toContain('README.md')
+  expect(issue.body).toContain('@agent-bot')
   expect(issue.body).toContain('Live smoke 20261223T120000')
   expect(issue.marker).toBe('<!-- dsh-live-smoke:20261223T120000 -->')
   expect(issue.labels).toEqual(['dsh-live-smoke'])

@@ -196,7 +196,7 @@ export class Runtime extends Service implements SourceHost {
         get setupProblem() { return setup.problem }, get feishuProblem() { return setup.feishuProblem }, receive: trigger => passes.receive(trigger) }
       this.toolHost = { context: ctx, engine, store, prompts, sessions, settings: this.settings, assessor, resources, commands,
         acceptance: pack,
-        mergePull: input => runMechanicalMerge({ ...input, repo: setup.deployment.repository,
+        mergePull: input => runMechanicalMerge({ ...input, repo: setup.deployment.repository, stateDb: join(machine.stateDir, 'orchestrator.sqlite'),
           ...(process.env.DSH_SUPERAGENT_MERGE_CLI ? { cli: process.env.DSH_SUPERAGENT_MERGE_CLI } : {}) }),
         get github() { return runtime.context({ kind: 'github', health: ['github'] }) },
         requestPass: () => { passes.request() }, sendReplies: () => outbox.sent(),

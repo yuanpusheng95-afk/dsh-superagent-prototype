@@ -22,3 +22,14 @@ it('fails closed when the merge CLI is missing', async () => {
   await expect(runMechanicalMerge({ cli: '/definitely/missing/gh-merge', prNumber: 1, head: 'a'.repeat(40), repo: 'acme/widgets' }))
     .resolves.toMatchObject({ merged: false, exitCode: null, error: expect.stringContaining('not found') })
 })
+
+it('passes the isolated state database to the merge CLI', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-merge-cli-'))
+  try {
+    const show = join(dir, 'show-state.sh')
+    writeFileSync(show, '#!/bin/sh\nprintf "%s" "$GH_MERGE_STATE_DB"\n')
+    chmodSync(show, 0o755)
+    await expect(runMechanicalMerge({ cli: show, prNumber: 15, head: 'a'.repeat(40), repo: 'acme/widgets', stateDb: '/tmp/isolated-state/orchestrator.sqlite' }))
+      .resolves.toMatchObject({ merged: true, exitCode: 0, output: '/tmp/isolated-state/orchestrator.sqlite' })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

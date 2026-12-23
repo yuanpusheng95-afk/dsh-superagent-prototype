@@ -15,7 +15,7 @@ export function liveSmokeIssue({ stamp, agent, repo }) {
   const marker = `<!-- ${LIVE_SMOKE_LABEL}:${stamp} -->`
   return {
     title: `[live-smoke] README smoke ${stamp}`,
-    body: `This is a docs-only live smoke request from the owner.\n\nIn README.md, under a new "## Live smoke" heading, add exactly this line:\n\n\`Live smoke ${stamp}\`\n\nDo not change any other files or behavior. Run the normal checks and open a PR; wait for host verification and review.`,
+    body: `@${agent ?? 'agent'} This is a docs-only live smoke request from the owner.\n\nIn README.md, under a new "## Live smoke" heading, add exactly this line:\n\n\`Live smoke ${stamp}\`\n\nDo not change any other files or behavior. Run the normal checks and open a PR; wait for host verification and review.`,
     labels: [LIVE_SMOKE_LABEL],
     marker,
     ...(agent ? { assignee: agent } : {}),
@@ -82,28 +82,36 @@ export async function runLiveSmoke(options, { api = client(options.repo), now = 
   }
   if (!issue?.number) throw new Error('GitHub did not return an issue number')
   const deadline = now() + options.timeoutSeconds * 1000
+  const read = async path => {
+    for (;;) {
+      try { return await api('GET', path) } catch (error) {
+        if (now() > deadline || !/fetch failed|HTTP 5\d\d|HTTP 429/.test(String(error?.message ?? error))) throw error
+        await pause(options.pollSeconds * 1000)
+      }
+    }
+  }
   let pr
   for (;;) {
-    const pulls = (await api('GET', `/repos/${options.repo}/pulls?state=all&sort=created&direction=desc&per_page=100`)).data
-    const events = (await api('GET', `/repos/${options.repo}/issues/${issue.number}/timeline?per_page=100`)).data
+    const pulls = (await read(`/repos/${options.repo}/pulls?state=all&sort=created&direction=desc&per_page=100`)).data
+    const events = (await read(`/repos/${options.repo}/issues/${issue.number}/timeline?per_page=100`)).data
     pr = findLinkedPr(events, pulls, issue.number, options.agent, startedAt)
     if (pr) break
     if (now() > deadline) throw new Error(`timed out waiting for an agent-authored PR linked to issue #${issue.number}`)
     await pause(options.pollSeconds * 1000)
   }
   for (;;) {
-    pr = (await api('GET', `/repos/${options.repo}/pulls/${pr.number}`)).data
+    pr = (await read(`/repos/${options.repo}/pulls/${pr.number}`)).data
     if (pr.state === 'closed' && pr.merged_at) break
     if (pr.state === 'closed' && !pr.merged_at) throw new Error(`live smoke PR #${pr.number} closed without merge`)
     if (now() > deadline) throw new Error(`timed out waiting for PR #${pr.number} to merge`)
     await pause(options.pollSeconds * 1000)
   }
   if (pr.user?.login !== options.agent) throw new Error(`PR #${pr.number} author ${pr.user?.login} != expected agent ${options.agent}`)
-  const files = (await api('GET', `/repos/${options.repo}/pulls/${pr.number}/files?per_page=100`)).data
+  const files = (await read(`/repos/${options.repo}/pulls/${pr.number}/files?per_page=100`)).data
   if (!files.some(file => file.filename === 'README.md' && String(file.patch ?? '').includes('Live smoke '))) throw new Error(`PR #${pr.number} did not change README.md with the smoke marker`)
-  const mergeCommit = (await api('GET', `/repos/${options.repo}/commits/${pr.merge_commit_sha}`)).data
+  const mergeCommit = (await read(`/repos/${options.repo}/commits/${pr.merge_commit_sha}`)).data
   if (!mergeCommit.parents?.some(parent => parent.sha === pr.head.sha)) throw new Error(`merge commit ${pr.merge_commit_sha} does not include reviewed head ${pr.head.sha}`)
-  const closedIssue = (await api('GET', `/repos/${options.repo}/issues/${issue.number}`)).data
+  const closedIssue = (await read(`/repos/${options.repo}/issues/${issue.number}`)).data
   if (closedIssue.state !== 'closed') throw new Error(`Issue #${issue.number} was not closed`)
   const acceptance = checkHostAcceptance({ prNumber: pr.number, head: pr.head.sha, dbPath: options.db })
   if (!acceptance.verified) throw new Error(`local host acceptance failed: ${acceptance.reason}`)
@@ -112,7 +120,7 @@ export async function runLiveSmoke(options, { api = client(options.repo), now = 
   const tag = releaseTagFor(pr.merge_commit_sha, pr.merged_at)
   let release
   for (;;) {
-    try { release = (await api('GET', `/repos/${options.repo}/releases/tags/${tag}`)).data; break } catch (error) {
+    try { release = (await read(`/repos/${options.repo}/releases/tags/${tag}`)).data; break } catch (error) {
       if (now() > deadline) throw new Error(`release ${tag} not found: ${error.message}`)
       await pause(options.pollSeconds * 1000)
     }
