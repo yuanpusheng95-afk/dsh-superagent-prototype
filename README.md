@@ -41,6 +41,7 @@ Read the numbered documents in order; each builds only on the ones before it.
 - [008 Cookbook](docs/008-cookbook.md): adding a Source
 - [009 Coding Environment Pack](docs/009-coding-environment.md): host-enforced acceptance gates, evidence, cases, replay, approval and rollback
 - [010 Interface design](docs/010-interface-design.md): evidence-first visual direction and the Environment page design
+- [012 Verification plans](docs/012-verification-plans.md): per-application verification policy and planned browser/desktop/live evidence layers
 
 ## Development
 

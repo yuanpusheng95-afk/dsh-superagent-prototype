@@ -359,6 +359,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/executor/background.ts` | A worker's background work in DeepSeek Harness, the shell jobs its Session owns (`ctx.jobs`) and its subagents (`ctx.subagents`): `runningJobs`, `untilQuiet`, `killJobs`, `collectJobs`, `stopSubagents`, `stopBackground`, `until`, and `cancelled`, the workers whose turn a stop of their subagents cancelled |
 | `src/environment/engine.ts` | `EnvironmentPack`: host verification of ready claims against committed worktrees, acceptance evidence and case capture, and replay/approve/reject/rollback of environment candidates |
 | `src/environment/model.ts` | Coding Environment Pack schemas and records: gate definitions, acceptance evidence, rules, cases, candidates and replay results |
+| `src/verification/plan.ts` | Per-application verification plans: layer schema, path/phase selection, and planned-vs-active policy |
 | `src/infra/commands.ts` | `Commands`, the CLI transport: `run`; `api` and `pages`, limited to the configured repository and validated; `lark` as the bot; `git`. `CliError` carries the code a command's output reports, such as a GitHub HTTP status, and a command that prints nothing fails with how it ended, never with its arguments; `validItems` skips and counts the malformed items of a list |
 | `src/infra/environment.ts` | The agent's process environment: command shims, the git configuration and credential helper, `runAsWorker`, and the checks of the environment and of a Ticket's directory |
 | `src/infra/paths.ts` | The package's root, where packaged files are |
@@ -449,6 +450,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/panel-duty.spec.tsx` | The Duty Desk over the fake management API: overview decision brief, ticket dossier evidence, work, sources, standards approval, and opening the real main Session |
 | `tests/copy-review-merge.spec.ts` | The deterministic copy-fix reviewer: exact Issue-template parsing and its one-literal-substitution verification |
 | `tests/reviews.spec.ts` | The superagent review record: head-bound schema and latest-review-for-head selection |
+| `tests/verification-plan.spec.ts` | Verification plan schema, phase/path selection, planned required layers and glob matching |
 | `tests/superagent-review-tool.spec.ts` | The main-session `orchestrator_review` tool: request_changes note delivery and head/host mismatch refusal |
 | `tests/superagent-review-runtime.spec.ts` | Runtime integration: a request_changes verdict records evidence and leaves a resumable Worker note |
 | `tests/host-gate.spec.ts` | The merge-side host-acceptance evidence guard: exact PR, head, active gate set and commands |

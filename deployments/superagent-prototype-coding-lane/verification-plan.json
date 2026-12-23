@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "profile": "dsh-superagent-coding-lane",
+  "description": "Verification contract for the local DSH Coding lane. Active host-command layers reference Environment Pack gates; E2E layers are declared policy and remain planned until their isolated runners exist.",
+  "layers": [
+    {
+      "id": "repo-check",
+      "name": "Repository check",
+      "kind": "host-command",
+      "phases": ["ready", "merge"],
+      "gateId": "repo-check",
+      "required": true,
+      "status": "active",
+      "evidence": ["exitCode", "stdoutTail", "stderrTail", "durationMs"]
+    },
+    {
+      "id": "red-check",
+      "name": "Changed tests fail on base",
+      "kind": "host-command",
+      "phases": ["ready", "merge"],
+      "anyChangedPaths": ["**/*.spec.ts", "**/*.spec.tsx", "**/*.test.ts", "**/*.test.tsx"],
+      "gateId": "red-check",
+      "required": true,
+      "status": "active",
+      "evidence": ["baseCommit", "realTestFailures", "changedTests"]
+    },
+    {
+      "id": "break-check",
+      "name": "Changed tests detect production mutations",
+      "kind": "host-command",
+      "phases": ["ready", "merge"],
+      "anyChangedPaths": ["src/**/*.ts", "src/**/*.tsx"],
+      "alsoAnyChangedPaths": ["**/*.spec.ts", "**/*.spec.tsx", "**/*.test.ts", "**/*.test.tsx"],
+      "gateId": "break-check",
+      "required": true,
+      "status": "active",
+      "evidence": ["mutant", "mutationResult", "changedTests"]
+    },
+    {
+      "id": "web-ui-smoke",
+      "name": "Isolated DSH Web UI smoke",
+      "kind": "browser-e2e",
+      "phases": ["ready", "release"],
+      "anyChangedPaths": ["src/client/**", "src/app/http.ts"],
+      "recipe": "ego-browser/dsh-web-smoke",
+      "required": true,
+      "status": "planned",
+      "evidence": ["screenshots", "consoleErrors", "networkErrors", "keyDomText"]
+    },
+    {
+      "id": "desktop-smoke",
+      "name": "Packaged DeepSeek Harness desktop smoke",
+      "kind": "desktop-e2e",
+      "phases": ["release", "nightly"],
+      "anyChangedPaths": ["package.json", "cordis.patch.yml", "src/app/runtime.ts", "src/app/sessions.ts"],
+      "recipe": "dsh-desktop-smoke",
+      "required": true,
+      "status": "planned",
+      "evidence": ["appLog", "screenshots", "pluginLoaded", "restartPersistence"]
+    },
+    {
+      "id": "live-github-smoke",
+      "name": "Dedicated test repository smoke flow",
+      "kind": "manual-evidence",
+      "phases": ["nightly"],
+      "recipe": "dsh-live-github-smoke",
+      "required": false,
+      "status": "planned",
+      "evidence": ["issueUrl", "prUrl", "acceptanceId", "reviewId", "mergeCommit", "releaseTag"]
+    }
+  ]
+}
