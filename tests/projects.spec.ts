@@ -43,10 +43,14 @@ it('maps the legacy single-project configuration to the same project-aware shape
 it('selects only enabled projects for the active UI project', () => {
   const selection = new ProjectSelection(new ProjectRegistry(projects))
   expect(selection.current()?.id).toBe('coding')
+  expect(selection.options()).toEqual([{ id: 'coding', name: 'Coding lane', repository: 'acme/widgets', stateDir: '/tmp/dsh/projects/coding', enabled: true, current: true }])
   expect(selection.select('coding').id).toBe('coding')
   expect(() => selection.select('fiction')).toThrow('Project is not selectable: fiction')
   expect(() => selection.select('missing')).toThrow('Project is not selectable: missing')
   expect(() => new ProjectSelection(new ProjectRegistry(projects), 'fiction')).toThrow('Project is not selectable: fiction')
+  const multiple = new ProjectRegistry([{ id: 'coding', name: 'Coding', stateDir: '/tmp/coding' }, { id: 'fiction', name: 'Fiction', stateDir: '/tmp/fiction' }])
+  const switching = new ProjectSelection(multiple, 'fiction')
+  expect(switching.options().map(option => [option.id, option.current])).toEqual([['coding', false], ['fiction', true]])
 })
 
 it('starts enabled project runtimes once, lists them and stops them in reverse order', async () => {

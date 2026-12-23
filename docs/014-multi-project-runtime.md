@@ -30,6 +30,8 @@ The DSH plugin config now accepts `projects` entries (`id`, `name`, optional `re
 
 The client API module (`src/client/api.ts`) now keeps a module-level API base path with `setProjectApiBasePath(projectId?)` / `projectApiBasePath()` and fetches from that base. Its default is still `/orchestrator`. The project switcher will call the setter after loading the selected project; no switcher is wired yet.
 
+`ProjectSelection.options()` returns the enabled project definitions in display order with a `current` flag, ready for a project-switcher component. It still reads the in-memory registry; listing projects through the host API remains to be wired.
+
 This slice is intentionally side-effect free: it does not yet mount extra runtimes, register extra tools or expose a project switcher. The existing single-project runtime remains the active execution path until project-scoped runtime composition is implemented.
 
 ## Next integration steps

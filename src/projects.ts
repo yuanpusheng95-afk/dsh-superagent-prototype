@@ -97,6 +97,11 @@ export class ProjectSelection {
     this.selected = id
     return project
   }
+
+  /** Selectable projects with the current choice marked, in the order a project switcher should show them. */
+  options(): (ProjectDefinition & { current: boolean })[] {
+    return this.registry.list().map(project => ({ ...project, current: project.id === this.selected }))
+  }
 }
 
 /** Factory used by the future DSH plugin composition to mount one Runtime per project. */
