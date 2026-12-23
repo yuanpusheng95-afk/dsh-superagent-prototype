@@ -4,7 +4,6 @@ import type { Api, ApiRequest, ApiResponse } from '../app/api.ts'
 import { USER_ERRORS, type UserErrorCode } from '../core/errors.ts'
 import type { TicketStage } from '../core/stage.ts'
 import type { SetupProblem } from '../setup.ts'
-import { orchestratorBasePath } from '../projects.ts'
 
 /** Host rejection identified by a structured user error code and interpolation values. */
 export interface UserFailure { code: UserErrorCode; values: Record<string, string> }
@@ -30,34 +29,12 @@ export interface ApiMessages {
 }
 const isUserError = (code: unknown): code is UserErrorCode => typeof code === 'string' && Object.hasOwn(USER_ERRORS, code)
 
-const PROJECT_STORAGE_KEY = 'dsh-superagent.project'
-function storedProjectId(): string | undefined {
-  try { return typeof localStorage === 'undefined' ? undefined : localStorage.getItem(PROJECT_STORAGE_KEY) ?? undefined } catch { return undefined }
-}
-let apiBasePath = '/orchestrator'
-try { const saved = storedProjectId(); if (saved) apiBasePath = orchestratorBasePath(saved) } catch { apiBasePath = '/orchestrator' }
-/** Remember the selected project across a panel reload; the default project clears the stored choice. */
-export function rememberProjectSelection(projectId?: string): void {
-  try {
-    if (typeof localStorage === 'undefined') return
-    if (projectId === undefined || projectId === 'default') localStorage.removeItem(PROJECT_STORAGE_KEY)
-    else localStorage.setItem(PROJECT_STORAGE_KEY, projectId)
-  } catch { /* storage can be unavailable in a sandboxed webview; selection still applies to this page */ }
-}
-/** Select the management API mounted for the active project; default preserves the legacy `/orchestrator/api` calls. */
-export function setProjectApiBasePath(projectId?: string): void {
-  apiBasePath = orchestratorBasePath(projectId)
-}
-export function projectApiBasePath(): string { return apiBasePath }
-/** Build one management API URL against the currently selected project base path. */
-export function managementApiUrl(path: string): string { return `${apiBasePath}/api/${path}` }
-
 /** Calls one management endpoint; the `x-orchestrator-request` header marks the request as originating from this page. */
 async function api<T>(messages: ApiMessages, path: string, method: string, body?: unknown): Promise<T> {
   let response: Response
   const json = body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
   try {
-    response = await fetch(managementApiUrl(path), { method, ...json, headers: { 'x-orchestrator-request': '1', ...json.headers } })
+    response = await fetch(`/orchestrator/api/${path}`, { method, ...json, headers: { 'x-orchestrator-request': '1', ...json.headers } })
   } catch {
     throw new ApiError(messages.offline, 0, { unreachable: true })
   }

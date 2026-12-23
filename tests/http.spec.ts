@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { z } from 'zod'
-import { orchestratorBasePath, registerHttp } from '../src/app/http.ts'
+import { registerHttp } from '../src/app/http.ts'
 import { PromptConflict } from '../src/app/prompts.ts'
 import { SettingsConflict } from '../src/app/settings.ts'
 import type { HttpHost } from '../src/app/http.ts'
@@ -10,17 +10,17 @@ import { SetupError } from '../src/setup.ts'
 type Handler = (req: unknown, res: unknown) => Promise<void>
 type Headers = Record<string, string | undefined>
 /** Mount management HTTP routes on a fake web server and return a request helper that includes default panel headers. */
-function serve(runtime: Partial<Record<keyof HttpHost, unknown>>, host = '127.0.0.1', basePath = '/orchestrator') {
+function serve(runtime: Partial<Record<keyof HttpHost, unknown>>, host = '127.0.0.1') {
   let handler: Handler = async () => {}
   let responseHeaders: Record<string, string> = {}
   const ctx = { webServer: { host, port: 3082, register: (route: { handler: Handler }) => { handler = route.handler; return () => {} } } }
-  registerHttp(ctx as never, { ready: Promise.resolve(), ...runtime } as unknown as HttpHost, { basePath })
+  registerHttp(ctx as never, { ready: Promise.resolve(), ...runtime } as unknown as HttpHost)
   const call = async (method: string, path: string, body?: unknown, headers: Headers = {}) => {
     let status = 0, text = ''
     const chunks = body === undefined ? [] : [Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))]
     const sent = Object.fromEntries(Object.entries({ host: '127.0.0.1:3082', 'x-orchestrator-request': '1', ...headers }).filter(([,
       value]) => value !== undefined))
-    const req = { method, url: `${basePath}/api/${path}`, headers: sent, async *[Symbol.asyncIterator]() { yield* chunks } }
+    const req = { method, url: `/orchestrator/api/${path}`, headers: sent, async *[Symbol.asyncIterator]() { yield* chunks } }
     responseHeaders = {}
     await handler(req, { writeHead: (code: number, headers: Record<string, string> = {}) => { status = code; responseHeaders = headers },
       end: (data: string) => { text = data } })
@@ -37,31 +37,6 @@ it('marks management JSON responses with Referrer-Policy: no-referrer', async ()
   // Failure responses go through the same json() helper and carry the policy too.
   expect(await call('GET', 'missing')).toEqual({ status: 404, body: { error: 'Unknown operation' } })
   expect(call.responseHeaders()).toMatchObject({ 'referrer-policy': 'no-referrer' })
-})
-
-it('mounts management routes under a validated project-scoped base path', async () => {
-  const runtime = { engine: { dismiss: () => {} } }
-  const projectBase = orchestratorBasePath('coding')
-  expect(projectBase).toBe('/orchestrator/projects/coding')
-  expect(await serve(runtime, '127.0.0.1', projectBase)('POST', 'decisions/d1/dismiss')).toEqual({ status: 200, body: { dismissed: true } })
-  expect(orchestratorBasePath()).toBe('/orchestrator')
-  expect(orchestratorBasePath('default')).toBe('/orchestrator')
-  expect(() => orchestratorBasePath('Bad Id')).toThrow('Invalid project id')
-  expect(() => serve(runtime, '127.0.0.1', '/elsewhere')).toThrow('Invalid orchestrator base path')
-})
-
-it('lists the configured project directory with the current project marked', async () => {
-  const machine = { projectId: 'fiction', projectName: 'Fiction', stateDir: '/tmp/fiction' }
-  const projectOptions = [
-    { id: 'coding', name: 'Coding', stateDir: '/tmp/coding', enabled: true, current: false },
-    { id: 'fiction', name: 'Fiction', stateDir: '/tmp/fiction', enabled: true, current: true },
-  ]
-  expect(await serve({ machine, projectOptions })('GET', 'projects')).toEqual({
-    status: 200, body: { current: 'fiction', projects: projectOptions },
-  })
-  expect(await serve({ machine })('GET', 'projects')).toEqual({
-    status: 200, body: { current: 'fiction', projects: [{ id: 'fiction', name: 'Fiction', stateDir: '/tmp/fiction', enabled: true, current: true }] },
-  })
 })
 
 it('answers each kind of failure with its own status', async () => {

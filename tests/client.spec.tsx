@@ -2,7 +2,7 @@
 import { act, useState, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ApiError, caller, rememberProjectSelection, usePoll } from '../src/client/api.ts'
+import { ApiError, caller, usePoll } from '../src/client/api.ts'
 import { apply } from '../src/client/index.tsx'
 import { zh } from '../src/client/locales.ts'
 import { SettingsSchema } from '../src/policy.ts'
@@ -40,41 +40,14 @@ const openMaster = async (container: HTMLElement) => {
   await act(async () => { button.click() })
   for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 }
-const defaultProject = { id: 'default', name: 'Default project', stateDir: '/srv/state', enabled: true, current: true }
-const serve = (projects = [defaultProject]) => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+const serve = () => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
   const path = new URL(url, 'http://127.0.0.1').pathname.replace('/orchestrator/api/', '')
-  if (path === 'projects') return Response.json({ current: projects.find(project => project.current)?.id ?? projects[0]!.id, projects })
   if (path === 'overview') return Response.json({ problems: [], person: [], executor: { running: 0, queued: 0, maxWorkers: 3, idle: 0 }, flow: { triggers: 0, filtered: 0, judged: 0, accepted: 0, evaluating: 0 }, policyVersion: 'v' })
   if (path === 'state') return Response.json({ masterId: 'master', settings: SettingsSchema.parse({}), revisions: { policy: 0, eval: 0, executor: 0 }, sources: [], policy_version: 'v', health: {}, outgoing: [], load: { running: 0, queued: 0 },
     setup: { machine: { stateDir: '/srv/state', worktreeRoot: '/srv/state/worktrees', blockedCommands: [], promptMaxChars: 100000, admissionContextMaxPages: 10, admissionContextTimeoutMs: 15000 }, problem: null, feishuProblem: null, accounts: null } })
   return Response.json({ error: 'unavailable' }, { status: 503 })
 }))
 afterEach(() => { vi.unstubAllGlobals() })
-
-it('shows a project switcher only when the directory has more than one project', async () => {
-  const projects = [defaultProject, { id: 'coding', name: 'Coding', stateDir: '/srv/coding', enabled: true, current: false }]
-  serve(projects)
-  sessionStorage.setItem('dsh-superagent/route', JSON.stringify({ route: { page: 'overview' }, stack: [] }))
-  const { main } = fixture([])
-  const view = await render(main, { t })
-  try {
-    const select = view.container.querySelector<HTMLSelectElement>('select[aria-label="项目"]')
-    expect(select).not.toBeNull()
-    expect([...select!.options].map(option => option.value)).toEqual(['default', 'coding'])
-  } finally {
-    sessionStorage.clear()
-    view.dispose()
-  }
-})
-
-it('remembers a non-default project selection and clears it for the default project', () => {
-  localStorage.clear()
-  rememberProjectSelection('coding')
-  expect(localStorage.getItem('dsh-superagent.project')).toBe('coding')
-  rememberProjectSelection('default')
-  expect(localStorage.getItem('dsh-superagent.project')).toBeNull()
-  localStorage.clear()
-})
 
 it('registers a localized main panel, sidebar entry and Plugin Manager row page, and no settings section', () => {
   const { entries, dictionaries, main, nav } = fixture([])

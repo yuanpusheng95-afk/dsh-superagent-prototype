@@ -3,7 +3,6 @@ import type { ChannelRef, ReceiveResult, OutboundMessage, Thread, ThreadFact, Th
 import type { Commands } from '../infra/commands.ts'
 import type { Deployment } from '../deployment.ts'
 import type { SourceRegistry } from './registry.ts'
-import type { SourceKind } from './kind.ts'
 import type { SetupProblem } from '../setup.ts'
 import type { Family, Key } from '../kv.ts'
 import { fill } from '../infra/text.ts'
@@ -25,8 +24,6 @@ export interface SourceHost {
   readonly sources: SourceRegistry
   /** Returns the context for one Source kind; its `report` writes only the health entries declared by the kind. */
   context(kind: { kind: string; health: readonly string[] }): SourceContext
-  /** Project runtimes hosted by the same DSH process; a Source plugin polls each returned context independently. */
-  contexts?(kind: SourceKind): SourceContext[]
 }
 /** Display label, URL, and facts (`null` removes a fact) that a Source publishes on a Thread. */
 export interface ThreadDescription { label?: string; url?: string; facts?: Record<string, ThreadFact | null> }

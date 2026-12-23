@@ -132,9 +132,8 @@ export const inject = ['orchestrator']
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.orchestrator.sources.register(feishuKind), 'feishu: source kind')
   ctx.effect(() => {
-    const sources = ctx.orchestrator.contexts?.(feishuKind) ?? [sourceContext(ctx.orchestrator, feishuKind)]
     const controller = new AbortController()
-    const running = Promise.all(sources.map(source => runFeishu(source, controller.signal)))
+    const running = runFeishu(sourceContext(ctx.orchestrator, feishuKind), controller.signal)
     return async () => { controller.abort(); await running }
   })
 }

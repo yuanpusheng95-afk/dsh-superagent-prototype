@@ -41,28 +41,14 @@ vi.setConfig({ testTimeout: 30_000 })
 
 describe('configuration schema', () => {
   it('requires only the state directory and reads the editable fields through references', () => {
-    expect(() => machineOf(Config({}))).toThrow('Either stateDir or a non-empty projects list is required')
+    expect(() => Config({})).toThrow('stateDir')
     const read = machineOf(Config({ stateDir: join(dir, 'state') }))
     // Limits are volatile references that the loader updates in place and callers read when used.
     expect({ ...read, promptMaxChars: read.promptMaxChars.get(), admissionContextMaxPages: read.admissionContextMaxPages.get(),
       admissionContextTimeoutMs: read.admissionContextTimeoutMs.get() })
-      .toEqual({ stateDir: join(dir, 'state'), projectId: 'default', projectName: 'Default project', promptMaxChars: 100000, admissionContextMaxPages: 10, admissionContextTimeoutMs: 15000 })
+      .toEqual({ stateDir: join(dir, 'state'), promptMaxChars: 100000, admissionContextMaxPages: 10, admissionContextTimeoutMs: 15000 })
     expect(() => Config(minimal({ stateDir: 'relative/dir' }))).toThrow()
     expect(() => Config(minimal({ stateDir: '~/dir' }))).toThrow()
-  })
-  it('accepts a projects list, selects activeProject and rejects empty or mismatched selections', () => {
-    const projects = [
-      { id: 'coding', name: 'Coding lane', stateDir: join(dir, 'coding') },
-      { id: 'fiction', name: 'Fiction', stateDir: join(dir, 'fiction'), enabled: true },
-      { id: 'paused', name: 'Paused', stateDir: join(dir, 'paused'), enabled: false },
-    ]
-    const read = machineOf(Config({ projects, activeProject: 'fiction' }))
-    expect({ ...read, promptMaxChars: read.promptMaxChars.get(), admissionContextMaxPages: read.admissionContextMaxPages.get(), admissionContextTimeoutMs: read.admissionContextTimeoutMs.get() })
-      .toEqual({ stateDir: join(dir, 'fiction'), projectId: 'fiction', projectName: 'Fiction', promptMaxChars: 100000, admissionContextMaxPages: 10, admissionContextTimeoutMs: 15000 })
-    expect(machineOf(Config({ projects })).projectId).toBe('coding')
-    expect(() => machineOf(Config({ projects: [{ id: 'paused', name: 'Paused', stateDir: join(dir, 'paused'), enabled: false }] }))).toThrow('No enabled project')
-    expect(() => machineOf(Config({ projects, activeProject: 'paused' }))).toThrow('activeProject is not an enabled project: paused')
-    expect(() => machineOf(Config({ projects: [{ id: 'coding', name: 'A', stateDir: join(dir, 'same') }, { id: 'fiction', name: 'B', stateDir: join(dir, 'same') }] }))).toThrow('cannot share stateDir')
   })
   it('names keys the configuration does not define, and where the values of older keys live now', () => {
     const raw = minimal({ repository: 'acme/widgets', repositoryPath: '/srv/widgets', blockedCommands: [], author: { name: 'Alice' }, extra: 1 })

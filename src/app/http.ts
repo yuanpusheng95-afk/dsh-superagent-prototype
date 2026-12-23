@@ -9,9 +9,6 @@ import type { ModelCatalog } from './model-catalog.ts'
 import { PromptConflict, SKILL_NAME, SKILL_PREFIX, TEAM_SECTIONS, builtInBase, builtInParts, defaultPrompts, savePrompts, type Prompts }
   from './prompts.ts'
 import { policyVersion } from '../policy.ts'
-import { orchestratorBasePath } from '../projects.ts'
-import type { ProjectDirectoryView, ProjectOption } from '../projects.ts'
-export { orchestratorBasePath }
 import { SettingsConflict, type Settings } from './settings.ts'
 import { SetupError, type SetupProblem } from '../setup.ts'
 import { UserError, type EngineForPeople, type Ticket } from '../core/index.ts'
@@ -45,7 +42,6 @@ export interface HttpHost {
   readonly executor: Pick<DshExecutor, 'activeCount'>
   readonly health: Record<string, Health>
   readonly machine: Machine
-  readonly projectOptions?: readonly ProjectOption[]
   readonly masterId: string
   /** Resolves once startup finishes or setup determines what is still missing. */
   readonly ready: Promise<void>
@@ -165,7 +161,6 @@ function routes(runtime: HttpHost): Routes {
   const ticket = (id: string) => { if (!store.tickets.get(id)) throw new RouteError(404, 'Ticket not found'); return id }
   const promptBody = (input: { body: (maxBytes?: number) => Promise<unknown> }) => input.body(4 * runtime.machine.promptMaxChars.get() + 4096)
   return {
-    'GET projects': () => projectDirectory(runtime),
     'GET state': () => stateView(runtime),
     'GET overview': () => overview(views(runtime), runtime.health, policyVersion(store.settings()),
       executorLoad(store, runtime.executor.activeCount()), runtime.setupProblem ?? runtime.feishuProblem),
@@ -242,11 +237,6 @@ function routes(runtime: HttpHost): Routes {
     },
   }
 }
-
-function projectDirectory(runtime: HttpHost): ProjectDirectoryView {
-  const projects = runtime.projectOptions ?? [{ id: runtime.machine.projectId, name: runtime.machine.projectName, stateDir: runtime.machine.stateDir, enabled: true, current: true }]
-  return { current: runtime.machine.projectId, projects: projects.map(project => ({ ...project, current: project.id === runtime.machine.projectId })) }
-}
 function decoded(segment: string): string {
   try { return decodeURIComponent(segment) } catch { throw new RouteError(400, 'A path segment has a malformed escape') }
 }
@@ -262,28 +252,22 @@ function match(table: Routes, method: string, segments: string[]) {
   }
   return undefined
 }
-export function registerHttp(ctx: Context, runtime: HttpHost, options: { basePath?: string; aliases?: readonly string[] } = {}): () => void {
+export function registerHttp(ctx: Context, runtime: HttpHost): () => void {
   if (ctx.webServer.host !== '127.0.0.1') throw new Error('Orchestrator management requires a loopback Web server')
-  const basePaths = [...new Set([options.basePath ?? '/orchestrator', ...(options.aliases ?? [])])]
-  for (const basePath of basePaths) {
-    if (!basePath.startsWith('/orchestrator') || basePath.includes('?') || basePath.endsWith('/')) throw new Error(`Invalid orchestrator base path: ${basePath}`)
-  }
   const table = routes(runtime)
-  const disposers = basePaths.map(basePath => {
-    const apiPrefix = `${basePath}/api/`
-    return ctx.webServer.register({ kind: 'prefix', path: basePath, handler: async (req, res) => {
+  const disposers = [
+    ctx.webServer.register({ kind: 'prefix', path: '/orchestrator', handler: async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
-      if (!url.pathname.startsWith(apiPrefix)) { res.writeHead(404); res.end(); return }
+      if (!url.pathname.startsWith('/orchestrator/api/')) { res.writeHead(404); res.end(); return }
       const port = ctx.webServer.port
       if (port === undefined || !sameOrigin(req, port)) { json(res, 403, { error: 'Same-origin management request required' }); return }
       try {
         await runtime.ready
-        const route = match(table, req.method ?? 'GET', url.pathname.slice(apiPrefix.length).split('/'))
+        const route = match(table, req.method ?? 'GET', url.pathname.slice('/orchestrator/api/'.length).split('/'))
         if (!route) throw new RouteError(404, 'Unknown operation')
         const query = Object.fromEntries(url.searchParams)
         json(res, 200, await route.run({ params: route.params as never, query, body: maxBytes => readBody(req, maxBytes) }))
       } catch (error) { json(res, ...failure(error)) }
-    } })
-  })
+    } })]
   return () => { for (const dispose of disposers) dispose() }
 }

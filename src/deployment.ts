@@ -8,16 +8,12 @@ import { z } from 'zod'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { runAsWorker, sameDirectory, withoutDirectory, workerBin } from './infra/environment.ts'
 import { SetupError } from './setup.ts'
-import { resolveProjectConfiguration, type ProjectDefinition } from './projects.ts'
 
 const reason = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const absolute = (description: string) => s.string().pattern(/^\//).description(`${description} Absolute path.`)
 /** Plugin configuration of the dsh-superagent entry. Volatile fields apply without a restart because dsh-superagent reads them on each use; changing `stateDir` remounts the plugin. */
 export const Config = s.object({
-  stateDir: absolute('Directory for the database, locks, worker shims, the agent\'s git configuration and, by default, the ticket directories.'),
-  globalWorkerQuota: s.number().min(1).max(64).step(1).description('Optional total concurrent Worker limit shared by all projects in this DSH process. Each project keeps its own maxWorkers setting as a lower local limit.'),
-  projects: s.array(s.any()).default([]).description('Project registry objects ({ id, name, repository?, stateDir, enabled? }) validated by the project plan. The current runtime mounts only the selected project; the project supervisor will mount all enabled projects.'),
-  activeProject: s.string().pattern(/^[a-z][a-z0-9-]*$/).description('Project id to mount now. Defaults to the first enabled project.'),
+  stateDir: absolute('Directory for the database, locks, worker shims, the agent\'s git configuration and, by default, the ticket directories.').required(),
   promptMaxChars: s.number().min(LIMITS.promptMaxChars.min).max(LIMITS.promptMaxChars.max).step(1).default(100000)
     .description('Largest saved prompt configuration, in characters.').volatile(),
   admissionContextMaxPages: s.number().min(LIMITS.admissionContextMaxPages.min).max(LIMITS.admissionContextMaxPages.max).step(1).default(10)
@@ -28,8 +24,6 @@ export const Config = s.object({
 export type DeploymentConfig = ReturnType<typeof Config>
 export interface Machine {
   stateDir: string
-  projectId: string
-  projectName: string
   promptMaxChars: Volatile<number>
   admissionContextMaxPages: Volatile<number>
   admissionContextTimeoutMs: Volatile<number>
@@ -44,26 +38,8 @@ const MOVED: Record<string, string> = {
 export function machineOf(config: DeploymentConfig): Machine {
   const unknown = Object.keys(config).filter(key => !(key in (Config.dict ?? {})))
   if (unknown.length) throw new Error(`dsh-superagent configuration has keys it does not use: ${unknown.map(key => MOVED[key] ? `${key} (now ${MOVED[key]})` : key).join(', ')}; docs/006-deployment.md lists the keys`)
-  const machines = machinesOf(config)
-  const selected = config.activeProject ?? machines[0]!.projectId
-  const project = machines.find(candidate => candidate.projectId === selected)
-  if (!project) throw new Error(`activeProject is not an enabled project: ${selected}`)
-  return project
-}
-
-/** Build one Machine per enabled project; legacy single-project config yields one `default` Machine. */
-export function machinesOf(config: DeploymentConfig): Machine[] {
-  const unknown = Object.keys(config).filter(key => !(key in (Config.dict ?? {})))
-  if (unknown.length) throw new Error(`dsh-superagent configuration has keys it does not use: ${unknown.map(key => MOVED[key] ? `${key} (now ${MOVED[key]})` : key).join(', ')}; docs/006-deployment.md lists the keys`)
-  const projects = resolveProjectConfiguration({ stateDir: config.stateDir, projects: config.projects })
-  const enabled = projects.filter(project => project.enabled)
-  if (!enabled.length) throw new Error('No enabled project: enable at least one entry in projects or use the legacy stateDir')
-  return enabled.map(project => machineFor(config, project))
-}
-
-function machineFor(config: DeploymentConfig, project: ProjectDefinition): Machine {
-  const { promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs } = config
-  return { stateDir: project.stateDir, projectId: project.id, projectName: project.name, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs }
+  const { stateDir, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs } = config
+  return { stateDir, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs }
 }
 
 export const GithubAccountsSchema = z.object({

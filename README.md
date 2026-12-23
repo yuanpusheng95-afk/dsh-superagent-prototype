@@ -43,7 +43,6 @@ Read the numbered documents in order; each builds only on the ones before it.
 - [010 Interface design](docs/010-interface-design.md): evidence-first visual direction and the Environment page design
 - [012 Verification plans](docs/012-verification-plans.md): per-application verification policy and planned browser/desktop/live evidence layers
 - [013 Desktop smoke isolation](docs/013-desktop-smoke-isolation.md): the required DSH Desktop userData contract and the planned CUA desktop-smoke flow
-- [014 Multi-project runtime](docs/014-multi-project-runtime.md): project registry foundations and the target for multiple projects in one DSH instance
 
 ## Development
 
