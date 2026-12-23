@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { ProjectConfigSchema, ProjectRegistry, ProjectSelection, ProjectSupervisor, WorkerQuota, projectScope, resolveProjectConfiguration } from '../src/projects.ts'
+import { managementApiUrl, projectApiBasePath, setProjectApiBasePath } from '../src/client/api.ts'
 
 const projects = [
   { id: 'coding', name: 'Coding lane', repository: 'acme/widgets', stateDir: '/tmp/dsh/projects/coding' },
@@ -119,4 +120,14 @@ it('removes an aborted waiter without taking a worker slot', async () => {
 it('rejects non-positive worker quotas', () => {
   expect(() => new WorkerQuota(0)).toThrow('positive integer')
   expect(() => new WorkerQuota(1.5)).toThrow('positive integer')
+})
+
+it('switches the management client between the default and project-scoped API base paths', () => {
+  expect(projectApiBasePath()).toBe('/orchestrator')
+  expect(managementApiUrl('state')).toBe('/orchestrator/api/state')
+  setProjectApiBasePath('coding')
+  expect(projectApiBasePath()).toBe('/orchestrator/projects/coding')
+  expect(managementApiUrl('state')).toBe('/orchestrator/projects/coding/api/state')
+  setProjectApiBasePath()
+  expect(managementApiUrl('state')).toBe('/orchestrator/api/state')
 })

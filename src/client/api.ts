@@ -36,13 +36,15 @@ export function setProjectApiBasePath(projectId?: string): void {
   apiBasePath = orchestratorBasePath(projectId)
 }
 export function projectApiBasePath(): string { return apiBasePath }
+/** Build one management API URL against the currently selected project base path. */
+export function managementApiUrl(path: string): string { return `${apiBasePath}/api/${path}` }
 
 /** Calls one management endpoint; the `x-orchestrator-request` header marks the request as originating from this page. */
 async function api<T>(messages: ApiMessages, path: string, method: string, body?: unknown): Promise<T> {
   let response: Response
   const json = body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
   try {
-    response = await fetch(`${apiBasePath}/api/${path}`, { method, ...json, headers: { 'x-orchestrator-request': '1', ...json.headers } })
+    response = await fetch(managementApiUrl(path), { method, ...json, headers: { 'x-orchestrator-request': '1', ...json.headers } })
   } catch {
     throw new ApiError(messages.offline, 0, { unreachable: true })
   }
