@@ -101,7 +101,15 @@ export class Runtime extends Service implements SourceHost {
       const report = (error: unknown) => { ctx.logger.warn('dsh-superagent: %s', String(error)) }
       const store = opened = this.store = new Store(join(machine.stateDir, 'orchestrator.sqlite'), report)
       const pack = this.environment = new EnvironmentPack({ store, subprocess: ctx.subprocess, lifetime: this.lifetime,
-        environment: ticket => Object.fromEntries(this.ticketEnvironment(ticket).map(variable => [variable.key, variable.value])) })
+        environment: ticket => {
+          const variables = Object.fromEntries(this.ticketEnvironment(ticket).map(variable => [variable.key, variable.value]))
+          // Host gates may run isolated UI/desktop recipes that need the running DSH installation paths; these are not credentials.
+          for (const name of ['DSH_INSTALL_DIR', 'DSH_NODE_EXECUTABLE', 'DSH_PROFILE_DIR']) {
+            const value = process.env[name]
+            if (value) variables[name] = value
+          }
+          return variables
+        } })
       const setup = this.setup = new Setup({ context: ctx, machine, lifetime: this.lifetime, restart })
       const deployed = () => setup.configured()
         ? environmentOf({ deployment: setup.deployment, sources: this.sources, settings: store.settings() }) : undefined
