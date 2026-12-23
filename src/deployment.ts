@@ -8,7 +8,7 @@ import { z } from 'zod'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { runAsWorker, sameDirectory, withoutDirectory, workerBin } from './infra/environment.ts'
 import { SetupError } from './setup.ts'
-import { resolveProjectConfiguration } from './projects.ts'
+import { resolveProjectConfiguration, type ProjectDefinition } from './projects.ts'
 
 const reason = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const absolute = (description: string) => s.string().pattern(/^\//).description(`${description} Absolute path.`)
@@ -43,13 +43,25 @@ const MOVED: Record<string, string> = {
 export function machineOf(config: DeploymentConfig): Machine {
   const unknown = Object.keys(config).filter(key => !(key in (Config.dict ?? {})))
   if (unknown.length) throw new Error(`dsh-superagent configuration has keys it does not use: ${unknown.map(key => MOVED[key] ? `${key} (now ${MOVED[key]})` : key).join(', ')}; docs/006-deployment.md lists the keys`)
-  const { promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs } = config
+  const machines = machinesOf(config)
+  const selected = config.activeProject ?? machines[0]!.projectId
+  const project = machines.find(candidate => candidate.projectId === selected)
+  if (!project) throw new Error(`activeProject is not an enabled project: ${selected}`)
+  return project
+}
+
+/** Build one Machine per enabled project; legacy single-project config yields one `default` Machine. */
+export function machinesOf(config: DeploymentConfig): Machine[] {
+  const unknown = Object.keys(config).filter(key => !(key in (Config.dict ?? {})))
+  if (unknown.length) throw new Error(`dsh-superagent configuration has keys it does not use: ${unknown.map(key => MOVED[key] ? `${key} (now ${MOVED[key]})` : key).join(', ')}; docs/006-deployment.md lists the keys`)
   const projects = resolveProjectConfiguration({ stateDir: config.stateDir, projects: config.projects })
   const enabled = projects.filter(project => project.enabled)
   if (!enabled.length) throw new Error('No enabled project: enable at least one entry in projects or use the legacy stateDir')
-  const selected = config.activeProject ?? enabled[0]!.id
-  const project = enabled.find(candidate => candidate.id === selected)
-  if (!project) throw new Error(`activeProject is not an enabled project: ${selected}`)
+  return enabled.map(project => machineFor(config, project))
+}
+
+function machineFor(config: DeploymentConfig, project: ProjectDefinition): Machine {
+  const { promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs } = config
   return { stateDir: project.stateDir, projectId: project.id, projectName: project.name, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs }
 }
 

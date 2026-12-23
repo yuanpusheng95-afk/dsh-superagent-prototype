@@ -32,6 +32,8 @@ The client API module (`src/client/api.ts`) now keeps a module-level API base pa
 
 `ProjectSelection.options()` returns the enabled project definitions in display order with a `current` flag, ready for a project-switcher component. It still reads the in-memory registry; listing projects through the host API remains to be wired.
 
+The plugin entry now constructs a `ProjectSupervisor` from every enabled project. The selected (legacy or `activeProject`) project keeps the root `/orchestrator` API and gets its scoped `/orchestrator/projects/<id>` alias when it is not `default`; each additional project Runtime is created in an isolated `orchestrator` Cordis scope and registers only its scoped API route. Each Runtime keeps its own state directory, Store, master Session and worker Sessions. Source watch plugins still attach to the root `orchestrator` service only, so non-primary project Source polling and a client project switcher remain follow-up work; an in-process multi-project runtime is now mounted, not only modeled.
+
 This slice is intentionally side-effect free: it does not yet mount extra runtimes, register extra tools or expose a project switcher. The existing single-project runtime remains the active execution path until project-scoped runtime composition is implemented.
 
 ## Next integration steps

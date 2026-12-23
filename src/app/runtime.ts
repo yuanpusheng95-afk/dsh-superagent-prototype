@@ -85,6 +85,7 @@ const now = (): string => new Date().toISOString()
 export class Runtime extends Service implements SourceHost {
   /** Management API base path; default preserves the legacy single-project route, a project Runtime can use its scoped path. */
   readonly httpBasePath: string
+  private readonly httpAliases: readonly string[]
   readonly store: Store
   readonly setup: Setup
   readonly prompts: Prompts
@@ -113,9 +114,10 @@ export class Runtime extends Service implements SourceHost {
   private readonly toolHost: MainToolsHost & ExecutorToolsHost
   /** Non-zero while a main-Session tool is executing an Engine command, suppressing self-triggered domain event notices. */
   private quiet = 0
-  constructor(ctx: Context, readonly machine: Machine, restart: () => void, options: { httpBasePath?: string } = {}) {
+  constructor(ctx: Context, readonly machine: Machine, restart: () => void, options: { httpBasePath?: string; httpAliases?: readonly string[] } = {}) {
     super(ctx, 'orchestrator')
     this.httpBasePath = options.httpBasePath ?? '/orchestrator'
+    this.httpAliases = options.httpAliases ?? []
     const runtime = this
     // Lock the state directory before opening the database so another process cannot migrate or write concurrently.
     mkdirSync(machine.stateDir, { recursive: true, mode: 0o700 })
@@ -241,7 +243,7 @@ export class Runtime extends Service implements SourceHost {
   private paused(): boolean { return !this.setup.configured() || this.store.settings().paused }
   private async initialize(): Promise<void> {
     // Register management HTTP routes before setup completes so operators can fix setup problems in the UI.
-    this.disposers.push(registerHttp(this.ctx, this.httpHost(), { basePath: this.httpBasePath }))
+    this.disposers.push(registerHttp(this.ctx, this.httpHost(), { basePath: this.httpBasePath, aliases: this.httpAliases }))
     if (!await this.setup.run(this.store.settings())) {
       this.runtimeHealth.set({ ...health('paused', 'setupPending'), at: now() })
       return

@@ -254,14 +254,16 @@ function match(table: Routes, method: string, segments: string[]) {
   }
   return undefined
 }
-export function registerHttp(ctx: Context, runtime: HttpHost, options: { basePath?: string } = {}): () => void {
+export function registerHttp(ctx: Context, runtime: HttpHost, options: { basePath?: string; aliases?: readonly string[] } = {}): () => void {
   if (ctx.webServer.host !== '127.0.0.1') throw new Error('Orchestrator management requires a loopback Web server')
-  const basePath = options.basePath ?? '/orchestrator'
-  if (!basePath.startsWith('/orchestrator') || basePath.includes('?') || basePath.endsWith('/')) throw new Error(`Invalid orchestrator base path: ${basePath}`)
-  const apiPrefix = `${basePath}/api/`
+  const basePaths = [...new Set([options.basePath ?? '/orchestrator', ...(options.aliases ?? [])])]
+  for (const basePath of basePaths) {
+    if (!basePath.startsWith('/orchestrator') || basePath.includes('?') || basePath.endsWith('/')) throw new Error(`Invalid orchestrator base path: ${basePath}`)
+  }
   const table = routes(runtime)
-  const disposers = [
-    ctx.webServer.register({ kind: 'prefix', path: basePath, handler: async (req, res) => {
+  const disposers = basePaths.map(basePath => {
+    const apiPrefix = `${basePath}/api/`
+    return ctx.webServer.register({ kind: 'prefix', path: basePath, handler: async (req, res) => {
       const url = new URL(req.url ?? '/', 'http://localhost')
       if (!url.pathname.startsWith(apiPrefix)) { res.writeHead(404); res.end(); return }
       const port = ctx.webServer.port
@@ -273,6 +275,7 @@ export function registerHttp(ctx: Context, runtime: HttpHost, options: { basePat
         const query = Object.fromEntries(url.searchParams)
         json(res, 200, await route.run({ params: route.params as never, query, body: maxBytes => readBody(req, maxBytes) }))
       } catch (error) { json(res, ...failure(error)) }
-    } })]
+    } })
+  })
   return () => { for (const dispose of disposers) dispose() }
 }

@@ -1,8 +1,10 @@
-/** Main plugin entry: mounts the Runtime and provides its restart callback for deployment account changes. */
+/** Main plugin entry: mounts one Runtime per enabled project and provides the restart callback for deployment account changes. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-settings'
+import { orchestratorBasePath } from './app/http.ts'
 import { Runtime } from './app/runtime.ts'
-import { Config, machineOf, type DeploymentConfig } from './deployment.ts'
+import { Config, machineOf, machinesOf, type DeploymentConfig } from './deployment.ts'
+import { ProjectRegistry, ProjectSupervisor } from './projects.ts'
 
 export const name = 'dsh-superagent'
 export const inject = ['agents', 'sessionController', 'sessionPersistence', 'workspaceRegistry', 'permissionPresets', 'tools', 'systemPrompt', 'skills', 'webServer', 'llm', 'subprocess']
@@ -18,10 +20,27 @@ export async function apply(ctx: Context, config: DeploymentConfig): Promise<voi
   const restart = (): void => {
     ctx.fiber.restart().then(() => { ctx.get('settings')?.describe() }).catch((error: unknown) => { ctx.logger.error('dsh-superagent restart failed: %s', String(error)) })
   }
-  const runtime = new Runtime(ctx, machine, restart)
-  ctx.effect(() => async () => { await runtime.stop() })
-  await runtime.ready
-  ctx.logger.info(runtime.configured() ? 'dsh-superagent ready; the Superagent sidebar entry opens the management panel' : `dsh-superagent is waiting for setup: ${runtime.setupProblem?.detail ?? ''}`)
+  const machines = machinesOf(config)
+  const registry = new ProjectRegistry(machines.map(item => ({ id: item.projectId, name: item.projectName, stateDir: item.stateDir, enabled: true })))
+  let primary: Runtime | undefined
+  const supervisor = new ProjectSupervisor(registry, {
+    create(project) {
+      const projectMachine = machines.find(item => item.projectId === project.id)!
+      if (project.id === machine.projectId) {
+        // Keep the active project on the legacy root route; also expose its scoped route so a switcher can select it by id.
+        primary = new Runtime(ctx, projectMachine, restart, { httpAliases: projectMachine.projectId === 'default' ? [] : [orchestratorBasePath(projectMachine.projectId)] })
+        return primary
+      }
+      // Each additional project gets its own orchestrator service scope and its own HTTP route prefix.
+      const isolated = typeof ctx.isolate === 'function' ? ctx.isolate('orchestrator') : ctx
+      return new Runtime(isolated, projectMachine, restart, { httpBasePath: orchestratorBasePath(project.id) })
+    },
+    dispose(runtime) { return runtime.stop() },
+  })
+  ctx.effect(() => async () => { await supervisor.stop() })
+  await supervisor.start()
+  await Promise.all(supervisor.list().map(({ runtime }) => runtime.ready))
+  ctx.logger.info(primary?.configured() ? 'dsh-superagent ready; the Superagent sidebar entry opens the management panel' : `dsh-superagent is waiting for setup: ${primary?.setupProblem?.detail ?? ''}`)
 }
 export type { Deployment, DeploymentConfig } from './deployment.ts'
 export * from './core/index.ts'
