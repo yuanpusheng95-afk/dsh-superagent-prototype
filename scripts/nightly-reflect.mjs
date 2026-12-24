@@ -18,6 +18,8 @@ export function parseReflection(text) {
   const start = candidate.indexOf('{'), end = candidate.lastIndexOf('}')
   if (start < 0 || end < start) throw new Error('nightly reflection did not contain a JSON object')
   const parsed = JSON.parse(candidate.slice(start, end + 1))
+  if (!parsed || typeof parsed !== 'object' || (!Array.isArray(parsed.lessons) && !Array.isArray(parsed.ruleCandidates)))
+    throw new Error('nightly reflection must contain lessons and/or ruleCandidates arrays')
   const lessons = Array.isArray(parsed.lessons) ? parsed.lessons : []
   const ruleCandidates = Array.isArray(parsed.ruleCandidates) ? parsed.ruleCandidates : []
   const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : ''
@@ -28,7 +30,6 @@ export function parseReflection(text) {
       rationale: clean(item?.rationale, 2000), caseIds: Array.isArray(item?.caseIds) ? [...new Set(item.caseIds.map(id => clean(id, 80)).filter(Boolean))].slice(0, 50) : [] }))
       .filter(item => /^[a-z][a-z0-9-]*$/.test(item.id) && item.title && item.text && item.caseIds.length).slice(0, 3),
   }
-  if (!reflection.lessons.length && !reflection.ruleCandidates.length) throw new Error('nightly reflection returned no usable lessons or rule candidates')
   return reflection
 }
 

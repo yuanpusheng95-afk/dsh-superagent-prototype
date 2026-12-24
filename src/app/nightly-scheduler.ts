@@ -170,10 +170,11 @@ function kvJson(db: DatabaseSync, key: string): unknown {
 interface DshNightlyAgent {
   whenIdle(): Promise<void>
   session: { snapshotEvents(): readonly unknown[] }
+  cancel?(cause: { kind: 'user' }, options?: { keepInbox?: boolean }): void
 }
 
 /** Create a dedicated DSH Session and prompt its Agent so the nightly run has an openable transcript. */
-export async function runDshNightlySession(ctx: Context, prompt: string, input: { root: string; date: string }): Promise<{ raw: string; sessionId: string }> {
+export async function runDshNightlySession(ctx: Context, prompt: string, input: { root: string; date: string; onSession?: (sessionId: string) => void }): Promise<{ raw: string; sessionId: string }> {
   const controller = (ctx as unknown as { sessionController: {
     create(input: { sessionId: string; cwd: string }): Promise<{ sessionId: string; agentPreset?: string }>
     resolveAgent(id: string): Promise<{ agent?: DshNightlyAgent; error?: unknown }>
@@ -182,11 +183,12 @@ export async function runDshNightlySession(ctx: Context, prompt: string, input: 
   } }).sessionController
   const presetService = ctx.get('agentPresets') as { list?: () => Promise<{ id: string; broken?: string }[]> } | undefined
   const available = presetService?.list ? await presetService.list() : []
-  const preferred = available.find(preset => preset.id === 'minimal' && !preset.broken)?.id
-    ?? available.find(preset => preset.id === 'chat' && !preset.broken)?.id
+  const preferred = available.find(preset => preset.id === 'chat' && !preset.broken)?.id
+    ?? available.find(preset => preset.id === 'minimal' && !preset.broken)?.id
   const created = await controller.create({ sessionId: `nightly-${input.date}-${Date.now().toString(36)}`, cwd: input.root,
     ...(preferred ? { agentPreset: preferred } : {}) })
   const sessionId = created.sessionId
+  input.onSession?.(sessionId)
   const resolved = await controller.resolveAgent(sessionId)
   if (!resolved.agent) throw new Error(`DSH nightly Session could not be resolved: ${JSON.stringify(resolved.error ?? resolved)}`)
   const agent = resolved.agent
@@ -203,6 +205,9 @@ export async function runDshNightlySession(ctx: Context, prompt: string, input: 
     await Promise.race([agent.whenIdle(), new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error('DSH nightly Session did not finish within 180s')), 180_000); timer.unref?.()
     })])
+  } catch (error) {
+    try { agent.cancel?.({ kind: 'user' }, { keepInbox: false }) } catch { /* best effort */ }
+    throw error
   } finally { if (timer) clearTimeout(timer) }
   const raw = lastAssistantText(agent.session.snapshotEvents())
   if (!raw) throw new Error('DSH nightly Session ended without an assistant reflection')
@@ -250,7 +255,7 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
     const prompt = mod.buildReflectionPrompt({ digest, lessons, activeRules: pack.rules.map(rule => ({ id: rule.id, title: rule.title, text: rule.text })),
       priorRules, recurringLessons: mod.parseLessonLedger(lessons).filter(item => item.seen >= 3), cases })
 
-    const reflectionRun = await runDshNightlySession(ctx, prompt, { root, date })
+    const reflectionRun = await runDshNightlySession(ctx, prompt, { root, date, onSession: id => { sessionId = id } })
     sessionId = reflectionRun.sessionId
     const raw = reflectionRun.raw
     const selection = (ctx.get('agentDefaultModel') as { currentSelection(): { provider?: string; model?: string } } | undefined)?.currentSelection()

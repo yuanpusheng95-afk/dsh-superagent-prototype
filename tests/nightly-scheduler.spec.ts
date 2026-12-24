@@ -72,7 +72,7 @@ it('creates a dedicated DSH Session, prompts it, and reads its assistant transcr
   const create = vi.fn(async () => ({ sessionId: 'nightly-2026-12-24-test' }))
   const prompt = vi.fn(async () => ({ accepted: true as const }))
   const rename = vi.fn(async () => undefined)
-  const presetService = { ids: ['minimal'], async list() { return this.ids.map(id => ({ id })) } }
+  const presetService = { ids: ['minimal', 'chat'], async list() { return this.ids.map(id => ({ id })) } }
   const get = vi.fn((name: string) => name === 'agentPresets' ? presetService : undefined)
   const ctx = { get, sessionController: {
     create, rename, prompt,
@@ -81,10 +81,12 @@ it('creates a dedicated DSH Session, prompts it, and reads its assistant transcr
       { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '{"lessons":[],"ruleCandidates":[]}' }] } } },
     ] } } })),
   } }
-  const result = await runDshNightlySession(ctx as never, 'nightly prompt', { root: '/tmp/repo', date: '2026-12-24' })
+  const seen: string[] = []
+  const result = await runDshNightlySession(ctx as never, 'nightly prompt', { root: '/tmp/repo', date: '2026-12-24', onSession: id => seen.push(id) })
   expect(result).toEqual({ sessionId: 'nightly-2026-12-24-test', raw: '{"lessons":[],"ruleCandidates":[]}' })
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ sessionId: expect.stringMatching(/^nightly-2026-12-24-/), cwd: '/tmp/repo' }))
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ agentPreset: 'minimal' }))
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ agentPreset: 'chat' }))
+  expect(seen).toEqual(['nightly-2026-12-24-test'])
   expect(rename).toHaveBeenCalledWith({ sessionId: 'nightly-2026-12-24-test', title: 'Nightly reflection — 2026-12-24' })
   expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'nightly-2026-12-24-test', mode: 'queue', content: [{ type: 'text', text: 'nightly prompt' }] }), expect.any(AbortSignal))
 })

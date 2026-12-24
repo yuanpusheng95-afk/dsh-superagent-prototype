@@ -8,6 +8,11 @@ it('parses a fenced agent reflection and drops unusable entries', () => {
   expect(reflection.ruleCandidates.map(item => item.id)).toEqual(['verify-merged-result'])
 })
 
+it('accepts an explicit empty reflection when no new lessons or candidates are justified', () => {
+  expect(parseReflection('{"lessons":[],"ruleCandidates":[]}')).toEqual({ lessons: [], ruleCandidates: [] })
+  expect(() => parseReflection('{"unrelated":true}')).toThrow('lessons and/or ruleCandidates arrays')
+})
+
 it('builds a data-only prompt that names active rules and available cases', () => {
   const prompt = buildReflectionPrompt({ digest: 'digest-text', lessons: 'lesson-text', activeRules: [{ id: 'existing', title: 'Existing', text: 'rule' }], cases: [{ id: 'case-1', kind: 'human_rework', title: 'Case' }] })
   expect(prompt).toContain('existing')
