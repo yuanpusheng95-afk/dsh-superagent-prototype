@@ -427,6 +427,7 @@ function DutyNightly() {
   const { t, call, openSession, notify } = usePanel()
   const nightly = useDutyPoll(() => call('GET nightly'))
   const manual = useAction(() => call('POST nightly/run'), { reload: nightly.reload })
+  const applyTest = useAction((date: string, id: string) => call('POST nightly/test-proposals/apply', { body: { date, id } }), { reload: nightly.reload })
   if (!nightly.data) return <StateNotice error={nightly.error} onRetry={nightly.reload} />
   const { runs, reports, directory } = nightly.data
   return <div className="d-view">
@@ -452,6 +453,19 @@ function DutyNightly() {
         {reports.length === 0 ? <p className="d-summary-text">{t('duty.nightlyNoReports')}</p> : reports.map(report => <details key={report.date} className="d-proposal" style={{ marginTop: 10 }}>
           <summary style={{ cursor: 'pointer' }}><strong>{report.date}</strong>{' · '}{t('duty.nightlyReportMeta', { lessons: String(report.reflection?.lessons.length ?? 0), candidates: String(report.reflection?.ruleCandidates.length ?? 0) })}</summary>
           {report.sessionId && <button type="button" className="d-btn d-btn-outline d-btn-sm" style={{ marginTop: 10 }} onClick={() => { void openSession(report.sessionId!).catch(failure => notify(errorText(failure))) }}>{t('duty.openNightlySession')}</button>}
+          {report.testCandidates?.length ? <div style={{ marginTop: 12 }}>
+            <div className="d-side-label">{t('duty.nightlyTestProposals')}</div>
+            {report.testCandidates.map(test => {
+              const content = report.reflection?.testCandidates?.find(candidate => candidate.id === test.id)?.content
+              return <div key={test.id} style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--d-line)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><strong>{test.title}</strong><span className="d-pill">{test.status}</span></div>
+                <code style={{ fontSize: 12 }}>{test.path}</code>
+                {content && <details><summary style={{ cursor: 'pointer', fontSize: 12 }}>{t('duty.nightlyViewTest')}</summary><pre style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>{content}</pre></details>}
+                {test.status === 'proposed' && <button type="button" className="d-btn d-btn-outline d-btn-sm" disabled={applyTest.busy} onClick={() => { void applyTest.run(report.date, test.id) }}>{t('duty.nightlyApplyTest')}</button>}
+                {test.status === 'applied' && <span className="d-pill" data-tone="ok">{t('duty.nightlyApplied')}</span>}
+              </div>
+            })}
+          </div> : null}
           <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, lineHeight: 1.6 }}>{report.reflectionMarkdown || report.digestMarkdown}</pre>
         </details>)}
       </div>

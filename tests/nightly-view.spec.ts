@@ -1,8 +1,8 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { readNightlyView } from '../src/app/views/nightly.ts'
+import { applyNightlyTestProposal, readNightlyView } from '../src/app/views/nightly.ts'
 
 it('merges per-trigger history with manifest fallback and loads reflection reports for the Nightly page', () => {
   const dir = mkdtempSync(join(tmpdir(), 'nightly-view-'))
@@ -34,4 +34,23 @@ it('returns an empty Nightly view when the directory has no runs yet', () => {
   const dir = mkdtempSync(join(tmpdir(), 'nightly-view-empty-'))
   try { expect(readNightlyView(dir)).toEqual({ directory: join(dir, 'nightly'), runs: [], reports: [] }) }
   finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('applies a proposed nightly test only on an explicit operator action and records the applied status', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-apply-'))
+  try {
+    const state = join(dir, 'state'); const root = join(dir, 'repo'); const nightly = join(state, 'nightly'); const proposals = join(nightly, 'test-proposals')
+    mkdirSync(proposals, { recursive: true }); mkdirSync(root, { recursive: true })
+    const artifact = join(proposals, '2026-12-24-new-test.proposal.txt')
+    writeFileSync(artifact, 'import { expect, it } from "vitest"\nit("works", () => expect(1).toBe(1))\n')
+    writeFileSync(join(nightly, 'nightly-2026-12-24.md'), '# Nightly review\n')
+    const manifestPath = join(nightly, 'nightly-run-2026-12-24.json')
+    writeFileSync(manifestPath, JSON.stringify({ date: '2026-12-24', testCandidates: [{ id: 'new-test', title: 'New test', path: 'tests/new.spec.ts', status: 'proposed', artifact }] }))
+    const view = readNightlyView(state)
+    expect(view.reports[0]?.testCandidates).toEqual([expect.objectContaining({ id: 'new-test', status: 'proposed' })])
+    expect(applyNightlyTestProposal(state, root, { date: '2026-12-24', id: 'new-test' })).toEqual({ applied: true, path: 'tests/new.spec.ts' })
+    expect(readFileSync(join(root, 'tests/new.spec.ts'), 'utf8')).toContain('works')
+    expect(JSON.parse(readFileSync(manifestPath, 'utf8')).testCandidates[0]).toMatchObject({ status: 'applied', appliedAt: expect.any(String) })
+    expect(() => applyNightlyTestProposal(state, root, { date: '2026-12-24', id: 'new-test' })).toThrow('already applied')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
