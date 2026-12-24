@@ -72,7 +72,8 @@ it('creates a dedicated DSH Session, prompts it, and reads its assistant transcr
   const create = vi.fn(async () => ({ sessionId: 'nightly-2026-12-24-test' }))
   const prompt = vi.fn(async () => ({ accepted: true as const }))
   const rename = vi.fn(async () => undefined)
-  const get = vi.fn((name: string) => name === 'agentPresets' ? { list: async () => [{ id: 'minimal' }] } : undefined)
+  const presetService = { ids: ['minimal'], async list() { return this.ids.map(id => ({ id })) } }
+  const get = vi.fn((name: string) => name === 'agentPresets' ? presetService : undefined)
   const ctx = { get, sessionController: {
     create, rename, prompt,
     resolveAgent: vi.fn(async () => ({ agent: { whenIdle: async () => undefined, session: { snapshotEvents: () => [

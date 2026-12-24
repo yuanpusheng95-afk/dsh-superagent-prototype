@@ -180,8 +180,8 @@ export async function runDshNightlySession(ctx: Context, prompt: string, input: 
     prompt(input: { requestId: string; sessionId: string; mode: 'queue'; content: { type: 'text'; text: string }[] }, signal: AbortSignal): Promise<{ accepted: true }>
     rename(input: { sessionId: string; title: string }): Promise<unknown>
   } }).sessionController
-  const presets = (ctx.get('agentPresets') as { list?: () => Promise<{ id: string; broken?: string }[]> } | undefined)?.list
-  const available = presets ? await presets() : []
+  const presetService = ctx.get('agentPresets') as { list?: () => Promise<{ id: string; broken?: string }[]> } | undefined
+  const available = presetService?.list ? await presetService.list() : []
   const preferred = available.find(preset => preset.id === 'minimal' && !preset.broken)?.id
     ?? available.find(preset => preset.id === 'chat' && !preset.broken)?.id
   const created = await controller.create({ sessionId: `nightly-${input.date}-${Date.now().toString(36)}`, cwd: input.root,
