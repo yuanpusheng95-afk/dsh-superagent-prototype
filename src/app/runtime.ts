@@ -68,6 +68,7 @@ import { health, type Health, type SourceContext, type SourceHost } from '../sou
 import { Sessions } from './sessions.ts'
 import { runMechanicalMerge } from './merge-cli.ts'
 import { NightlyScheduler, runNightlyWithDsh } from './nightly-scheduler.ts'
+import { GitHubPrWatcher } from './github-pr-watcher.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
 import type { ResourceHost } from './resources.ts'
@@ -100,6 +101,7 @@ export class Runtime extends Service implements SourceHost {
   readonly environment: EnvironmentPack
   readonly ready: Promise<void>
   private nightlyScheduler?: NightlyScheduler
+  private githubPrWatcher?: GitHubPrWatcher
   private readonly board = new HealthBoard()
   private readonly runtimeHealth = this.board.claim('runtime', { state: 'starting', detail: '' })
   readonly masterId: string
@@ -266,6 +268,18 @@ export class Runtime extends Service implements SourceHost {
     })
     this.disposers.push(() => nightly.stop())
     nightly.start()
+    const watcherSeconds = Number(process.env.DSH_SUPERAGENT_GITHUB_WATCHER_POLL_SECONDS ?? 60)
+    const watcher = this.githubPrWatcher = new GitHubPrWatcher({
+      repo: this.setup.deployment.repository,
+      seenFile: join(this.machine.stateDir, 'nightly', 'watcher-seen.json'),
+      agentLogin: this.setup.deployment.github.login,
+      receive: trigger => this.receive(trigger),
+      pollSeconds: watcherSeconds,
+      enabled: process.env.NODE_ENV !== 'test' && !process.env.VITEST && Number.isFinite(watcherSeconds) && watcherSeconds > 0,
+      onError: error => this.ctx.logger.warn('dsh-superagent GitHub PR watcher: %s', String(error)),
+    })
+    this.disposers.push(() => watcher.stop())
+    watcher.start()
     this.runtimeHealth.set({ state: 'ready', detail: 'Orchestrator is ready', at: now() })
   }
   private httpHost(): HttpHost {

@@ -358,6 +358,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/app/views/nightly.ts` | Read-only Nightly page data: append-only trigger history, manifest fallback and per-date reflection reports |
 | `src/app/nightly-scheduler.ts` | In-package Nightly scheduler: local wall-clock timer, missed-run catch-up, history dates and plugin-owned nightly-run spawn |
 | `src/app/nightly-publication.ts` | Publish nightly-owned LESSONS/tests to a detached branch and open a PR without pushing main |
+| `src/app/github-pr-watcher.ts` | Plugin-owned GitHub PR watcher loop: active polling of nightly/* PRs into the normal GitHub Source trigger lane |
 | `src/executor/dsh.ts` | The DshExecutor, `WorkerSlots`, `ticketExecution`, `inputMessage` and `mandateInstructions` |
 | `src/executor/background.ts` | A worker's background work in DeepSeek Harness, the shell jobs its Session owns (`ctx.jobs`) and its subagents (`ctx.subagents`): `runningJobs`, `untilQuiet`, `killJobs`, `collectJobs`, `stopSubagents`, `stopBackground`, `until`, and `cancelled`, the workers whose turn a stop of their subagents cancelled |
 | `src/environment/engine.ts` | `EnvironmentPack`: host verification of ready claims against committed worktrees, acceptance evidence and case capture, and replay/approve/reject/rollback of environment candidates |
@@ -444,6 +445,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/nightly-view.spec.ts` | Nightly page view: trigger history merge, manifest fallback and reflection report loading |
 | `tests/nightly-scheduler.spec.ts` | Nightly scheduler: local next-run time, missed-run catch-up, scheduled trigger and codex binary resolution |
 | `tests/nightly-publication.spec.ts` | Nightly publication branch naming from date and exact commit |
+| `tests/github-pr-watcher.spec.ts` | GitHub PR watcher: nightly PR trigger shape, active polling, receive-once dedupe and head-change re-trigger |
 | `tests/timeline.spec.ts` | A Thread's pages and a Trigger's neighbours by time and then id, with every received Trigger's time in one form |
 | `tests/migration.spec.ts` | The schema 11 migration: every stored record in its current shape, and the refusal of older schemas |
 | `tests/store.spec.ts` | Repositories and their working sets, in SQLite as in memory, the kv area, with every key of `KV` spelled only in `src/kv.ts` and the migration, settings history and queries |
