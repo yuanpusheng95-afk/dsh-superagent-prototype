@@ -424,7 +424,7 @@ function DutyPreferences({ route, deploymentForm }: { route: Extract<DutyRoute, 
 }
 
 function DutyNightly() {
-  const { t, call } = usePanel()
+  const { t, call, openSession, notify } = usePanel()
   const nightly = useDutyPoll(() => call('GET nightly'))
   if (!nightly.data) return <StateNotice error={nightly.error} onRetry={nightly.reload} />
   const { runs, reports, directory } = nightly.data
@@ -441,12 +441,14 @@ function DutyNightly() {
             <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--d-text-4)' }}>{when(run.startedAt, LANG(t))}</span>
           </div>
           {(run.trigger || run.stages.length > 0) && <div style={{ marginTop: 4, fontSize: 12, color: 'var(--d-text-2)' }}>{[run.trigger, ...run.stages.map(stage => `${stage.name}: ${stage.exitCode ?? (stage.timedOut ? 'timeout' : '—')}`)].filter(Boolean).join(' · ')}</div>}
+          {run.sessionId && <button type="button" className="d-btn d-btn-outline d-btn-sm" style={{ marginTop: 6 }} onClick={() => { void openSession(run.sessionId!).catch(failure => notify(errorText(failure))) }}>{t('duty.openNightlySession')}</button>}
         </div>)}
       </article>
       <div style={{ marginTop: 18 }}>
         <div className="d-side-label">{t('duty.nightlyReportsTitle')}</div>
         {reports.length === 0 ? <p className="d-summary-text">{t('duty.nightlyNoReports')}</p> : reports.map(report => <details key={report.date} className="d-proposal" style={{ marginTop: 10 }}>
           <summary style={{ cursor: 'pointer' }}><strong>{report.date}</strong>{' · '}{t('duty.nightlyReportMeta', { lessons: String(report.reflection?.lessons.length ?? 0), candidates: String(report.reflection?.ruleCandidates.length ?? 0) })}</summary>
+          {report.sessionId && <button type="button" className="d-btn d-btn-outline d-btn-sm" style={{ marginTop: 10 }} onClick={() => { void openSession(report.sessionId!).catch(failure => notify(errorText(failure))) }}>{t('duty.openNightlySession')}</button>}
           <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, lineHeight: 1.6 }}>{report.reflectionMarkdown || report.digestMarkdown}</pre>
         </details>)}
       </div>

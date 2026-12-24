@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { collectModelText, localDate, nextNightlyAt, NightlyScheduler, nightlyRunDates, parseNightlyAt } from '../src/app/nightly-scheduler.ts'
+import { lastAssistantText, localDate, nextNightlyAt, NightlyScheduler, nightlyRunDates, parseNightlyAt, runDshNightlySession } from '../src/app/nightly-scheduler.ts'
 
 afterEach(() => { vi.useRealTimers() })
 
@@ -58,9 +58,30 @@ it('runs at the scheduled timer without catching up when before 03:17', async ()
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-it('collects DSH text deltas and fails on a terminal model error', async () => {
-  async function* ok() { yield { type: 'text-delta', index: 0, text: '{"lessons":' }; yield { type: 'text-delta', index: 0, text: '[]}' }; yield { type: 'finish', reason: { kind: 'stop' } } }
-  await expect(collectModelText(ok() as never)).resolves.toBe('{"lessons":[]}')
-  async function* failed() { yield { type: 'finish', reason: { kind: 'error', failure: { message: 'provider rejected' } } } }
-  await expect(collectModelText(failed() as never)).rejects.toThrow('provider rejected')
+it('reads the last durable assistant text from a DSH Session event list', () => {
+  const events = [
+    { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'first' }] } } },
+    { type: 'tool/call', data: { name: 'read' } },
+    { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '{"lessons":[]}' }] } } },
+  ]
+  expect(lastAssistantText(events)).toBe('{"lessons":[]}')
+  expect(lastAssistantText([])).toBe('')
+})
+
+it('creates a dedicated DSH Session, prompts it, and reads its assistant transcript output', async () => {
+  const create = vi.fn(async () => ({ sessionId: 'nightly-2026-12-24-test' }))
+  const prompt = vi.fn(async () => ({ accepted: true as const }))
+  const rename = vi.fn(async () => undefined)
+  const ctx = { sessionController: {
+    create, rename, prompt,
+    resolveAgent: vi.fn(async () => ({ agent: { whenIdle: async () => undefined, session: { snapshotEvents: () => [
+      { type: 'user/message', data: { content: [{ type: 'text', text: 'prompt' }] } },
+      { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '{"lessons":[],"ruleCandidates":[]}' }] } } },
+    ] } } })),
+  } }
+  const result = await runDshNightlySession(ctx as never, 'nightly prompt', { root: '/tmp/repo', date: '2026-12-24' })
+  expect(result).toEqual({ sessionId: 'nightly-2026-12-24-test', raw: '{"lessons":[],"ruleCandidates":[]}' })
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ sessionId: expect.stringMatching(/^nightly-2026-12-24-/), cwd: '/tmp/repo' }))
+  expect(rename).toHaveBeenCalledWith({ sessionId: 'nightly-2026-12-24-test', title: 'Nightly reflection — 2026-12-24' })
+  expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'nightly-2026-12-24-test', mode: 'queue', content: [{ type: 'text', text: 'nightly prompt' }] }), expect.any(AbortSignal))
 })

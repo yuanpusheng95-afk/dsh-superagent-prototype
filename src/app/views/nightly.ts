@@ -18,6 +18,7 @@ export interface NightlyRun {
   repo?: string
   db?: string
   trigger?: string
+  sessionId?: string
   stages: NightlyStage[]
   source: 'history' | 'manifest'
 }
@@ -27,6 +28,7 @@ export interface NightlyReflection {
 }
 export interface NightlyReport {
   date: string
+  sessionId?: string
   digestMarkdown: string
   reflectionMarkdown: string | null
   reflection: NightlyReflection | null
@@ -59,7 +61,8 @@ function normalizeRun(value: unknown, source: NightlyRun['source']): NightlyRun 
   return {
     startedAt: raw.startedAt, finishedAt: typeof raw.finishedAt === 'string' ? raw.finishedAt : null, ok: raw.ok,
     ...(typeof raw.date === 'string' ? { date: raw.date } : {}), ...(typeof raw.repo === 'string' ? { repo: raw.repo } : {}),
-    ...(typeof raw.db === 'string' ? { db: raw.db } : {}), ...(typeof raw.trigger === 'string' ? { trigger: raw.trigger } : {}), stages, source,
+    ...(typeof raw.db === 'string' ? { db: raw.db } : {}), ...(typeof raw.trigger === 'string' ? { trigger: raw.trigger } : {}),
+    ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}), stages, source,
   }
 }
 
@@ -86,8 +89,10 @@ export function readNightlyView(stateDir: string): NightlyView {
   const reports = dates.map(date => {
     const reflectionPath = join(directory, `nightly-reflect-${date}.json`)
     const raw = existsSync(reflectionPath) ? parseJson(textOf(reflectionPath)) as Record<string, unknown> | undefined : undefined
+    const linked = [...runs.values()].filter(run => run.date === date && run.sessionId).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0]
     return {
       date,
+      ...(linked?.sessionId ? { sessionId: linked.sessionId } : {}),
       digestMarkdown: textOf(join(directory, `nightly-${date}.md`)),
       reflectionMarkdown: existsSync(join(directory, `nightly-reflect-${date}.md`)) ? textOf(join(directory, `nightly-reflect-${date}.md`)) : null,
       reflection: raw ? {

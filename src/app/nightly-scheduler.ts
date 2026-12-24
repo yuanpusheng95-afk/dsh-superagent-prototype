@@ -6,7 +6,6 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import type { Context } from '@deepseek-ai/cordis'
-import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { KV } from '../kv.ts'
 
 export interface NightlyTrigger { reason: 'scheduled' | 'catch-up' }
@@ -130,15 +129,17 @@ export function packageRoot(start = dirname(fileURLToPath(import.meta.url))): st
   }
 }
 
-/** Turn one DSH model response stream into plain text and fail on a terminal provider error. */
-export async function collectModelText(chunks: AsyncIterable<StreamChunk>): Promise<string> {
+/** Read the last durable assistant text from a DSH Session event log. */
+export function lastAssistantText(events: readonly unknown[]): string {
   let text = ''
-  for await (const chunk of chunks) {
-    if (chunk.type === 'text-delta') text += chunk.text
-    else if (chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted'))
-      throw new Error(`DSH nightly model call failed: ${chunk.reason.failure.message}`)
+  for (const item of events) {
+    if (!item || typeof item !== 'object' || (item as { type?: unknown }).type !== 'assistant/message') continue
+    const content = (item as { data?: { message?: { content?: unknown[] } } }).data?.message?.content
+    if (!Array.isArray(content)) continue
+    const current = content.filter((block): block is { type: 'text'; text: string } => !!block && typeof block === 'object' && (block as { type?: unknown }).type === 'text' && typeof (block as { text?: unknown }).text === 'string').map(block => block.text).join('\n').trim()
+    if (current) text = current
   }
-  return text.trim()
+  return text
 }
 
 interface SpawnResult { exitCode: number | null; stdout: string; stderr: string; error?: string }
@@ -159,6 +160,37 @@ function kvJson(db: DatabaseSync, key: string): unknown {
   return row ? JSON.parse(row.value) : undefined
 }
 
+interface DshNightlyAgent {
+  whenIdle(): Promise<void>
+  session: { snapshotEvents(): readonly unknown[] }
+}
+
+/** Create a dedicated DSH Session and prompt its Agent so the nightly run has an openable transcript. */
+export async function runDshNightlySession(ctx: Context, prompt: string, input: { root: string; date: string }): Promise<{ raw: string; sessionId: string }> {
+  const controller = (ctx as unknown as { sessionController: {
+    create(input: { sessionId: string; cwd: string }): Promise<{ sessionId: string; agentPreset?: string }>
+    resolveAgent(id: string): Promise<{ agent?: DshNightlyAgent; error?: unknown }>
+    prompt(input: { requestId: string; sessionId: string; mode: 'queue'; content: { type: 'text'; text: string }[] }, signal: AbortSignal): Promise<{ accepted: true }>
+    rename(input: { sessionId: string; title: string }): Promise<unknown>
+  } }).sessionController
+  const created = await controller.create({ sessionId: `nightly-${input.date}-${Date.now().toString(36)}`, cwd: input.root })
+  const sessionId = created.sessionId
+  const resolved = await controller.resolveAgent(sessionId)
+  if (!resolved.agent) throw new Error(`DSH nightly Session could not be resolved: ${JSON.stringify(resolved.error ?? resolved)}`)
+  const agent = resolved.agent
+  await controller.rename({ sessionId, title: `Nightly reflection — ${input.date}` })
+  await controller.prompt({ requestId: `nightly:${input.date}:${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: prompt }] }, AbortSignal.timeout(180_000))
+  let timer: NodeJS.Timeout | undefined
+  try {
+    await Promise.race([agent.whenIdle(), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('DSH nightly Session did not finish within 180s')), 180_000); timer.unref?.()
+    })])
+  } finally { if (timer) clearTimeout(timer) }
+  const raw = lastAssistantText(agent.session.snapshotEvents())
+  if (!raw) throw new Error('DSH nightly Session ended without an assistant reflection')
+  return { raw, sessionId }
+}
+
 /**
  * Run the nightly review and reflection using DSH's own configured model. The model receives only the deterministic
  * digest/LESSONS/candidate context in one isolated one-shot call; it has no tools and cannot merge, review or mutate state.
@@ -173,7 +205,7 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
   const startedAt = now().toISOString(); const stages: { name: string; exitCode: number | null; durationMs: number; error?: string; signal?: string | null; timedOut?: boolean }[] = []
   const env = { ...process.env, CODING_LANE_GH_CONFIG: process.env.CODING_LANE_GH_CONFIG || join(process.env.HOME || homedir(), '.config', 'gh') }
   let ok = false; let failure: unknown
-  let model: string | undefined; let temp: string | undefined
+  let model: string | undefined; let temp: string | undefined; let sessionId: string | undefined
   try {
     let stageStart = Date.now()
     const review = await spawnCapture([join(root, 'scripts', 'nightly-review.mjs'), '--repo', input.repo, '--db', dbPath, '--out', digestPath], { cwd: root, env })
@@ -198,13 +230,12 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
     const prompt = mod.buildReflectionPrompt({ digest, lessons, activeRules: pack.rules.map(rule => ({ id: rule.id, title: rule.title, text: rule.text })),
       priorRules, recurringLessons: mod.parseLessonLedger(lessons).filter(item => item.seen >= 3), cases })
 
-    const selection = (ctx.get('agentDefaultModel') as { currentSelection(): { provider: string; model: string; reasoningEffort?: unknown } } | undefined)?.currentSelection()
-    if (!selection?.provider || !selection.model) throw new Error('no default DSH model selection is configured')
-    model = `${selection.provider}/${selection.model}`
+    const reflectionRun = await runDshNightlySession(ctx, prompt, { root, date })
+    sessionId = reflectionRun.sessionId
+    const raw = reflectionRun.raw
+    const selection = (ctx.get('agentDefaultModel') as { currentSelection(): { provider?: string; model?: string } } | undefined)?.currentSelection()
+    if (selection?.provider && selection.model) model = `${selection.provider}/${selection.model}`
     stageStart = Date.now()
-    const raw = await collectModelText(ctx.llm.stream({ provider: selection.provider, model: selection.model,
-      ...(typeof selection.reasoningEffort === 'string' ? { reasoningEffort: selection.reasoningEffort as never } : {}),
-      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }], signal: AbortSignal.timeout(180_000) }))
     temp = mkdtempSync(join(tmpdir(), 'dsh-nightly-reflect-'))
     const reflectionFile = join(temp, 'reflection.txt'); writeFileSync(reflectionFile, raw)
     const reflection = await spawnCapture([join(root, 'scripts', 'nightly-reflect.mjs'), '--digest', digestPath, '--reflection', reflectionFile,
@@ -215,7 +246,7 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
   } catch (error) { failure = error } finally {
     if (temp) rmSync(temp, { recursive: true, force: true })
     const finishedAt = now().toISOString()
-    const manifest = { startedAt, finishedAt, ok, date, repo: input.repo, db: dbPath, trigger: `superagent-plugin:${input.reason}`, ...(model ? { model } : {}), stages,
+    const manifest = { startedAt, finishedAt, ok, date, repo: input.repo, db: dbPath, trigger: `superagent-plugin:${input.reason}`, ...(sessionId ? { sessionId } : {}), ...(model ? { model } : {}), stages,
       ...(failure ? { error: failure instanceof Error ? failure.message : String(failure) } : {}) }
     writeFileSync(join(outDir, `nightly-run-${date}.json`), JSON.stringify(manifest, null, 2) + '\n')
     appendFileSync(join(outDir, 'nightly-runs.jsonl'), JSON.stringify(manifest) + '\n')

@@ -70,6 +70,8 @@ it('keeps work, sources and standards on real endpoints and embeds Settings in t
   expect(text()).toContain(zh['duty.nightlyRunsTitle'])
   expect(text()).toContain('2026-12-24')
   expect(text()).toContain('# Nightly reflection')
+  await click(find(zh['duty.openNightlySession'], 'button'))
+  expect(server.opened).toContain('nightly-session-1')
 
   await click(find(zh['tab.settings'], '.d-nav-btn'))
   expect(document.querySelector('.d-nav-btn[aria-current="page"]')?.textContent).toBe(zh['tab.settings'])

@@ -8,7 +8,7 @@ it('merges per-trigger history with manifest fallback and loads reflection repor
   const dir = mkdtempSync(join(tmpdir(), 'nightly-view-'))
   try {
     const nightly = join(dir, 'nightly'); mkdirSync(nightly)
-    const manifest = { startedAt: '2026-12-23T19:17:00.000Z', finishedAt: '2026-12-23T19:17:33.000Z', ok: true, date: '2026-12-23', repo: 'acme/widgets', stages: [{ name: 'review', exitCode: 0, durationMs: 5 }, { name: 'reflection', exitCode: 0, durationMs: 20 }] }
+    const manifest = { startedAt: '2026-12-23T19:17:00.000Z', finishedAt: '2026-12-23T19:17:33.000Z', ok: true, date: '2026-12-23', repo: 'acme/widgets', sessionId: 'nightly-session-1', stages: [{ name: 'review', exitCode: 0, durationMs: 5 }, { name: 'reflection', exitCode: 0, durationMs: 20 }] }
     writeFileSync(join(nightly, 'nightly-run-2026-12-23.json'), JSON.stringify(manifest))
     writeFileSync(join(nightly, 'nightly-2026-12-23.md'), '# Nightly review\n')
     writeFileSync(join(nightly, 'nightly-reflect-2026-12-23.md'), '# Nightly reflection\n')
@@ -25,7 +25,7 @@ it('merges per-trigger history with manifest fallback and loads reflection repor
       ['2026-12-23T19:17:00.000Z', true, 'manifest'],
     ])
     expect(view.reports).toHaveLength(1)
-    expect(view.reports[0]).toMatchObject({ date: '2026-12-23', digestMarkdown: '# Nightly review\n', reflectionMarkdown: '# Nightly reflection\n',
+    expect(view.reports[0]).toMatchObject({ date: '2026-12-23', sessionId: 'nightly-session-1', digestMarkdown: '# Nightly review\n', reflectionMarkdown: '# Nightly reflection\n',
       reflection: { lessons: [{ title: 'Lesson one' }], ruleCandidates: [{ id: 'nightly-rule' }] } })
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
