@@ -18,6 +18,13 @@ it('supports review-only and explicit reflection input for deterministic runs', 
   expect(nightlyCommands(nightlyOptions(['--repo', 'acme/widgets', '--db', '/tmp/state.sqlite', '--review-only'], {})).map(command => command.name)).toEqual(['review'])
 })
 
+it('uses the local calendar date for an early-morning scheduled run', () => {
+  const options = nightlyOptions(['--repo', 'acme/widgets', '--db', '/tmp/state.sqlite', '--out-dir', '/tmp/nightly'], {}, new Date(2026, 11, 24, 3, 17))
+  expect(options.date).toBe('2026-12-24')
+  expect(options.digest).toBe('/tmp/nightly/nightly-2026-12-24.md')
+  expect(options.manifest).toBe('/tmp/nightly/nightly-run-2026-12-24.json')
+})
+
 it('requires an explicit repository and date format', () => {
   expect(() => nightlyOptions([], {})).toThrow('SUPERAGENT_REPOSITORY is required')
   expect(() => nightlyOptions(['--repo', 'acme/widgets', '--date', 'today'], {})).toThrow('--date must be YYYY-MM-DD')

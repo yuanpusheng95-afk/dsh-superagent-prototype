@@ -13,7 +13,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export function nightlyOptions(argv = process.argv.slice(2), env = process.env, now = new Date()) {
   const option = name => { const index = argv.indexOf(name); return index >= 0 ? argv[index + 1] : undefined }
   const flag = name => argv.includes(name)
-  const date = option('--date') || now.toISOString().slice(0, 10)
+  // Launchd runs at local 03:17; use the local calendar date so an early-morning run does not overwrite the previous UTC-dated report.
+  const localDate = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`
+  const date = option('--date') || localDate(now)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('--date must be YYYY-MM-DD')
   const db = option('--db') || env.SUPERAGENT_STATE_DB || join(homedir(), '.dsh', 'state', 'superagent-prototype', 'orchestrator.sqlite')
   const outDir = option('--out-dir') || dirname(option('--out') || join(dirname(db), 'nightly', `nightly-${date}.md`))
