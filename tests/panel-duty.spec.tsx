@@ -122,3 +122,13 @@ it('replays and approves an environment gate candidate from Standards & learning
   expect(text()).toContain(zh['duty.noProposalTitle'])
   expect(text()).toContain('正在保护 main · r1')
 })
+
+it('filters the Work list by lifecycle group without losing the ended ticket', async () => {
+  at({ page: 'work' })
+  await mount()
+  expect(all('.d-ticket-title').map(item => item.textContent)).toEqual(['修复回归', '旧工单'])
+  const ended = all('.d-filter-chip').find(item => item.textContent?.startsWith(zh['duty.groupEnded']))
+  expect(ended).toBeTruthy()
+  await click(ended!)
+  expect(all('.d-ticket-title').map(item => item.textContent)).toEqual(['旧工单'])
+})

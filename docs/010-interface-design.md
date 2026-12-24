@@ -135,6 +135,7 @@ The next UI pass moves the daily use surface away from a landing-page hero into 
 - the main workspace has a quiet context bar and a bounded reading column (max 1120px); typography is native sans, using DSH label, border, surface and brand tokens rather than a serif display face or decorative gradient;
 - the Briefing adds a four-cell KPI strip (needs you, running, queued, 24h requests), keeps its evidence-first decision brief and runtime status, and uses smaller display type with calmer spacing so decisions stay above the fold;
 - the Nightly page is a real two-column workspace: a summary strip (runs, reports, latest result, records directory), a trigger history panel and a report panel with structured report rows and test-proposal cards; its layout is driven by `d-nightly-*` classes instead of inline styles;
+- Work has lifecycle filter chips with counts (all / needs you / working / waiting / ended), so ended tickets no longer crowd the active view; the dossier and source rows use quiet bordered surfaces and clearer evidence groups;
 - the sidebar collapses into a horizontal scrollable navigation strip at container width ≤ 820px; the brief and Nightly columns stack at the same breakpoint.
 
 The existing routes, API calls, accessible names and evidence fields are unchanged. Legacy settings and evidence views still use the shared `dt-*` primitives inside the same workspace shell.

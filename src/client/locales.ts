@@ -911,6 +911,7 @@ const TEXT = {
   'duty.onDutyQuiet': ['自动运行中 · 无打扰', 'Running automatically · quiet'],
   'duty.paused': ['已暂停', 'Paused'],
   'duty.kicker': ['BRIEFING · {time}', 'BRIEFING · {time}'],
+  'duty.filterAll': ['全部', 'All'],
   'duty.kpiNeed': ['需要你', 'Needs you'],
   'duty.kpiRunning': ['运行中', 'Running'],
   'duty.kpiQueued': ['排队中', 'Queued'],

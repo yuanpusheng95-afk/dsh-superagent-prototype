@@ -1,5 +1,5 @@
 /** Duty Desk: the attention-first daily surface over the existing Source → Eval → Ticket → Assignment model. */
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { ApiResponse } from '../app/api.ts'
 import type { AcceptanceEvidence, EnvironmentCase } from '../environment/model.ts'
 import type { Problem, SourceStatusRow, TicketPageView, TicketRow } from './api.ts'
@@ -335,16 +335,21 @@ function DutyWork() {
   const { t, call, navigate } = usePanel()
   const open = useDutyPoll(() => call('GET tickets', { query: { state: 'open', limit: 100 } }))
   const ended = useDutyPoll(() => call('GET tickets', { query: { state: 'ended', limit: 100 } }))
+  const [filter, setFilter] = useState<'all' | 'person' | 'working' | 'idle' | 'ended'>('all')
   if (!open.data || !ended.data) return <StateNotice error={open.error ?? ended.error} onRetry={async () => { await Promise.all([open.reload(), ended.reload()]) }} />
   const language = LANG(t)
-  const groups = [
-    { key: 'person', label: t('duty.groupPerson'), items: open.data.items.filter(ticket => ticket.stage === 'person') },
-    { key: 'working', label: t('duty.groupWorking'), items: open.data.items.filter(ticket => ticket.stage === 'working') },
-    { key: 'idle', label: t('duty.groupIdle'), items: open.data.items.filter(ticket => ticket.stage === 'idle') },
-    { key: 'ended', label: t('duty.groupEnded'), items: ended.data.items },
-  ].filter(group => group.items.length > 0)
+  const allGroups = [
+    { key: 'person' as const, label: t('duty.groupPerson'), items: open.data.items.filter(ticket => ticket.stage === 'person') },
+    { key: 'working' as const, label: t('duty.groupWorking'), items: open.data.items.filter(ticket => ticket.stage === 'working') },
+    { key: 'idle' as const, label: t('duty.groupIdle'), items: open.data.items.filter(ticket => ticket.stage === 'idle') },
+    { key: 'ended' as const, label: t('duty.groupEnded'), items: ended.data.items },
+  ]
+  const total = allGroups.reduce((count, group) => count + group.items.length, 0)
+  const groups = allGroups.filter(group => (filter === 'all' || filter === group.key) && group.items.length > 0)
+  const filters = [{ key: 'all' as const, label: t('duty.filterAll'), count: total }, ...allGroups.map(group => ({ key: group.key, label: group.label, count: group.items.length }))]
   return <div className="d-view"><div className="d-view-head"><div className="d-view-eyebrow"><span>WORK · ONE REPOSITORY</span></div><h1 className="d-h1">{t('duty.workTitle')}</h1>
     <p className="d-sub">{t('duty.workSub')}</p></div>
+    {total > 0 && <div className="d-filter-row" role="group" aria-label={t('duty.workTitle')}>{filters.map(item => <button type="button" key={item.key} className="d-filter-chip" aria-pressed={filter === item.key} onClick={() => setFilter(item.key)}>{item.label}<span>{item.count}</span></button>)}</div>}
     {groups.length === 0 ? <EmptyBlock title={t('duty.noTickets')} text={t('duty.workSub')} /> : groups.map(group => <section className="d-work-group" key={group.key}>
       <div className="d-work-group-head"><span className="d-work-group-title">{group.label}</span><span className="d-work-group-count">{t('duty.ticketCount', { count: String(group.items.length) })}</span></div>
       {group.items.map(ticket => { const mark = ticketMark(t, ticket); const line = ticket.note?.text || ticket.summary.split('\n')[0] || ticket.threads[0]?.title || ''
