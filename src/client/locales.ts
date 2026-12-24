@@ -923,6 +923,8 @@ const TEXT = {
   'duty.ledeQuiet': ['系统继续在后台运行。只有需要你决定的事，才会出现在这里。', 'The system keeps working in the background. Only decisions that need you appear here.'],
   'duty.quietByDefault': ['默认安静 · 注意力才是稀缺资源', 'QUIET BY DEFAULT · ATTENTION IS THE SCARCE RESOURCE'],
   'duty.needsYou': ['需要你 · {count}', 'NEEDS YOU · {count}'],
+  'duty.waitingQueue': ['其他待处理工单', 'Other waiting tickets'],
+  'duty.whyReview': ['Worker 报告 ready，等你审查。', 'The Worker reported ready and is waiting for your review.'],
   'duty.whyReviewVerified': ['主机门禁已通过，交付物在等你审查。', 'Host verification passed; the deliverable is waiting for your review.'],
   'duty.whyReviewUnverified': ['Worker 报告 ready，等你审查；尚无通过的主机验收。', 'The Worker reported ready; it is waiting for your review, with no passing host verification yet.'],
   'duty.whyAnswer': ['Worker 在等你回答一个问题。', 'The Worker is waiting for your answer.'],

@@ -37,6 +37,29 @@ it('opens on the Duty Desk, shows one real decision brief from the overview, and
     .replace('{state}', zh['assignment.running']), zh['duty.trailReport'].replace('{state}', zh['report.progress'])])
 })
 
+it('keeps the first waiting Ticket as the brief and lists every other waiting Ticket with a way into its dossier', async () => {
+  server.ticketDetails.t4 = { ...server.ticketDetails.t1!, id: 't4', title: '截图工具' }
+  at_duty()
+  await mount()
+  expect(document.querySelector('.d-brief-title')?.textContent).toBe('修复回归')
+  const rows = all('.d-queue-row')
+  expect(rows.map(row => row.querySelector('.d-queue-title')?.textContent)).toEqual(['截图工具'])
+  expect(rows[0]?.textContent).toContain('GitHub')
+  expect(rows[0]?.textContent).toContain(zh['stage.failed'])
+  expect(rows[0]?.textContent).toContain('LlmError: no adapter registered for provider "provider-a"')
+  await click(rows[0]!)
+  expect(document.querySelector('.d-h1')?.textContent).toBe('截图工具')
+  expect(document.querySelector('.d-view-eyebrow')?.textContent).toContain('Policy abcdef12')
+})
+
+it('leaves the calm brief unchanged when nothing waits for a person', async () => {
+  server.person = []
+  at_duty()
+  await mount()
+  expect(document.querySelector('.d-brief-calm .d-brief-title')?.textContent).toBe(zh['duty.quietTitle'])
+  expect(document.querySelector('.d-queue')).toBeNull()
+})
+
 it('renders accepted and rejected host evidence, commit and gate receipts in the dossier', async () => {
   server.ticketDetails.t1 = { ...server.ticketDetails.t1!, acceptance: [evidence(), {
     ...evidence(), id: 'acc-0', createdAt: '2026-09-23T00:05:00Z', status: 'rejected', reason: 'gates-failed', commit: '9f2c1a4e2b6d8c7a1bc0e5d6f7a8b9c0d1e2f3a4',
