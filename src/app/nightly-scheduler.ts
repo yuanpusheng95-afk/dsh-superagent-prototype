@@ -180,11 +180,22 @@ export async function runDshNightlySession(ctx: Context, prompt: string, input: 
     prompt(input: { requestId: string; sessionId: string; mode: 'queue'; content: { type: 'text'; text: string }[] }, signal: AbortSignal): Promise<{ accepted: true }>
     rename(input: { sessionId: string; title: string }): Promise<unknown>
   } }).sessionController
-  const created = await controller.create({ sessionId: `nightly-${input.date}-${Date.now().toString(36)}`, cwd: input.root })
+  const presets = (ctx.get('agentPresets') as { list?: () => Promise<{ id: string; broken?: string }[]> } | undefined)?.list
+  const available = presets ? await presets() : []
+  const preferred = available.find(preset => preset.id === 'minimal' && !preset.broken)?.id
+    ?? available.find(preset => preset.id === 'chat' && !preset.broken)?.id
+  const created = await controller.create({ sessionId: `nightly-${input.date}-${Date.now().toString(36)}`, cwd: input.root,
+    ...(preferred ? { agentPreset: preferred } : {}) })
   const sessionId = created.sessionId
   const resolved = await controller.resolveAgent(sessionId)
   if (!resolved.agent) throw new Error(`DSH nightly Session could not be resolved: ${JSON.stringify(resolved.error ?? resolved)}`)
   const agent = resolved.agent
+  // Prefer a tool-free preset; if the deployment has none, still force a read-only sandbox where configured.
+  const permissions = ctx.get('permissionPresets') as { catalog?: () => { options: { value: string }[] }; resolve?: (name: string) => { sandbox?: string }; set?: (session: unknown, name: string) => void } | undefined
+  try {
+    const readOnly = permissions?.catalog?.().options.find(option => permissions.resolve?.(option.value).sandbox === 'read-only')
+    if (readOnly) permissions?.set?.(agent.session, readOnly.value)
+  } catch { /* A deployment without a read-only preset keeps its configured default; the prompt still demands no tools. */ }
   await controller.rename({ sessionId, title: `Nightly reflection — ${input.date}` })
   await controller.prompt({ requestId: `nightly:${input.date}:${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: prompt }] }, AbortSignal.timeout(180_000))
   let timer: NodeJS.Timeout | undefined
