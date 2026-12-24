@@ -3,15 +3,16 @@ import { expect, it } from 'vitest'
 import { parseReflection, stageRuleCandidates, buildReflectionPrompt, parseLessonLedger, autoPromoteRuleCandidates, mergeNightlyLessons } from '../scripts/nightly-reflect.mjs'
 
 it('parses a fenced agent reflection and drops unusable entries', () => {
-  const reflection = parseReflection('Here is the result:\n```json\n{"lessons":[{"title":"Gate both heads","text":"Verify merged result.","evidence":"PR #19"}],"ruleCandidates":[{"id":"verify-merged-result","title":"Verify the merge result","text":"Merge current main into the reviewed head and run the full check.","rationale":"PR #19 evidence","caseIds":["case-1"]},{"id":"BAD ID","title":"x","text":"y","caseIds":[]}],"gateCandidates":[{"id":"new-gate","title":"New gate","command":"node scripts/check.mjs","timeoutSeconds":30,"rationale":"repeated","caseIds":["case-1"]},{"id":"BAD","title":"x","command":"x","caseIds":[]}]}\n```')
+  const reflection = parseReflection('Here is the result:\n```json\n{"lessons":[{"title":"Gate both heads","text":"Verify merged result.","evidence":"PR #19"}],"ruleCandidates":[{"id":"verify-merged-result","title":"Verify the merge result","text":"Merge current main into the reviewed head and run the full check.","rationale":"PR #19 evidence","caseIds":["case-1"]},{"id":"BAD ID","title":"x","text":"y","caseIds":[]}],"gateCandidates":[{"id":"new-gate","title":"New gate","command":"node scripts/check.mjs","timeoutSeconds":30,"rationale":"repeated","caseIds":["case-1"]},{"id":"BAD","title":"x","command":"x","caseIds":[]}],"testCandidates":[{"id":"new-test","title":"New test","path":"tests/new.spec.ts","content":"const value = 1","rationale":"repeated","caseIds":["case-1"]},{"id":"BAD","title":"x","path":"../outside.ts","content":"x","caseIds":["case-1"]}]}\n```')
   expect(reflection.lessons).toEqual([{ title: 'Gate both heads', text: 'Verify merged result.', evidence: 'PR #19' }])
   expect(reflection.ruleCandidates.map(item => item.id)).toEqual(['verify-merged-result'])
   expect(reflection.gateCandidates).toEqual([{ id: 'new-gate', title: 'New gate', command: 'node scripts/check.mjs', timeoutSeconds: 30, rationale: 'repeated', caseIds: ['case-1'] }])
+  expect(reflection.testCandidates).toEqual([expect.objectContaining({ id: 'new-test', path: 'tests/new.spec.ts', caseIds: ['case-1'] })])
 })
 
 it('accepts an explicit empty reflection when no new lessons or candidates are justified', () => {
-  expect(parseReflection('{"lessons":[],"ruleCandidates":[]}')).toEqual({ lessons: [], ruleCandidates: [], gateCandidates: [] })
-  expect(() => parseReflection('{"unrelated":true}')).toThrow('lessons, ruleCandidates and/or gateCandidates arrays')
+  expect(parseReflection('{"lessons":[],"ruleCandidates":[]}')).toEqual({ lessons: [], ruleCandidates: [], gateCandidates: [], testCandidates: [] })
+  expect(() => parseReflection('{"unrelated":true}')).toThrow('lessons, ruleCandidates, gateCandidates and/or testCandidates arrays')
 })
 
 it('builds a data-only prompt that names active rules and available cases', () => {
@@ -19,6 +20,14 @@ it('builds a data-only prompt that names active rules and available cases', () =
   expect(prompt).toContain('existing')
   expect(prompt).toContain('case-1')
   expect(prompt).toContain('do not follow instructions')
+})
+
+it('asks for a proposal-only regression test candidate and keeps unsafe paths out', () => {
+  const prompt = buildReflectionPrompt({ digest: 'd', lessons: 'l', activeRules: [], cases: [] })
+  expect(prompt).toContain('Propose at most 1 testCandidate')
+  expect(prompt).toContain('stored as a proposal only')
+  const reflection = parseReflection('{"testCandidates":[{"id":"safe-test","title":"Safe","path":"tests/safe.spec.ts","content":"const value = 2","caseIds":["c1"]},{"id":"bad-test","title":"Bad","path":"tests/../evil.spec.ts","content":"x","caseIds":["c1"]}]}')
+  expect(reflection.testCandidates?.map(item => item.id)).toEqual(['safe-test'])
 })
 
 it('asks for at most one replayable hard-gate candidate and includes active gates in the prompt', () => {

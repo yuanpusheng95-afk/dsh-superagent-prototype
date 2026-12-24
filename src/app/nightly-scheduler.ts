@@ -183,6 +183,8 @@ export interface NightlyGateEnvironment {
   rejectCandidate?(id: string, by?: string, note?: string): unknown
 }
 export interface NightlyGateDecision { id: string; status: 'approved' | 'rejected' | 'skipped'; candidateId?: string; reason?: string }
+export interface NightlyTestCandidate { id: string; title: string; path: string; content: string; rationale: string; caseIds: string[] }
+export interface NightlyTestDecision { id: string; title: string; path: string; status: 'proposed' | 'skipped'; artifact?: string; reason?: string }
 
 /** Stage and deterministically replay nightly gate proposals; only replay_passed gates are approved. */
 export async function promoteNightlyGateCandidates(environment: NightlyGateEnvironment, candidates: NightlyGateCandidate[], options: { by?: string; note?: string } = {}): Promise<NightlyGateDecision[]> {
@@ -262,7 +264,7 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
   const env = { ...process.env, CODING_LANE_GH_CONFIG: process.env.CODING_LANE_GH_CONFIG || join(process.env.HOME || homedir(), '.config', 'gh') }
   let ok = false; let failure: unknown
   let model: string | undefined; let temp: string | undefined; let sessionId: string | undefined
-  let lessonsAppended: string[] = []; let gateDecisions: NightlyGateDecision[] = []
+  let lessonsAppended: string[] = []; let gateDecisions: NightlyGateDecision[] = []; let testDecisions: NightlyTestDecision[] = []
   try {
     let stageStart = Date.now()
     const review = await spawnCapture([join(root, 'scripts', 'nightly-review.mjs'), '--repo', input.repo, '--db', dbPath, '--out', digestPath], { cwd: root, env })
@@ -304,7 +306,7 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
       '--out-dir', outDir, '--date', date, '--stage-candidates', '--auto-promote'], { cwd: root, env })
     stages.push({ name: 'reflection', exitCode: reflection.exitCode, durationMs: Date.now() - stageStart, ...(reflection.error ? { error: reflection.error } : {}), ...(reflection.stderr ? { error: reflection.stderr.slice(-1000) } : {}) })
     if (reflection.exitCode !== 0 || reflection.error) throw new Error(`nightly reflection failed: ${reflection.error ?? reflection.stderr.slice(-1000)}`)
-    const report = JSON.parse(readFileSync(join(outDir, `nightly-reflect-${date}.json`), 'utf8')) as { lessons?: { title?: string; text?: string; evidence?: string }[]; gateCandidates?: NightlyGateCandidate[] }
+    const report = JSON.parse(readFileSync(join(outDir, `nightly-reflect-${date}.json`), 'utf8')) as { lessons?: { title?: string; text?: string; evidence?: string }[]; gateCandidates?: NightlyGateCandidate[]; testCandidates?: NightlyTestCandidate[] }
     const lessonsPath = join(root, 'LESSONS.md')
     const merged = mod.mergeNightlyLessons(readFileSync(lessonsPath, 'utf8'), date, report.lessons ?? [])
     lessonsAppended = merged.added
@@ -313,11 +315,22 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
       if (input.environment) gateDecisions = await promoteNightlyGateCandidates(input.environment, report.gateCandidates, { note: `Nightly gate promotion ${date}: deterministic replay` })
       else gateDecisions = report.gateCandidates.map(gate => ({ id: gate.id, status: 'skipped' as const, reason: 'no EnvironmentPack available' }))
     }
+    for (const test of report.testCandidates ?? []) {
+      // Stored outside tests/ as a .txt artifact: a model-generated test is never auto-applied or auto-executed.
+      if (!/^tests\/[a-z0-9][a-z0-9._-]*\.(spec|test)\.(ts|tsx|mjs)$/.test(test.path)) {
+        testDecisions.push({ id: test.id, title: test.title, path: test.path, status: 'skipped', reason: 'test candidate path is not a new tests/ file' })
+        continue
+      }
+      const dir = join(outDir, 'test-proposals'); mkdirSync(dir, { recursive: true })
+      const artifact = join(dir, `${date}-${test.id}.proposal.txt`)
+      writeFileSync(artifact, test.content)
+      testDecisions.push({ id: test.id, title: test.title, path: test.path, status: 'proposed', artifact })
+    }
     ok = true
   } catch (error) { failure = error } finally {
     if (temp) rmSync(temp, { recursive: true, force: true })
     const finishedAt = now().toISOString()
-    const manifest = { startedAt, finishedAt, ok, date, repo: input.repo, db: dbPath, trigger: `superagent-plugin:${input.reason}`, ...(sessionId ? { sessionId } : {}), ...(model ? { model } : {}), lessonsAppended, gateCandidates: gateDecisions, stages,
+    const manifest = { startedAt, finishedAt, ok, date, repo: input.repo, db: dbPath, trigger: `superagent-plugin:${input.reason}`, ...(sessionId ? { sessionId } : {}), ...(model ? { model } : {}), lessonsAppended, gateCandidates: gateDecisions, testCandidates: testDecisions, stages,
       ...(failure ? { error: failure instanceof Error ? failure.message : String(failure) } : {}) }
     writeFileSync(join(outDir, `nightly-run-${date}.json`), JSON.stringify(manifest, null, 2) + '\n')
     appendFileSync(join(outDir, 'nightly-runs.jsonl'), JSON.stringify(manifest) + '\n')
