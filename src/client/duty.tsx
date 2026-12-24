@@ -103,6 +103,12 @@ function whyText(t: T, ticket: TicketRow, detail: TicketPageView | undefined): {
   const fallback = (ticket.stage === 'person' && byAction[ticket.action]) || t('duty.whyDefault')
   return note ? { lead: note, rest: fallback } : { lead: fallback, rest: '' }
 }
+/** One-line reason for a secondary waiting Ticket whose detail has not been loaded. */
+function waitingReason(t: T, ticket: TicketRow): string {
+  if (ticket.note?.text) return ticket.note.text
+  if (ticket.stage === 'person' && ticket.action === 'review') return t('duty.whyReview')
+  return whyText(t, ticket, undefined).lead
+}
 function gateMeta(t: T, gate: AcceptanceEvidence['gates'][number]): string {
   const status = gate.status === 'passed' ? t('duty.gatePassed') : t('duty.gateFailed')
   return gate.exitCode === null || gate.exitCode === undefined
@@ -205,6 +211,22 @@ function DutyHome() {
       : <article className="d-brief d-brief-calm"><div className="d-brief-main"><div className="d-brief-top"><span className="d-signal" data-tone="ok"><i />0 · {t('duty.quietTitle')}</span></div>
         <h2 className="d-brief-title">{t('duty.quietTitle')}</h2><p className="d-brief-why">{t('duty.quietHint')}</p><div className="d-brief-actions"><button type="button" className="d-btn d-btn-primary" disabled={!masterId}
           onClick={openMaster}><Icon name="spark" size={15} />{t('duty.askSupervisor')}</button><button type="button" className="d-btn d-btn-outline" onClick={() => navigate({ page: 'work' })}>{t('duty.viewWork')}</button></div></div></article>}
+    {data.person.length > 1 && <section className="d-queue" aria-label={t('duty.waitingQueue')}>
+      <div className="d-queue-head"><h2 className="d-queue-heading">{t('duty.waitingQueue')}</h2>
+        <span className="d-queue-count">{t('duty.ticketCount', { count: String(pending - 1) })}</span></div>
+      <div className="d-queue-list">{data.person.slice(1).map(ticket => {
+        const mark = ticketMark(t, ticket)
+        const sourceId = ticket.threads[0]?.source
+        return <button type="button" className="d-queue-row" key={ticket.id} onClick={() => navigate({ page: 'dossier', id: ticket.id })}>
+          <span className="d-act-marker" data-tone={markerTone(mark.tone)}><Icon name={mark.icon} size={12} /></span>
+          <span className="d-queue-main"><span className="d-queue-title">{ticket.title}</span>
+            <span className="d-queue-reason">{waitingReason(t, ticket)}</span></span>
+          <span className="d-queue-side">{sourceId && <span className="d-queue-source"><Icon name={sourceIcon(sourceId)} size={12} />{sourceName(t, sourceId)}</span>}
+            <span className="d-pill" data-tone={pillTone(mark.tone)}>{mark.label}</span>
+            <span className="d-queue-open"><Icon name="chevron-right" size={14} /></span></span>
+        </button> })}
+      </div>
+    </section>}
     <div className="d-lower"><section><div className="d-section-head"><h2 className="d-section-title">{t('duty.activityTitle')}</h2><span className="d-section-meta">{t('duty.activityMeta')}</span></div>
       <div className="d-activity-list"><div className="d-act-row"><span className="d-act-time">24h</span><span className="d-act-marker" data-tone="mint"><Icon name="spark" size={12} /></span>
         <span className="d-act-body"><span className="d-act-title">{t('duty.flowRowTitle', { received: String(flow.received), accepted: String(flow.accepted) })}</span>
