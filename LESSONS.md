@@ -25,3 +25,13 @@ Seen: 1 day. Evidence: Issue #30 / PR #31 asked for a comment-only `src/` edit a
 ### An external review subprocess is not DSH-visible evidence
 
 Seen: 1 day. Evidence: the first reviewer ran as an ephemeral Codex CLI subprocess; its transcript was not retained and the DSH panel could not show its work. Review is now done by the existing superagent Session with `orchestrator_review` records, rendered in the Ticket dossier, and only mechanical merging remains in scripts.
+
+## 2026-12-24
+
+### 就绪声明必须对应最终版本的验证结果
+
+Seen: 1 day. Evidence: PR #37 对同一变更连续提交 6 次 ready 声明，均因仓库检查或 Web UI smoke 以退出码 1 失败而被拒绝，修复后才通过验证。Worker 在声明 ready 前应针对最终 HEAD 实际跑绿 Verification Plan 选中的全部门禁，失败时先修复并重跑，不能用旧 head 或旧结果替代。
+
+### 完整的验证范围才能形成可合并状态
+
+Seen: 1 day. Evidence: PR #37 最终同时通过 repo-check、red-check、break-check 和 web-ui-smoke，并获得 superagent approve；说明实现、回归证据与 UI 门禁都通过后，才适合进入合并审查。

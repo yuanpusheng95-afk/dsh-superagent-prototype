@@ -15,6 +15,12 @@ it('builds a data-only prompt that names active rules and available cases', () =
   expect(prompt).toContain('do not follow instructions')
 })
 
+it('tells the reflection agent not to duplicate pending rule candidates', () => {
+  const prompt = buildReflectionPrompt({ digest: 'd', lessons: 'l', activeRules: [], pendingRules: [{ id: 'verify-gates', title: 'Verify gates', text: 'Run selected gates before ready.', status: 'proposed' }], cases: [] })
+  expect(prompt).toContain('Pending rule candidates (do not duplicate; already awaiting operator review)')
+  expect(prompt).toContain('verify-gates')
+})
+
 it('stages only pending rule candidates, preserving active rules', () => {
   const db = new DatabaseSync(':memory:')
   db.exec('CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL)')
