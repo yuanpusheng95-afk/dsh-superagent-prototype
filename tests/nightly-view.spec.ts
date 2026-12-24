@@ -1,8 +1,8 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { applyNightlyTestProposal, readNightlyView } from '../src/app/views/nightly.ts'
+import { applyNightlyTestProposal, applyNightlyTestProposalWithVerification, readNightlyView } from '../src/app/views/nightly.ts'
 
 it('merges per-trigger history with manifest fallback and loads reflection reports for the Nightly page', () => {
   const dir = mkdtempSync(join(tmpdir(), 'nightly-view-'))
@@ -52,5 +52,25 @@ it('applies a proposed nightly test only on an explicit operator action and reco
     expect(readFileSync(join(root, 'tests/new.spec.ts'), 'utf8')).toContain('works')
     expect(JSON.parse(readFileSync(manifestPath, 'utf8')).testCandidates[0]).toMatchObject({ status: 'applied', appliedAt: expect.any(String) })
     expect(() => applyNightlyTestProposal(state, root, { date: '2026-12-24', id: 'new-test' })).toThrow('already applied')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('rolls back an applied test file and manifest status when its verification fails, keeping it only on success', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-verify-'))
+  try {
+    const state = join(dir, 'state'); const root = join(dir, 'repo'); const nightly = join(state, 'nightly'); const proposals = join(nightly, 'test-proposals')
+    mkdirSync(proposals, { recursive: true }); mkdirSync(root, { recursive: true })
+    const artifact = join(proposals, '2026-12-24-new-test.proposal.txt')
+    writeFileSync(artifact, 'const value = 1\n')
+    const manifestPath = join(nightly, 'nightly-run-2026-12-24.json')
+    writeFileSync(manifestPath, JSON.stringify({ date: '2026-12-24', testCandidates: [{ id: 'new-test', title: 'New test', path: 'tests/new.spec.ts', status: 'proposed', artifact }] }))
+    await expect(applyNightlyTestProposalWithVerification(state, root, { date: '2026-12-24', id: 'new-test' }, { verify: async () => ({ ok: false, output: 'test failed' }) }))
+      .rejects.toThrow('nightly test verification failed')
+    expect(existsSync(join(root, 'tests/new.spec.ts'))).toBe(false)
+    expect(JSON.parse(readFileSync(manifestPath, 'utf8')).testCandidates[0].status).toBe('proposed')
+    const applied = await applyNightlyTestProposalWithVerification(state, root, { date: '2026-12-24', id: 'new-test' }, { verify: async () => ({ ok: true, output: '1 passed' }) })
+    expect(applied).toMatchObject({ applied: true, path: 'tests/new.spec.ts', verification: { ok: true, output: '1 passed' } })
+    expect(readFileSync(join(root, 'tests/new.spec.ts'), 'utf8')).toContain('const value')
+    expect(JSON.parse(readFileSync(manifestPath, 'utf8')).testCandidates[0].status).toBe('applied')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

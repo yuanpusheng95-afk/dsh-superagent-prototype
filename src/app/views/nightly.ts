@@ -1,5 +1,6 @@
 /** Read-only nightly run view plus the operator-confirmed application of a proposed regression test. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 
 export interface NightlyStage {
@@ -150,4 +151,43 @@ export function applyNightlyTestProposal(stateDir: string, root: string, input: 
   candidate.appliedAt = new Date().toISOString()
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
   return { applied: true, path: candidate.path }
+}
+
+/** Run only the newly applied test in the repository with Vitest's JS entry, bounded by a timeout. */
+export function verifyNightlyTestFile(root: string, relativePath: string, options: { timeoutMs?: number; env?: NodeJS.ProcessEnv; vitestEntry?: string } = {}): Promise<{ ok: boolean; output: string }> {
+  const entry = options.vitestEntry ?? join(root, 'node_modules', 'vitest', 'vitest.mjs')
+  if (!existsSync(entry)) return Promise.resolve({ ok: false, output: `vitest entry not found: ${entry}` })
+  return new Promise(resolve => {
+    let output = ''; let settled = false
+    const child = spawn(process.execPath, [entry, 'run', relativePath, '--reporter=dot'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...(options.env ?? process.env), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) } })
+    const finish = (result: { ok: boolean; output: string }) => { if (!settled) { settled = true; clearTimeout(timer); resolve(result) } }
+    const add = (chunk: unknown) => { if (output.length < 20_000) output += String(chunk) }
+    child.stdout?.on('data', add); child.stderr?.on('data', add)
+    child.once('error', error => finish({ ok: false, output: `${output}\n${error.message}`.trim() }))
+    child.once('exit', (code, signal) => finish({ ok: code === 0, output: `${output}${signal ? `\n[signal ${signal}]` : ''}`.trim() }))
+    const timer = setTimeout(() => { try { child.kill('SIGTERM') } catch { /* already gone */ } finish({ ok: false, output: `${output}\n[verification timed out]`.trim() }) }, options.timeoutMs ?? 120_000)
+    timer.unref?.()
+  })
+}
+
+/**
+ * Apply a proposed test and run only that test with Vitest. A failing/timed-out verification is rolled back so the
+ * repository and manifest remain exactly as before the click.
+ */
+export async function applyNightlyTestProposalWithVerification(stateDir: string, root: string, input: { date: string; id: string },
+  options: { verify?: (relativePath: string) => Promise<{ ok: boolean; output: string }> } = {}): Promise<{ applied: true; path: string; verification: { ok: true; output: string } }> {
+  const applied = applyNightlyTestProposal(stateDir, root, input)
+  const target = resolve(root, applied.path)
+  let verification: { ok: boolean; output: string }
+  try { verification = await (options.verify ?? (relativePath => verifyNightlyTestFile(root, relativePath)))(applied.path) }
+  catch (error) { verification = { ok: false, output: error instanceof Error ? error.message : String(error) } }
+  if (verification.ok) return { ...applied, verification: { ok: true, output: verification.output } }
+  rmSync(target, { force: true })
+  const manifestPath = join(stateDir, 'nightly', `nightly-run-${input.date}.json`)
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { testCandidates?: NightlyTestDecision[] }
+  const candidate = manifest.testCandidates?.find(item => item.id === input.id)
+  if (candidate) { candidate.status = 'proposed'; delete candidate.appliedAt }
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
+  throw new Error(`nightly test verification failed; proposal restored: ${verification.output.slice(-2000)}`)
 }

@@ -302,7 +302,7 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
   'GET overview': { answer: overviewView },
   'GET nightly': { answer: () => server.nightly },
   'POST nightly/run': { answer: () => ({ started: true }) },
-  'POST nightly/test-proposals/apply': { body: true, answer: () => ({ applied: true as const, path: 'tests/new.spec.ts' }) },
+  'POST nightly/test-proposals/apply': { body: true, answer: () => ({ applied: true as const, path: 'tests/new.spec.ts', verification: { ok: true as const, output: 'passed' } }) },
   'GET search': { query: ['q'], answer: async ({ query }) => {
     const q = query.q ?? ''
     await server.searching?.(q)

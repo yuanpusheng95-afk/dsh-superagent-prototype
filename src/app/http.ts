@@ -23,7 +23,7 @@ import type { LinkTarget, ViewHost } from './views/records.ts'
 import type { Variable } from './execution-environment.ts'
 import { policyHistory } from './settings-history.ts'
 import { overview } from './views/overview.ts'
-import { applyNightlyTestProposal, readNightlyView } from './views/nightly.ts'
+import { applyNightlyTestProposalWithVerification, readNightlyView } from './views/nightly.ts'
 import { packageRoot } from './nightly-scheduler.ts'
 import { settingsView } from './views/settings.ts'
 import { sourcesStatus, type SetupState } from './views/sources.ts'
@@ -169,7 +169,7 @@ function routes(runtime: HttpHost): Routes {
       executorLoad(store, runtime.executor.activeCount()), runtime.setupProblem ?? runtime.feishuProblem),
     'GET nightly': () => readNightlyView(runtime.machine.stateDir),
     'POST nightly/run': () => ({ started: runtime.runNightlyNow() }),
-    'POST nightly/test-proposals/apply': async ({ body }) => applyNightlyTestProposal(runtime.machine.stateDir, packageRoot(),
+    'POST nightly/test-proposals/apply': async ({ body }) => applyNightlyTestProposalWithVerification(runtime.machine.stateDir, packageRoot(),
       await body() as { date: string; id: string }),
     'GET search': ({ query }) => search(views(runtime), query.q ?? '', runtime.sourceLinks),
     'GET sources': () => sourcesStatus(views(runtime), runtime.health, setupState(runtime)),

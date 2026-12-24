@@ -24,7 +24,7 @@ export interface Api {
   'GET overview': { response: OverviewView }
   'GET nightly': { response: NightlyView }
   'POST nightly/run': { response: { started: boolean } }
-  'POST nightly/test-proposals/apply': { body: { date: string; id: string }; response: { applied: true; path: string } }
+  'POST nightly/test-proposals/apply': { body: { date: string; id: string }; response: { applied: true; path: string; verification: { ok: true; output: string } } }
   'GET search': { query: { q: string }; response: SearchView }
   'GET sources': { response: SourceStatusView[] }
   'GET settings': { response: SettingsView }
