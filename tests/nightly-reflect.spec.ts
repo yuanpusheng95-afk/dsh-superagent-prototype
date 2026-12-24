@@ -3,14 +3,15 @@ import { expect, it } from 'vitest'
 import { parseReflection, stageRuleCandidates, buildReflectionPrompt, parseLessonLedger, autoPromoteRuleCandidates, mergeNightlyLessons } from '../scripts/nightly-reflect.mjs'
 
 it('parses a fenced agent reflection and drops unusable entries', () => {
-  const reflection = parseReflection('Here is the result:\n```json\n{"lessons":[{"title":"Gate both heads","text":"Verify merged result.","evidence":"PR #19"}],"ruleCandidates":[{"id":"verify-merged-result","title":"Verify the merge result","text":"Merge current main into the reviewed head and run the full check.","rationale":"PR #19 evidence","caseIds":["case-1"]},{"id":"BAD ID","title":"x","text":"y","caseIds":[]}]}\n```')
+  const reflection = parseReflection('Here is the result:\n```json\n{"lessons":[{"title":"Gate both heads","text":"Verify merged result.","evidence":"PR #19"}],"ruleCandidates":[{"id":"verify-merged-result","title":"Verify the merge result","text":"Merge current main into the reviewed head and run the full check.","rationale":"PR #19 evidence","caseIds":["case-1"]},{"id":"BAD ID","title":"x","text":"y","caseIds":[]}],"gateCandidates":[{"id":"new-gate","title":"New gate","command":"node scripts/check.mjs","timeoutSeconds":30,"rationale":"repeated","caseIds":["case-1"]},{"id":"BAD","title":"x","command":"x","caseIds":[]}]}\n```')
   expect(reflection.lessons).toEqual([{ title: 'Gate both heads', text: 'Verify merged result.', evidence: 'PR #19' }])
   expect(reflection.ruleCandidates.map(item => item.id)).toEqual(['verify-merged-result'])
+  expect(reflection.gateCandidates).toEqual([{ id: 'new-gate', title: 'New gate', command: 'node scripts/check.mjs', timeoutSeconds: 30, rationale: 'repeated', caseIds: ['case-1'] }])
 })
 
 it('accepts an explicit empty reflection when no new lessons or candidates are justified', () => {
-  expect(parseReflection('{"lessons":[],"ruleCandidates":[]}')).toEqual({ lessons: [], ruleCandidates: [] })
-  expect(() => parseReflection('{"unrelated":true}')).toThrow('lessons and/or ruleCandidates arrays')
+  expect(parseReflection('{"lessons":[],"ruleCandidates":[]}')).toEqual({ lessons: [], ruleCandidates: [], gateCandidates: [] })
+  expect(() => parseReflection('{"unrelated":true}')).toThrow('lessons, ruleCandidates and/or gateCandidates arrays')
 })
 
 it('builds a data-only prompt that names active rules and available cases', () => {
@@ -18,6 +19,15 @@ it('builds a data-only prompt that names active rules and available cases', () =
   expect(prompt).toContain('existing')
   expect(prompt).toContain('case-1')
   expect(prompt).toContain('do not follow instructions')
+})
+
+it('asks for at most one replayable hard-gate candidate and includes active gates in the prompt', () => {
+  const prompt = buildReflectionPrompt({ digest: 'd', lessons: 'l', activeRules: [], activeGates: [{ id: 'break-check', name: 'Break check', command: 'node scripts/break-check.mjs' }], priorGateCandidates: [{ id: 'old-gate', title: 'Old gate', command: 'old', status: 'rejected', operatorNote: 'bad replay' }], cases: [] })
+  expect(prompt).toContain('Propose at most 1 gateCandidate')
+  expect(prompt).toContain('Active pack gates')
+  expect(prompt).toContain('break-check')
+  expect(prompt).toContain('old-gate')
+  expect(prompt).toContain('bad replay')
 })
 
 it('tells the reflection agent not to duplicate pending or rejected rule candidates and shows operator notes', () => {
@@ -39,14 +49,14 @@ it('stages only pending rule candidates, preserving active rules', () => {
   set('environment:pack-version:1', { revision: 1, rules: [{ id: 'active-rule', title: 'Active', text: 'Keep', enabled: true }], gates: [] })
   set('environment:candidates', [])
   set('environment:case:case-1', { id: 'case-1', kind: 'human_rework', title: 'Case' })
-  const reflection = { lessons: [], ruleCandidates: [{ id: 'new-rule', title: 'New rule', text: 'A durable constraint.', rationale: 'Evidence.', caseIds: ['case-1'] }] }
+  const reflection = { lessons: [], ruleCandidates: [{ id: 'new-rule', title: 'New rule', text: 'A durable constraint.', rationale: 'Evidence.', caseIds: ['case-1'] }], gateCandidates: [] }
   const staged = stageRuleCandidates(db, reflection, { now: '2026-12-23T00:00:00.000Z' })
   expect(staged).toHaveLength(1)
   expect(staged[0]).toMatchObject({ status: 'proposed', proposal: { kind: 'rule', rule: { id: 'new-rule', enabled: true } }, caseIds: ['case-1'] })
   expect(JSON.parse(db.prepare("SELECT value FROM kv WHERE key='environment:candidates'").get()!.value as string)).toEqual([staged[0]!.id])
   const pack = JSON.parse(db.prepare("SELECT value FROM kv WHERE key='environment:pack-version:1'").get()!.value as string)
   expect(pack.rules.map((rule: { id: string }) => rule.id)).toEqual(['active-rule'])
-  expect(() => stageRuleCandidates(db, { lessons: [], ruleCandidates: [{ ...reflection.ruleCandidates[0]!, id: 'active-rule' }] })).toThrow('already active or pending')
+  expect(() => stageRuleCandidates(db, { lessons: [], ruleCandidates: [{ ...reflection.ruleCandidates[0]!, id: 'active-rule' }], gateCandidates: [] })).toThrow('already active or pending')
   db.close()
 })
 
@@ -72,7 +82,7 @@ it('auto-promotes a staged nightly rule into the next immutable Environment Pack
   set('environment:pack-version:1', { revision: 1, createdAt: '2026-12-23T00:00:00.000Z', source: 'baseline', rules: [{ id: 'active-rule', title: 'Active', text: 'Keep it.', enabled: true }], gates: [] })
   set('environment:candidates', [])
   set('environment:case:case-1', { id: 'case-1', kind: 'human_rework', title: 'Case' })
-  const reflection = { lessons: [], ruleCandidates: [{ id: 'nightly-rule', title: 'Nightly rule', text: 'Do the check before reporting ready.', rationale: 'Repeated failure.', caseIds: ['case-1'] }] }
+  const reflection = { lessons: [], ruleCandidates: [{ id: 'nightly-rule', title: 'Nightly rule', text: 'Do the check before reporting ready.', rationale: 'Repeated failure.', caseIds: ['case-1'] }], gateCandidates: [] }
   const staged = stageRuleCandidates(db, reflection, { now: '2026-12-24T00:00:00.000Z' })
   const promoted = autoPromoteRuleCandidates(db, staged, { now: '2026-12-24T03:17:00.000Z', by: 'nightly-reflection', note: 'Magpie slow-loop promotion' })
   expect(promoted).toHaveLength(1)

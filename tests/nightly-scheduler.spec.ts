@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { lastAssistantText, localDate, nextNightlyAt, NightlyScheduler, nightlyRunDates, parseNightlyAt, runDshNightlySession } from '../src/app/nightly-scheduler.ts'
+import { lastAssistantText, localDate, nextNightlyAt, NightlyScheduler, nightlyRunDates, parseNightlyAt, promoteNightlyGateCandidates, runDshNightlySession } from '../src/app/nightly-scheduler.ts'
 
 afterEach(() => { vi.useRealTimers() })
 
@@ -89,4 +89,19 @@ it('creates a dedicated DSH Session, prompts it, and reads its assistant transcr
   expect(seen).toEqual(['nightly-2026-12-24-test'])
   expect(rename).toHaveBeenCalledWith({ sessionId: 'nightly-2026-12-24-test', title: 'Nightly reflection — 2026-12-24' })
   expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'nightly-2026-12-24-test', mode: 'queue', content: [{ type: 'text', text: 'nightly prompt' }] }), expect.any(AbortSignal))
+})
+
+it('auto-promotes only gate candidates whose deterministic replay passes', async () => {
+  const created: unknown[] = []; const approved: string[] = []; const rejected: string[] = []
+  const env = { createCandidate: (input: unknown) => { created.push(input); return { id: 'candidate-' + created.length } },
+    replayCandidate: vi.fn(async (id: string) => id === 'candidate-1' ? { status: 'replay_passed', replay: { summary: '2/2 passed' } } : { status: 'replay_failed', replay: { summary: '1/2 failed' } }),
+    approveCandidate: (id: string) => { approved.push(id) }, rejectCandidate: (id: string) => { rejected.push(id) } }
+  const gates = [
+    { id: 'new-check', title: 'New check', command: 'node scripts/check.mjs', timeoutSeconds: 30, rationale: 'repeated', caseIds: ['case-1'] },
+    { id: 'bad-check', title: 'Bad check', command: 'node scripts/bad.mjs', timeoutSeconds: 30, rationale: 'repeated', caseIds: ['case-1'] },
+  ]
+  const decisions = await promoteNightlyGateCandidates(env, gates, { by: 'nightly-reflection' })
+  expect(decisions.map(item => [item.id, item.status])).toEqual([['new-check', 'approved'], ['bad-check', 'rejected']])
+  expect(approved).toEqual(['candidate-1']); expect(rejected).toEqual(['candidate-2'])
+  expect(created[0]).toMatchObject({ proposal: { kind: 'gate', gate: { id: 'new-check', command: 'node scripts/check.mjs', timeoutSeconds: 30 } }, caseIds: ['case-1'] })
 })

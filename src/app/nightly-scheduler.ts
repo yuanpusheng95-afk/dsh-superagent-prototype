@@ -173,6 +173,39 @@ interface DshNightlyAgent {
   cancel?(cause: { kind: 'user' }, options?: { keepInbox?: boolean }): void
 }
 
+export interface NightlyGateCandidate {
+  id: string; title: string; command: string; timeoutSeconds: number; rationale: string; caseIds: string[]
+}
+export interface NightlyGateEnvironment {
+  createCandidate(input: unknown): { id: string }
+  replayCandidate(id: string): Promise<{ status: string; replay?: { summary?: string } }>
+  approveCandidate(id: string, by?: string, note?: string): unknown
+  rejectCandidate?(id: string, by?: string, note?: string): unknown
+}
+export interface NightlyGateDecision { id: string; status: 'approved' | 'rejected' | 'skipped'; candidateId?: string; reason?: string }
+
+/** Stage and deterministically replay nightly gate proposals; only replay_passed gates are approved. */
+export async function promoteNightlyGateCandidates(environment: NightlyGateEnvironment, candidates: NightlyGateCandidate[], options: { by?: string; note?: string } = {}): Promise<NightlyGateDecision[]> {
+  const decisions: NightlyGateDecision[] = []
+  for (const gate of candidates) {
+    try {
+      const created = environment.createCandidate({ title: gate.title, rationale: gate.rationale, proposal: { kind: 'gate',
+        gate: { id: gate.id, name: gate.title, command: gate.command, timeoutSeconds: gate.timeoutSeconds } }, caseIds: gate.caseIds })
+      const replayed = await environment.replayCandidate(created.id)
+      if (replayed.status === 'replay_passed') {
+        environment.approveCandidate(created.id, options.by ?? 'nightly-reflection', options.note ?? 'Approved after deterministic nightly replay')
+        decisions.push({ id: gate.id, candidateId: created.id, status: 'approved' })
+      } else {
+        try { environment.rejectCandidate?.(created.id, options.by ?? 'nightly-reflection', `Nightly gate replay did not pass: ${replayed.replay?.summary ?? replayed.status}`) } catch { /* leave visible if rejection is unavailable */ }
+        decisions.push({ id: gate.id, candidateId: created.id, status: 'rejected', reason: replayed.replay?.summary ?? replayed.status })
+      }
+    } catch (error) {
+      decisions.push({ id: gate.id, status: 'skipped', reason: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  return decisions
+}
+
 /** Create a dedicated DSH Session and prompt its Agent so the nightly run has an openable transcript. */
 export async function runDshNightlySession(ctx: Context, prompt: string, input: { root: string; date: string; onSession?: (sessionId: string) => void }): Promise<{ raw: string; sessionId: string }> {
   const controller = (ctx as unknown as { sessionController: {
@@ -219,7 +252,7 @@ export async function runDshNightlySession(ctx: Context, prompt: string, input: 
  * digest/LESSONS/candidate context in one isolated one-shot call; it has no tools and cannot merge, review or mutate state.
  * The existing deterministic scripts still render reports and stage/auto-promote validated rule candidates.
  */
-export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string; repo: string; reason: NightlyTrigger['reason']; now?: () => Date }): Promise<{ exitCode: number | null }> {
+export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string; repo: string; reason: NightlyTrigger['reason']; now?: () => Date; environment?: NightlyGateEnvironment }): Promise<{ exitCode: number | null }> {
   const now = input.now ?? (() => new Date())
   const root = packageRoot()
   const outDir = join(input.stateDir, 'nightly'); const dbPath = join(input.stateDir, 'orchestrator.sqlite')
@@ -229,7 +262,7 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
   const env = { ...process.env, CODING_LANE_GH_CONFIG: process.env.CODING_LANE_GH_CONFIG || join(process.env.HOME || homedir(), '.config', 'gh') }
   let ok = false; let failure: unknown
   let model: string | undefined; let temp: string | undefined; let sessionId: string | undefined
-  let lessonsAppended: string[] = []
+  let lessonsAppended: string[] = []; let gateDecisions: NightlyGateDecision[] = []
   try {
     let stageStart = Date.now()
     const review = await spawnCapture([join(root, 'scripts', 'nightly-review.mjs'), '--repo', input.repo, '--db', dbPath, '--out', digestPath], { cwd: root, env })
@@ -237,23 +270,27 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
     if (review.exitCode !== 0 || review.error) throw new Error(`nightly review failed: ${review.error ?? review.stderr.slice(-1000)}`)
 
     const digest = readFileSync(digestPath, 'utf8'); const lessons = readFileSync(join(root, 'LESSONS.md'), 'utf8')
-    const db = new DatabaseSync(dbPath, { readOnly: true }); let pack: { revision: number; rules: { id: string; title: string; text: string }[] }; let caseIds: string[]; let priorRules: unknown[] = []
+    const db = new DatabaseSync(dbPath, { readOnly: true }); let pack: { revision: number; rules: { id: string; title: string; text: string }[]; gates: { id: string; name: string; command: string }[] }; let caseIds: string[]; let priorRules: unknown[] = []; let priorGateCandidates: unknown[] = []
     try {
       pack = kvJson(db, KV.environment.packVersion(Number(kvJson(db, KV.environment.packRevision)))) as typeof pack
       caseIds = (kvJson(db, KV.environment.cases) as string[] | undefined) ?? []
       priorRules = ((kvJson(db, KV.environment.candidates) as string[] | undefined) ?? []).map(id => kvJson(db, KV.environment.candidate(id)) as Record<string, any> | undefined)
         .filter(candidate => candidate?.proposal?.kind === 'rule' && candidate.status !== 'approved')
         .map(candidate => ({ id: candidate!.proposal.rule.id, title: candidate!.title, text: candidate!.proposal.rule.text, status: candidate!.status, ...(candidate!.decision?.note ? { operatorNote: candidate!.decision.note } : {}) }))
+      priorGateCandidates = ((kvJson(db, KV.environment.candidates) as string[] | undefined) ?? []).map(id => kvJson(db, KV.environment.candidate(id)) as Record<string, any> | undefined)
+        .filter(candidate => candidate?.proposal?.kind === 'gate' && candidate.status !== 'approved')
+        .map(candidate => ({ id: candidate!.proposal.gate.id, title: candidate!.title, command: candidate!.proposal.gate.command, status: candidate!.status, ...(candidate!.decision?.note ? { operatorNote: candidate!.decision.note } : {}) }))
     } finally { db.close() }
     if (!pack) throw new Error('active environment pack not found')
     const cases = caseIds.slice(-40).map(id => { const db2 = new DatabaseSync(dbPath, { readOnly: true }); try { const item = kvJson(db2, KV.environment.case(id)) as { kind: string; title: string } | undefined; return item ? { id, kind: item.kind, title: item.title } : undefined } finally { db2.close() } }).filter(Boolean)
     const mod = await import(pathToFileURL(join(root, 'scripts', 'nightly-reflect.mjs')).href) as {
-      buildReflectionPrompt(input: { digest: string; lessons: string; activeRules: unknown; priorRules: unknown; recurringLessons: unknown; cases: unknown }): string
+      buildReflectionPrompt(input: { digest: string; lessons: string; activeRules: unknown; activeGates: unknown; priorRules: unknown; priorGateCandidates: unknown; recurringLessons: unknown; cases: unknown }): string
       parseLessonLedger(markdown: string): { title: string; dates: string[]; seen: number }[]
       mergeNightlyLessons(markdown: string, date: string, lessons: { title?: string; text?: string; evidence?: string }[]): { markdown: string; added: string[] }
     }
     const prompt = mod.buildReflectionPrompt({ digest, lessons, activeRules: pack.rules.map(rule => ({ id: rule.id, title: rule.title, text: rule.text })),
-      priorRules, recurringLessons: mod.parseLessonLedger(lessons).filter(item => item.seen >= 3), cases })
+      activeGates: pack.gates.map(gate => ({ id: gate.id, name: gate.name, command: gate.command })), priorRules, priorGateCandidates,
+      recurringLessons: mod.parseLessonLedger(lessons).filter(item => item.seen >= 3), cases })
 
     const reflectionRun = await runDshNightlySession(ctx, prompt, { root, date, onSession: id => { sessionId = id } })
     sessionId = reflectionRun.sessionId
@@ -267,16 +304,20 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
       '--out-dir', outDir, '--date', date, '--stage-candidates', '--auto-promote'], { cwd: root, env })
     stages.push({ name: 'reflection', exitCode: reflection.exitCode, durationMs: Date.now() - stageStart, ...(reflection.error ? { error: reflection.error } : {}), ...(reflection.stderr ? { error: reflection.stderr.slice(-1000) } : {}) })
     if (reflection.exitCode !== 0 || reflection.error) throw new Error(`nightly reflection failed: ${reflection.error ?? reflection.stderr.slice(-1000)}`)
-    const report = JSON.parse(readFileSync(join(outDir, `nightly-reflect-${date}.json`), 'utf8')) as { lessons?: { title?: string; text?: string; evidence?: string }[] }
+    const report = JSON.parse(readFileSync(join(outDir, `nightly-reflect-${date}.json`), 'utf8')) as { lessons?: { title?: string; text?: string; evidence?: string }[]; gateCandidates?: NightlyGateCandidate[] }
     const lessonsPath = join(root, 'LESSONS.md')
     const merged = mod.mergeNightlyLessons(readFileSync(lessonsPath, 'utf8'), date, report.lessons ?? [])
     lessonsAppended = merged.added
     if (lessonsAppended.length) writeFileSync(lessonsPath, merged.markdown)
+    if (report.gateCandidates?.length) {
+      if (input.environment) gateDecisions = await promoteNightlyGateCandidates(input.environment, report.gateCandidates, { note: `Nightly gate promotion ${date}: deterministic replay` })
+      else gateDecisions = report.gateCandidates.map(gate => ({ id: gate.id, status: 'skipped' as const, reason: 'no EnvironmentPack available' }))
+    }
     ok = true
   } catch (error) { failure = error } finally {
     if (temp) rmSync(temp, { recursive: true, force: true })
     const finishedAt = now().toISOString()
-    const manifest = { startedAt, finishedAt, ok, date, repo: input.repo, db: dbPath, trigger: `superagent-plugin:${input.reason}`, ...(sessionId ? { sessionId } : {}), ...(model ? { model } : {}), lessonsAppended, stages,
+    const manifest = { startedAt, finishedAt, ok, date, repo: input.repo, db: dbPath, trigger: `superagent-plugin:${input.reason}`, ...(sessionId ? { sessionId } : {}), ...(model ? { model } : {}), lessonsAppended, gateCandidates: gateDecisions, stages,
       ...(failure ? { error: failure instanceof Error ? failure.message : String(failure) } : {}) }
     writeFileSync(join(outDir, `nightly-run-${date}.json`), JSON.stringify(manifest, null, 2) + '\n')
     appendFileSync(join(outDir, 'nightly-runs.jsonl'), JSON.stringify(manifest) + '\n')
