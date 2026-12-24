@@ -41,6 +41,8 @@ function EmptyBlock({ icon: iconName = 'inbox', title, text, action }: { icon?: 
   return <div className="d-empty"><span className="d-empty-mark"><Icon name={iconName} size={15} /></span><div><strong>{title}</strong><p>{text}</p>{action}</div></div>
 }
 
+const NAV_ICON: Record<DutyTab, IconName> = { duty: 'spark', work: 'inbox', sources: 'pull', standards: 'book', nightly: 'clock' }
+
 function DutyShell({ route, children }: { route: DutyRoute; children: ReactNode }) {
   const { t, navigate, openSession, notify } = usePanel()
   const { state } = usePanelData()
@@ -53,19 +55,29 @@ function DutyShell({ route, children }: { route: DutyRoute; children: ReactNode 
     void openSession(masterId).catch(failure => { notify(errorText(failure)) })
   }
   return <div className="d-app">
-    <header className="d-top">
-      <div className="d-brand"><span className="d-brand-mark"><Icon name="spark" size={15} /></span><span className="d-brand-name">{t('title')}</span>
-        {repository && <><span className="d-divider" /><span className="d-context">{repository}</span></>}</div>
-      <nav className="d-nav" aria-label={t('title')}>{DUTY_TABS.map(value => <button key={value} type="button" className="d-nav-btn"
-        aria-current={active === value ? 'page' : undefined} onClick={() => navigate({ page: value })}>{t(LABEL[value])}</button>)}
-        <button type="button" className="d-nav-btn" aria-current={route.page === 'preferences' ? 'page' : undefined}
-          onClick={() => navigate(preferencesRoute('source'))}><Icon name="settings" size={13} />{t('tab.settings')}</button></nav>
-      <div className="d-top-right">
-        <button type="button" className="d-sup-trigger" disabled={!masterId} onClick={openMaster}><Icon name="spark" size={12} />{t('duty.supervisor')}</button>
+    <aside className="d-sidebar">
+      <div className="d-brand"><span className="d-brand-mark"><Icon name="spark" size={15} /></span><span className="d-brand-name">{t('title')}</span></div>
+      {repository && <div className="d-repository" title={repository}>{repository}</div>}
+      <nav className="d-nav" aria-label={t('title')}>
+        {DUTY_TABS.map(value => <button key={value} type="button" className="d-nav-btn" aria-current={active === value ? 'page' : undefined} onClick={() => navigate({ page: value })}>
+          <Icon name={NAV_ICON[value]} size={15} /><span>{t(LABEL[value])}</span></button>)}
+        <div className="d-nav-sep" />
+        <button type="button" className="d-nav-btn" aria-current={route.page === 'preferences' ? 'page' : undefined} onClick={() => navigate(preferencesRoute('source'))}>
+          <Icon name="settings" size={15} /><span>{t('tab.settings')}</span></button>
+      </nav>
+      <div className="d-sidebar-foot">
         <span className="d-on-duty" data-tone={state?.paused ? 'paused' : undefined}><i className="d-live-dot" />{state?.paused ? t('duty.paused') : t('duty.onDutyQuiet')}</span>
       </div>
-    </header>
-    <main className="d-main"><div className="d-shell" lang={language}>{children}</div></main>
+    </aside>
+    <div className="d-workspace">
+      <header className="d-top">
+        <div className="d-top-context"><span className="d-top-label">{t('title')}</span><span className="d-context">{repository ?? masterId ?? ''}</span></div>
+        <div className="d-top-right">
+          <button type="button" className="d-sup-trigger" disabled={!masterId} onClick={openMaster}><Icon name="spark" size={13} />{t('duty.supervisor')}</button>
+        </div>
+      </header>
+      <main className="d-main"><div className="d-shell" lang={language}>{children}</div></main>
+    </div>
   </div>
 }
 
@@ -430,46 +442,50 @@ function DutyNightly() {
   const applyTest = useAction((date: string, id: string) => call('POST nightly/test-proposals/apply', { body: { date, id } }), { reload: nightly.reload })
   if (!nightly.data) return <StateNotice error={nightly.error} onRetry={nightly.reload} />
   const { runs, reports, directory } = nightly.data
-  return <div className="d-view">
-    <div className="d-view-head"><div className="d-view-eyebrow"><span>NIGHTLY</span></div>
+  const openNightly = (sessionId: string) => { void openSession(sessionId).catch(failure => notify(errorText(failure))) }
+  const latestRun = runs[0]
+  return <div className="d-view d-nightly-view">
+    <div className="d-view-head">
+      <div className="d-view-eyebrow"><span>{t('duty.nav.nightly')}</span></div>
       <div className="d-title-row"><h1 className="d-h1">{t('duty.nightlyTitle')}</h1>
-        <button type="button" className="d-btn d-btn-outline" disabled={manual.busy} onClick={() => { void manual.run() }}>{t('duty.nightlyRunNow')}</button></div>
-      <p className="d-sub">{t('duty.nightlySub')}</p></div>
-    <div className="d-learn-grid"><div>
-      <article className="d-proposal">
-        <div className="d-proposal-top"><Icon name="clock" size={13} />{t('duty.nightlyRunsTitle')}</div>
-        {runs.length === 0 ? <p className="d-summary-text">{t('duty.nightlyNoRuns')}</p> : runs.map(run => <div key={run.startedAt} style={{ padding: '10px 0', borderBottom: '1px solid var(--d-line)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <strong>{run.date ?? '—'}</strong>
-            <span className="d-pill" data-tone={run.ok ? 'ok' : 'error'}>{run.ok ? t('duty.nightlyOk') : t('duty.nightlyFailed')}</span>
-            <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--d-text-4)' }}>{when(run.startedAt, LANG(t))}</span>
-          </div>
-          {(run.trigger || run.stages.length > 0) && <div style={{ marginTop: 4, fontSize: 12, color: 'var(--d-text-2)' }}>{[run.trigger, ...run.stages.map(stage => `${stage.name}: ${stage.exitCode ?? (stage.timedOut ? 'timeout' : '—')}`)].filter(Boolean).join(' · ')}</div>}
-          {run.sessionId && <button type="button" className="d-btn d-btn-outline d-btn-sm" style={{ marginTop: 6 }} onClick={() => { void openSession(run.sessionId!).catch(failure => notify(errorText(failure))) }}>{t('duty.openNightlySession')}</button>}
-        </div>)}
-      </article>
-      <div style={{ marginTop: 18 }}>
-        <div className="d-side-label">{t('duty.nightlyReportsTitle')}</div>
-        {reports.length === 0 ? <p className="d-summary-text">{t('duty.nightlyNoReports')}</p> : reports.map(report => <details key={report.date} className="d-proposal" style={{ marginTop: 10 }}>
-          <summary style={{ cursor: 'pointer' }}><strong>{report.date}</strong>{' · '}{t('duty.nightlyReportMeta', { lessons: String(report.reflection?.lessons.length ?? 0), candidates: String(report.reflection?.ruleCandidates.length ?? 0) })}</summary>
-          {report.sessionId && <button type="button" className="d-btn d-btn-outline d-btn-sm" style={{ marginTop: 10 }} onClick={() => { void openSession(report.sessionId!).catch(failure => notify(errorText(failure))) }}>{t('duty.openNightlySession')}</button>}
-          {report.testCandidates?.length ? <div style={{ marginTop: 12 }}>
-            <div className="d-side-label">{t('duty.nightlyTestProposals')}</div>
-            {report.testCandidates.map(test => {
-              const content = report.reflection?.testCandidates?.find(candidate => candidate.id === test.id)?.content
-              return <div key={test.id} style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--d-line)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><strong>{test.title}</strong><span className="d-pill">{test.status}</span></div>
-                <code style={{ fontSize: 12 }}>{test.path}</code>
-                {content && <details><summary style={{ cursor: 'pointer', fontSize: 12 }}>{t('duty.nightlyViewTest')}</summary><pre style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>{content}</pre></details>}
-                {test.status === 'proposed' && <button type="button" className="d-btn d-btn-outline d-btn-sm" disabled={applyTest.busy} onClick={() => { void applyTest.run(report.date, test.id) }}>{t('duty.nightlyApplyTest')}</button>}
-                {test.status === 'applied' && <span className="d-pill" data-tone="ok">{t('duty.nightlyApplied')}</span>}
-              </div>
-            })}
-          </div> : null}
-          <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, lineHeight: 1.6 }}>{report.reflectionMarkdown || report.digestMarkdown}</pre>
-        </details>)}
-      </div>
-    </div><aside className="d-side-stack"><div><div className="d-side-label">{t('duty.nightlyDirectory')}</div><code style={{ wordBreak: 'break-all', fontSize: 12 }}>{directory}</code></div><div><p className="d-summary-text">{t('duty.nightlyAutoNote')}</p></div></aside></div>
+        <button type="button" className="d-btn d-btn-primary" disabled={manual.busy} onClick={() => { void manual.run() }}><Icon name="play" size={13} />{t('duty.nightlyRunNow')}</button></div>
+      <p className="d-sub">{t('duty.nightlySub')}</p>
+    </div>
+    <div className="d-nightly-overview">
+      <div className="d-nightly-stat"><span>{t('duty.nightlyRunsTitle')}</span><strong>{runs.length}</strong></div>
+      <div className="d-nightly-stat"><span>{t('duty.nightlyReportsTitle')}</span><strong>{reports.length}</strong></div>
+      <div className="d-nightly-stat d-nightly-latest"><span>{latestRun?.date ?? t('duty.nightlyNoRuns')}</span><strong>{latestRun ? (latestRun.ok ? t('duty.nightlyOk') : t('duty.nightlyFailed')) : '—'}</strong></div>
+      <div className="d-nightly-dir" title={directory}><span>{t('duty.nightlyDirectory')}</span><code>{directory}</code></div>
+    </div>
+    <div className="d-nightly-grid">
+      <section className="d-panel d-nightly-runs">
+        <div className="d-panel-head"><h2>{t('duty.nightlyRunsTitle')}</h2><span className="d-count">{runs.length}</span></div>
+        {runs.length === 0 ? <p className="d-summary-text">{t('duty.nightlyNoRuns')}</p> : <div className="d-run-list">{runs.map(run => <div className="d-run" key={run.startedAt}>
+          <div className="d-run-head"><strong>{run.date ?? '—'}</strong><span className="d-pill" data-tone={run.ok ? 'ok' : 'error'}><i />{run.ok ? t('duty.nightlyOk') : t('duty.nightlyFailed')}</span><time>{when(run.startedAt, LANG(t))}</time></div>
+          {run.trigger && <div className="d-run-meta"><span>{run.trigger}</span></div>}
+          {run.stages.length > 0 && <div className="d-run-stages">{run.stages.map(stage => <span key={stage.name}>{stage.name} <code>{stage.exitCode ?? (stage.timedOut ? 'timeout' : '—')}</code></span>)}</div>}
+          {run.sessionId && <button type="button" className="d-btn d-btn-outline d-btn-sm" onClick={() => openNightly(run.sessionId!)}><Icon name="session" size={13} />{t('duty.openNightlySession')}</button>}
+        </div>)}</div>}
+      </section>
+      <section className="d-panel d-nightly-reports">
+        <div className="d-panel-head"><h2>{t('duty.nightlyReportsTitle')}</h2><span className="d-count">{reports.length}</span></div>
+        {reports.length === 0 ? <p className="d-summary-text">{t('duty.nightlyNoReports')}</p> : <div className="d-report-list">{reports.map(report => <article className="d-report" key={report.date}>
+          <details open={report.date === reports[0]?.date}>
+            <summary className="d-report-summary"><strong>{report.date}</strong><span>{t('duty.nightlyReportMeta', { lessons: String(report.reflection?.lessons.length ?? 0), candidates: String(report.reflection?.ruleCandidates.length ?? 0) })}</span><Icon name="chevron-down" size={14} /></summary>
+            <div className="d-report-body">
+              {report.sessionId && <button type="button" className="d-btn d-btn-outline d-btn-sm" onClick={() => openNightly(report.sessionId!)}><Icon name="spark" size={13} />{t('duty.openNightlySession')}</button>}
+              {report.testCandidates?.length ? <section className="d-test-proposals"><h3>{t('duty.nightlyTestProposals')}</h3>{report.testCandidates.map(test => {
+                const content = report.reflection?.testCandidates?.find(candidate => candidate.id === test.id)?.content
+                return <div className="d-test-proposal" key={test.id}><div className="d-test-head"><strong>{test.title}</strong><span className="d-pill" data-tone={test.status === 'applied' ? 'ok' : 'plain'}><i />{test.status === 'applied' ? t('duty.nightlyApplied') : test.status}</span></div><code className="d-test-path">{test.path}</code>
+                  {content && <details className="d-test-details"><summary>{t('duty.nightlyViewTest')}</summary><pre>{content}</pre></details>}
+                  {test.status === 'proposed' && <button type="button" className="d-btn d-btn-outline d-btn-sm" disabled={applyTest.busy} onClick={() => { void applyTest.run(report.date, test.id) }}>{t('duty.nightlyApplyTest')}</button>}
+                </div>})}</section> : null}
+              <pre className="d-nightly-md">{report.reflectionMarkdown || report.digestMarkdown}</pre>
+            </div>
+          </details>
+        </article>)}</div>}
+      </section>
+    </div>
   </div>
 }
 

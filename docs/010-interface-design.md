@@ -126,3 +126,15 @@ The longer-term direction is to apply the same three-level hierarchy everywhere:
 Overview remains the decision surface; Trigger, Eval and Execution are evidence surfaces; Settings is the configuration surface. Environment is a distinct settings group because it owns a different question: how engineering work is constrained locally and improved over time, not who may request work (Policy/Eval) or how a Worker is launched (Execution).
 
 This document describes the implemented Environment page and acceptance-gate editor; the same visual language is the recommended baseline for the next redesign pass over the older Execution, Source and Prompt screens.
+
+## Workspace v2: DSH-native sidebar workspace
+
+The next UI pass moves the daily use surface away from a landing-page hero into a compact workspace that sits naturally inside DSH:
+
+- a persistent left sidebar carries the Superagent identity, repository, five primary destinations and Settings; the active item uses the DSH brand token, with icons for faster scanning;
+- the main workspace has a quiet context bar and a bounded reading column (max 1120px); typography is native sans, using DSH label, border, surface and brand tokens rather than a serif display face or decorative gradient;
+- the Briefing keeps its evidence-first decision brief and runtime status, but uses smaller display type, a compact status area and calmer spacing so decisions stay above the fold;
+- the Nightly page is a real two-column workspace: a summary strip (runs, reports, latest result, records directory), a trigger history panel and a report panel with structured report rows and test-proposal cards; its layout is driven by `d-nightly-*` classes instead of inline styles;
+- the sidebar collapses into a horizontal scrollable navigation strip at container width ≤ 820px; the brief and Nightly columns stack at the same breakpoint.
+
+The existing routes, API calls, accessible names and evidence fields are unchanged. Legacy settings and evidence views still use the shared `dt-*` primitives inside the same workspace shell.
