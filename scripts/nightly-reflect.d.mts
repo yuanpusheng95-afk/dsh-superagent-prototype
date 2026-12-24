@@ -2,7 +2,8 @@ export function parseReflection(text: string): {
   lessons: { title: string; text: string; evidence: string }[]
   ruleCandidates: { id: string; title: string; text: string; rationale: string; caseIds: string[] }[]
 }
-export function buildReflectionPrompt(input: { digest: string; lessons: string; activeRules: { id: string; title: string; text: string }[]; priorRules?: { id: string; title: string; text: string; status: string; operatorNote?: string }[]; cases: { id: string; kind: string; title: string }[] }): string
+export function parseLessonLedger(markdown: string): { title: string; dates: string[]; seen: number }[]
+export function buildReflectionPrompt(input: { digest: string; lessons: string; activeRules: { id: string; title: string; text: string }[]; priorRules?: { id: string; title: string; text: string; status: string; operatorNote?: string }[]; recurringLessons?: { title: string; dates: string[]; seen: number }[]; cases: { id: string; kind: string; title: string }[] }): string
 export function stageRuleCandidates(db: import('node:sqlite').DatabaseSync, reflection: ReturnType<typeof parseReflection>, options?: { now?: string }): {
   id: string; createdAt: string; updatedAt: string; title: string; rationale: string
   proposal: { kind: 'rule'; rule: { id: string; title: string; text: string; enabled: boolean } }

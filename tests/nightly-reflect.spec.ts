@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vitest'
-import { parseReflection, stageRuleCandidates, buildReflectionPrompt } from '../scripts/nightly-reflect.mjs'
+import { parseReflection, stageRuleCandidates, buildReflectionPrompt, parseLessonLedger } from '../scripts/nightly-reflect.mjs'
 
 it('parses a fenced agent reflection and drops unusable entries', () => {
   const reflection = parseReflection('Here is the result:\n```json\n{"lessons":[{"title":"Gate both heads","text":"Verify merged result.","evidence":"PR #19"}],"ruleCandidates":[{"id":"verify-merged-result","title":"Verify the merge result","text":"Merge current main into the reviewed head and run the full check.","rationale":"PR #19 evidence","caseIds":["case-1"]},{"id":"BAD ID","title":"x","text":"y","caseIds":[]}]}\n```')
@@ -43,4 +43,17 @@ it('stages only pending rule candidates, preserving active rules', () => {
   expect(pack.rules.map((rule: { id: string }) => rule.id)).toEqual(['active-rule'])
   expect(() => stageRuleCandidates(db, { lessons: [], ruleCandidates: [{ ...reflection.ruleCandidates[0]!, id: 'active-rule' }] })).toThrow('already active or pending')
   db.close()
+})
+
+it('counts lessons by distinct dates and surfaces a three-date recurrence in the reflection prompt', () => {
+  const ledger = parseLessonLedger('## 2026-12-22\n\n### Gate the final head\n\nSeen: 1 day.\n\n## 2026-12-23\n\n### Gate the final head\n\nSeen: 2 days.\n\n### Other lesson\n\n## 2026-12-24\n\n### gate the final head\n\n### Other lesson\n')
+  expect(ledger).toEqual([
+    { title: 'Gate the final head', dates: ['2026-12-22', '2026-12-23', '2026-12-24'], seen: 3 },
+    { title: 'Other lesson', dates: ['2026-12-23', '2026-12-24'], seen: 2 },
+  ])
+  const recurring = ledger.filter(item => item.seen >= 3)
+  const prompt = buildReflectionPrompt({ digest: 'd', lessons: 'l', activeRules: [], recurringLessons: recurring, cases: [] })
+  expect(prompt).toContain('Lessons seen on >=3 distinct dates')
+  expect(prompt).toContain('Gate the final head')
+  expect(prompt).not.toContain('Other lesson')
 })
