@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vitest'
-import { parseReflection, stageRuleCandidates, buildReflectionPrompt, parseLessonLedger, autoPromoteRuleCandidates } from '../scripts/nightly-reflect.mjs'
+import { parseReflection, stageRuleCandidates, buildReflectionPrompt, parseLessonLedger, autoPromoteRuleCandidates, mergeNightlyLessons } from '../scripts/nightly-reflect.mjs'
 
 it('parses a fenced agent reflection and drops unusable entries', () => {
   const reflection = parseReflection('Here is the result:\n```json\n{"lessons":[{"title":"Gate both heads","text":"Verify merged result.","evidence":"PR #19"}],"ruleCandidates":[{"id":"verify-merged-result","title":"Verify the merge result","text":"Merge current main into the reviewed head and run the full check.","rationale":"PR #19 evidence","caseIds":["case-1"]},{"id":"BAD ID","title":"x","text":"y","caseIds":[]}]}\n```')
@@ -78,4 +78,16 @@ it('auto-promotes a staged nightly rule into the next immutable Environment Pack
   ] })
   expect(get('environment:candidate:' + promoted[0]!.id)).toMatchObject({ status: 'approved', appliedRevision: 2 })
   db.close()
+})
+
+it('appends nightly lessons to LESSONS.md once per date and updates Seen across distinct dates', () => {
+  const base = '# Lessons\n\n## 2026-12-22\n\n### Same lesson\n\nSeen: 1 day. Evidence: first.\n\nBody.\n\n## 2026-12-23\n\n### Same lesson\n\nSeen: 1 day. Evidence: second.\n\nBody.\n'
+  const once = mergeNightlyLessons(base, '2026-12-24', [{ title: 'Same lesson', text: 'Body new.', evidence: 'third' }, { title: 'New lesson', text: 'Do it.', evidence: 'evidence.' }])
+  expect(once.added).toEqual(['Same lesson', 'New lesson'])
+  expect(once.markdown).toContain('## 2026-12-24')
+  expect(once.markdown).toContain('### Same lesson\n\nSeen: 3 days. Evidence: third')
+  expect(once.markdown).toContain('### New lesson\n\nSeen: 1 day. Evidence: evidence.')
+  const again = mergeNightlyLessons(once.markdown, '2026-12-24', [{ title: 'same lesson', text: 'duplicate today', evidence: 'x' }])
+  expect(again.added).toEqual([])
+  expect(again.markdown).toBe(once.markdown)
 })

@@ -224,6 +224,7 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
   const env = { ...process.env, CODING_LANE_GH_CONFIG: process.env.CODING_LANE_GH_CONFIG || join(process.env.HOME || homedir(), '.config', 'gh') }
   let ok = false; let failure: unknown
   let model: string | undefined; let temp: string | undefined; let sessionId: string | undefined
+  let lessonsAppended: string[] = []
   try {
     let stageStart = Date.now()
     const review = await spawnCapture([join(root, 'scripts', 'nightly-review.mjs'), '--repo', input.repo, '--db', dbPath, '--out', digestPath], { cwd: root, env })
@@ -244,6 +245,7 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
     const mod = await import(pathToFileURL(join(root, 'scripts', 'nightly-reflect.mjs')).href) as {
       buildReflectionPrompt(input: { digest: string; lessons: string; activeRules: unknown; priorRules: unknown; recurringLessons: unknown; cases: unknown }): string
       parseLessonLedger(markdown: string): { title: string; dates: string[]; seen: number }[]
+      mergeNightlyLessons(markdown: string, date: string, lessons: { title?: string; text?: string; evidence?: string }[]): { markdown: string; added: string[] }
     }
     const prompt = mod.buildReflectionPrompt({ digest, lessons, activeRules: pack.rules.map(rule => ({ id: rule.id, title: rule.title, text: rule.text })),
       priorRules, recurringLessons: mod.parseLessonLedger(lessons).filter(item => item.seen >= 3), cases })
@@ -260,11 +262,16 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
       '--out-dir', outDir, '--date', date, '--stage-candidates', '--auto-promote'], { cwd: root, env })
     stages.push({ name: 'reflection', exitCode: reflection.exitCode, durationMs: Date.now() - stageStart, ...(reflection.error ? { error: reflection.error } : {}), ...(reflection.stderr ? { error: reflection.stderr.slice(-1000) } : {}) })
     if (reflection.exitCode !== 0 || reflection.error) throw new Error(`nightly reflection failed: ${reflection.error ?? reflection.stderr.slice(-1000)}`)
+    const report = JSON.parse(readFileSync(join(outDir, `nightly-reflect-${date}.json`), 'utf8')) as { lessons?: { title?: string; text?: string; evidence?: string }[] }
+    const lessonsPath = join(root, 'LESSONS.md')
+    const merged = mod.mergeNightlyLessons(readFileSync(lessonsPath, 'utf8'), date, report.lessons ?? [])
+    lessonsAppended = merged.added
+    if (lessonsAppended.length) writeFileSync(lessonsPath, merged.markdown)
     ok = true
   } catch (error) { failure = error } finally {
     if (temp) rmSync(temp, { recursive: true, force: true })
     const finishedAt = now().toISOString()
-    const manifest = { startedAt, finishedAt, ok, date, repo: input.repo, db: dbPath, trigger: `superagent-plugin:${input.reason}`, ...(sessionId ? { sessionId } : {}), ...(model ? { model } : {}), stages,
+    const manifest = { startedAt, finishedAt, ok, date, repo: input.repo, db: dbPath, trigger: `superagent-plugin:${input.reason}`, ...(sessionId ? { sessionId } : {}), ...(model ? { model } : {}), lessonsAppended, stages,
       ...(failure ? { error: failure instanceof Error ? failure.message : String(failure) } : {}) }
     writeFileSync(join(outDir, `nightly-run-${date}.json`), JSON.stringify(manifest, null, 2) + '\n')
     appendFileSync(join(outDir, 'nightly-runs.jsonl'), JSON.stringify(manifest) + '\n')
