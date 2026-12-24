@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { Context } from '@deepseek-ai/cordis'
 import { KV } from '../kv.ts'
 import { applyNightlyTestProposalWithVerification } from './views/nightly.ts'
+import { publishNightlyBranch, type NightlyPublication } from './nightly-publication.ts'
 
 export interface NightlyTrigger { reason: 'scheduled' | 'catch-up' | 'manual' }
 export interface NightlySchedulerOptions {
@@ -255,7 +256,7 @@ export async function runDshNightlySession(ctx: Context, prompt: string, input: 
  * digest/LESSONS/candidate context in one isolated one-shot call; it has no tools and cannot merge, review or mutate state.
  * The existing deterministic scripts still render reports and stage/auto-promote validated rule candidates.
  */
-export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string; repo: string; reason: NightlyTrigger['reason']; now?: () => Date; environment?: NightlyGateEnvironment; autoApplyTests?: boolean }): Promise<{ exitCode: number | null }> {
+export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string; repo: string; reason: NightlyTrigger['reason']; now?: () => Date; environment?: NightlyGateEnvironment; autoApplyTests?: boolean; publishBranch?: boolean; agentLogin?: string }): Promise<{ exitCode: number | null }> {
   const now = input.now ?? (() => new Date())
   const root = packageRoot()
   const outDir = join(input.stateDir, 'nightly'); const dbPath = join(input.stateDir, 'orchestrator.sqlite')
@@ -265,7 +266,7 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
   const env = { ...process.env, CODING_LANE_GH_CONFIG: process.env.CODING_LANE_GH_CONFIG || join(process.env.HOME || homedir(), '.config', 'gh') }
   let ok = false; let failure: unknown
   let model: string | undefined; let temp: string | undefined; let sessionId: string | undefined
-  let lessonsAppended: string[] = []; let gateDecisions: NightlyGateDecision[] = []; let testDecisions: NightlyTestDecision[] = []
+  let lessonsAppended: string[] = []; let gateDecisions: NightlyGateDecision[] = []; let testDecisions: NightlyTestDecision[] = []; let publication: NightlyPublication | undefined
   try {
     let stageStart = Date.now()
     const review = await spawnCapture([join(root, 'scripts', 'nightly-review.mjs'), '--repo', input.repo, '--db', dbPath, '--out', digestPath], { cwd: root, env })
@@ -338,11 +339,18 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
       const updated = JSON.parse(readFileSync(manifestPath, 'utf8')) as { testCandidates?: NightlyTestDecision[] }
       if (Array.isArray(updated.testCandidates)) testDecisions = updated.testCandidates
     }
+    const changedFiles = [...(lessonsAppended.length ? ['LESSONS.md'] : []), ...testDecisions.filter(test => test.status === 'applied').map(test => test.path)]
+    if (input.publishBranch !== false && changedFiles.length) {
+      try {
+        publication = await publishNightlyBranch({ root, stateDir: input.stateDir, date, files: changedFiles, repo: input.repo,
+          ...(input.agentLogin ? { agentLogin: input.agentLogin } : {}), ...(sessionId ? { sessionId } : {}), env: process.env })
+      } catch (error) { publication = { ok: false, error: error instanceof Error ? error.message : String(error) } }
+    }
     ok = true
   } catch (error) { failure = error } finally {
     if (temp) rmSync(temp, { recursive: true, force: true })
     const finishedAt = now().toISOString()
-    const manifest = { startedAt, finishedAt, ok, date, repo: input.repo, db: dbPath, trigger: `superagent-plugin:${input.reason}`, ...(sessionId ? { sessionId } : {}), ...(model ? { model } : {}), lessonsAppended, gateCandidates: gateDecisions, testCandidates: testDecisions, stages,
+    const manifest = { startedAt, finishedAt, ok, date, repo: input.repo, db: dbPath, trigger: `superagent-plugin:${input.reason}`, ...(sessionId ? { sessionId } : {}), ...(model ? { model } : {}), lessonsAppended, gateCandidates: gateDecisions, testCandidates: testDecisions, ...(publication ? { publication } : {}), stages,
       ...(failure ? { error: failure instanceof Error ? failure.message : String(failure) } : {}) }
     writeFileSync(join(outDir, `nightly-run-${date}.json`), JSON.stringify(manifest, null, 2) + '\n')
     appendFileSync(join(outDir, 'nightly-runs.jsonl'), JSON.stringify(manifest) + '\n')

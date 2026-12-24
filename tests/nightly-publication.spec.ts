@@ -1,0 +1,33 @@
+import { expect, it } from 'vitest'
+import { nightlyBranchName } from '../src/app/nightly-publication.ts'
+
+it('names the nightly publication branch from date and exact head', () => {
+  expect(nightlyBranchName('2026-12-24', 'abcdef0123456789abcdef0123456789abcdef01')).toBe('nightly/2026-12-24-abcdef01')
+})
+
+it('publishes only nightly files to a new branch, pushes it, and opens a PR without advancing main', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { publishNightlyBranch } = await import('../src/app/nightly-publication.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-publish-'))
+  try {
+    const root = join(dir, 'repo'); const remote = join(dir, 'remote.git'); const state = join(dir, 'state'); const record = join(dir, 'gh-records.json')
+    execFileSync('git', ['init', '--bare', remote]); mkdirSync(root); execFileSync('git', ['init', '-b', 'main', root])
+    execFileSync('git', ['-C', root, 'config', 'user.name', 'Test']); execFileSync('git', ['-C', root, 'config', 'user.email', 'test@example.com'])
+    writeFileSync(join(root, 'LESSONS.md'), '# old lessons\n'); writeFileSync(join(root, 'OTHER.md'), 'old other\n'); mkdirSync(join(root, 'tests'))
+    execFileSync('git', ['-C', root, 'add', '.']); execFileSync('git', ['-C', root, 'commit', '-m', 'base']); execFileSync('git', ['-C', root, 'remote', 'add', 'origin', remote])
+    execFileSync('git', ['-C', root, 'push', 'origin', 'main']); const base = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+    writeFileSync(join(root, 'LESSONS.md'), '# old lessons\n\n## 2026-12-24\n\n### New lesson\n')
+    writeFileSync(join(root, 'tests/new.spec.ts'), 'export {}\n'); writeFileSync(join(root, 'OTHER.md'), 'user dirty change\n')
+    const gh = join(dir, 'gh.mjs'); writeFileSync(gh, `#!${process.execPath}\nimport fs from 'node:fs'; const a=process.argv.slice(2); if(a[0]==='auth'&&a[1]==='token'){console.log('fake-token')} else if(a[0]==='api'){const i=a.indexOf('--input'); fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({args:a,payload:JSON.parse(fs.readFileSync(a[i+1],'utf8'))})); console.log(JSON.stringify({html_url:'https://example.test/pr/1',number:1}))} else process.exit(2)\n`); chmodSync(gh, 0o755)
+    const result = await publishNightlyBranch({ root, stateDir: state, date: '2026-12-24', files: ['LESSONS.md', 'tests/new.spec.ts'], repo: 'owner/repo', agentLogin: 'agent-bot', sessionId: 'nightly-session', ghBin: gh, env: { ...process.env, HOME: dir } })
+    expect(result).toMatchObject({ ok: true, prNumber: 1, prUrl: 'https://example.test/pr/1' })
+    expect(result.branch).toMatch(/^nightly\/2026-12-24-/)
+    expect(execFileSync('git', ['-C', remote, 'rev-parse', 'refs/heads/main'], { encoding: 'utf8' }).trim()).toBe(base)
+    expect(execFileSync('git', ['-C', remote, 'show', `refs/heads/${result.branch}:LESSONS.md`], { encoding: 'utf8' })).toContain('New lesson')
+    expect(execFileSync('git', ['-C', remote, 'show', `refs/heads/${result.branch}:OTHER.md`], { encoding: 'utf8' })).toBe('old other\n')
+    expect(JSON.parse(readFileSync(record, 'utf8')).payload).toMatchObject({ head: result.branch, base: 'main' })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
