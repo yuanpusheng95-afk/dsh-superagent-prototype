@@ -21,7 +21,7 @@ const markerTone = (tone: TagTone): string => tone === 'danger' ? 'red' : tone =
 const sourceIcon = (id: string): IconName => id === 'github' ? 'pull' : id === 'feishu' ? 'message' : 'hash'
 const sourceName = (t: T, id: string): string => valueLabel(t, 'source', id) || id
 const LANG = (t: T) => t('lang')
-const LABEL: Record<DutyTab, DshSuperagentKey> = { duty: 'duty.nav.duty', work: 'duty.nav.work', sources: 'duty.nav.sources', standards: 'duty.nav.standards' }
+const LABEL: Record<DutyTab, DshSuperagentKey> = { duty: 'duty.nav.duty', work: 'duty.nav.work', sources: 'duty.nav.sources', standards: 'duty.nav.standards', nightly: 'duty.nav.nightly' }
 
 function useDutyPoll<T>(load: () => Promise<T>) {
   const { restarts } = usePanelData()
@@ -423,12 +423,44 @@ function DutyPreferences({ route, deploymentForm }: { route: Extract<DutyRoute, 
       onGroup={group => navigate(preferencesRoute(group), true)} /></div>
 }
 
+function DutyNightly() {
+  const { t, call } = usePanel()
+  const nightly = useDutyPoll(() => call('GET nightly'))
+  if (!nightly.data) return <StateNotice error={nightly.error} onRetry={nightly.reload} />
+  const { runs, reports, directory } = nightly.data
+  return <div className="d-view">
+    <div className="d-view-head"><div className="d-view-eyebrow"><span>NIGHTLY</span></div>
+      <h1 className="d-h1">{t('duty.nightlyTitle')}</h1><p className="d-sub">{t('duty.nightlySub')}</p></div>
+    <div className="d-learn-grid"><div>
+      <article className="d-proposal">
+        <div className="d-proposal-top"><Icon name="clock" size={13} />{t('duty.nightlyRunsTitle')}</div>
+        {runs.length === 0 ? <p className="d-summary-text">{t('duty.nightlyNoRuns')}</p> : runs.map(run => <div key={run.startedAt} style={{ padding: '10px 0', borderBottom: '1px solid var(--d-line)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <strong>{run.date ?? '—'}</strong>
+            <span className="d-pill" data-tone={run.ok ? 'ok' : 'error'}>{run.ok ? t('duty.nightlyOk') : t('duty.nightlyFailed')}</span>
+            <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--d-text-4)' }}>{when(run.startedAt, LANG(t))}</span>
+          </div>
+          {run.stages.length > 0 && <div style={{ marginTop: 4, fontSize: 12, color: 'var(--d-text-2)' }}>{run.stages.map(stage => `${stage.name}: ${stage.exitCode ?? (stage.timedOut ? 'timeout' : '—')}`).join(' · ')}</div>}
+        </div>)}
+      </article>
+      <div style={{ marginTop: 18 }}>
+        <div className="d-side-label">{t('duty.nightlyReportsTitle')}</div>
+        {reports.length === 0 ? <p className="d-summary-text">{t('duty.nightlyNoReports')}</p> : reports.map(report => <details key={report.date} className="d-proposal" style={{ marginTop: 10 }}>
+          <summary style={{ cursor: 'pointer' }}><strong>{report.date}</strong>{' · '}{t('duty.nightlyReportMeta', { lessons: String(report.reflection?.lessons.length ?? 0), candidates: String(report.reflection?.ruleCandidates.length ?? 0) })}</summary>
+          <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, lineHeight: 1.6 }}>{report.reflectionMarkdown || report.digestMarkdown}</pre>
+        </details>)}
+      </div>
+    </div><aside className="d-side-stack"><div><div className="d-side-label">{t('duty.nightlyDirectory')}</div><code style={{ wordBreak: 'break-all', fontSize: 12 }}>{directory}</code></div><div><p className="d-summary-text">{t('duty.nightlyAutoNote')}</p></div></aside></div>
+  </div>
+}
+
 export function DutyDesk({ route, deploymentForm }: { route: DutyRoute; deploymentForm: DeploymentForm }) {
   let content: ReactNode
   if (route.page === 'duty') content = <DutyHome />
   else if (route.page === 'work') content = <DutyWork />
   else if (route.page === 'sources') content = <DutySources />
   else if (route.page === 'standards') content = <DutyStandards />
+  else if (route.page === 'nightly') content = <DutyNightly />
   else if (route.page === 'preferences') content = <DutyPreferences route={route} deploymentForm={deploymentForm} />
   else {
     if (route.page !== 'dossier' || !route.id) return null

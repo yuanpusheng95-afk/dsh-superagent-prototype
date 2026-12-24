@@ -109,6 +109,7 @@ export interface PanelServer {
   dropped: DroppedReply[]
   failing: Extract<Problem, { kind: 'outgoing' }>['outgoing'][]
   environment: ApiResponse<'GET environment'>
+  nightly: ApiResponse<'GET nightly'>
 }
 export let server: PanelServer
 
@@ -256,6 +257,8 @@ function initial(): PanelServer {
     settings, revisions: { policy: 3, eval: 1, executor: 0 },
     environment: { pack: { revision: 0, createdAt: '2026-09-23T00:00:00Z', source: 'baseline', rules: [], gates: [] },
       history: [], cases: [], candidates: [] },
+    nightly: { directory: '/tmp/nightly', runs: [{ startedAt: '2026-12-24T03:17:00.000Z', finishedAt: '2026-12-24T03:17:33.000Z', ok: true, date: '2026-12-24', stages: [{ name: 'review', exitCode: 0, durationMs: 10 }, { name: 'reflection', exitCode: 0, durationMs: 20 }], source: 'history' }],
+      reports: [{ date: '2026-12-24', digestMarkdown: '# Nightly review', reflectionMarkdown: '# Nightly reflection\n\n### Lesson\n', reflection: { lessons: [{ title: 'Lesson' }], ruleCandidates: [{ id: 'nightly-rule', title: 'Nightly rule' }] } }] },
     prompts: { masterId: 'master', sections: TEAM_SECTIONS, skillName: SKILL_NAME.source, builtin: ['feishu', 'github'],
       skillPrefix: SKILL_PREFIX, revision: 0, current: { ...defaults, config: defaultPrompts() },
       defaults: defaultPrompts(), parts: Object.entries(builtInParts()).map(([key, part]) => ({ key, ...part, base: builtInBase(part.text) })),
@@ -297,6 +300,7 @@ const SourceSave = z.object({ enabled: z.boolean(), config: z.unknown() })
 const ROUTES: { [K in keyof Api]: Route<K> } = {
   'GET state': { answer: stateView },
   'GET overview': { answer: overviewView },
+  'GET nightly': { answer: () => server.nightly },
   'GET search': { query: ['q'], answer: async ({ query }) => {
     const q = query.q ?? ''
     await server.searching?.(q)

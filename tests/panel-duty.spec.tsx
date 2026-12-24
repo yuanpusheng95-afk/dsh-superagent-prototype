@@ -65,6 +65,11 @@ it('keeps work, sources and standards on real endpoints and embeds Settings in t
   expect(document.querySelector('.d-h1')?.textContent).toBe(zh['duty.standardsTitle'])
   expect(text()).toContain(zh['duty.noProposalTitle'])
   expect(text()).toContain(zh['duty.noGuards'])
+  await click(zh['duty.nav.nightly'])
+  expect(document.querySelector('.d-h1')?.textContent).toBe(zh['duty.nightlyTitle'])
+  expect(text()).toContain(zh['duty.nightlyRunsTitle'])
+  expect(text()).toContain('2026-12-24')
+  expect(text()).toContain('# Nightly reflection')
 
   await click(find(zh['tab.settings'], '.d-nav-btn'))
   expect(document.querySelector('.d-nav-btn[aria-current="page"]')?.textContent).toBe(zh['tab.settings'])

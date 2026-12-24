@@ -7,7 +7,7 @@ import type { T } from './text.ts'
 export const TABS = ['overview', 'source', 'trigger', 'eval', 'execution', 'settings'] as const
 export type Tab = typeof TABS[number]
 /** Daily-use surface of the Duty Desk. The legacy Tabs above remain available from its More menu. */
-export const DUTY_TABS = ['duty', 'work', 'sources', 'standards'] as const
+export const DUTY_TABS = ['duty', 'work', 'sources', 'standards', 'nightly'] as const
 export type DutyTab = typeof DUTY_TABS[number]
 export const SETTINGS_GROUPS = ['source', 'eval', 'execution', 'environment', 'prompts', 'deployment'] as const
 export type SettingsGroup = typeof SETTINGS_GROUPS[number]
@@ -52,7 +52,7 @@ export function parseRoute(value: unknown): Route | undefined {
     case 'eval': return { page, query: compact({ filter: pick(DECISION_FILTERS, query?.filter),
       window: query?.window === '24h' ? '24h' as const : undefined }) }
     case 'execution': return record ? { page, id: record } : { page, query: compact({ filter: pick(TICKET_FILTERS, query?.filter) }) }
-    case 'duty': case 'work': case 'sources': case 'standards': return { page }
+    case 'duty': case 'work': case 'sources': case 'standards': case 'nightly': return { page }
     case 'dossier': return record ? { page, id: record } : undefined
     case 'settings': return { page, query: { group: pick(SETTINGS_GROUPS, query?.group) ?? 'source',
       ...compact({ source: text('source'), version: text('version') }) } }
