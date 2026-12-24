@@ -71,7 +71,9 @@ export function reviewTool(host: MainToolsHost, agent: Agent): Tool {
         base: z.object({ ref: z.string() }) }), `pulls/${pullNumber}`)
       if (pull.state !== 'open' || pull.draft) throw new UserError('reviewPullNotOpen')
       if (pull.head.sha !== args.head) throw new UserError('reviewPullHeadMoved', { reviewed: args.head, current: pull.head.sha })
-      if (pull.user.login !== host.commands.deployment.github.login) throw new UserError('reviewPullAuthor')
+      const source = ticket.origin ? host.store.triggers?.get(ticket.origin.triggerId) : undefined
+      const sourcePr = source?.source === 'github' && source.meta?.isPr === true && source.meta?.number === pull.number
+      if (pull.user.login !== host.commands.deployment.github.login && !sourcePr) throw new UserError('reviewPullAuthor')
       if (args.verdict === 'approve') {
         const files: string[] = []
         for (let page = 1; page <= 10; page++) {

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vitest'
-import { hostAcceptanceVerdict, readReviewDecision, reviewDecisionForHead } from '../scripts/host-gate.mjs'
+import { checkHostAcceptance, hostAcceptanceVerdict, readReviewDecision, reviewDecisionForHead } from '../scripts/host-gate.mjs'
 
 const gate = { id: 'repo-check', command: 'pnpm check' }
 const head = 'reviewed-head'
@@ -94,4 +94,20 @@ it('readReviewDecision picks the latest review matching the PR and head, ignorin
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+it('marks a verified acceptance as a source PR from the ticket origin trigger', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'host-gate-source-'))
+  try {
+    const dbPath = join(directory, 'orchestrator.sqlite'); const db = new DatabaseSync(dbPath)
+    db.exec('CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE ticket (id TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE trigger (id TEXT PRIMARY KEY, value TEXT NOT NULL, at TEXT NOT NULL)')
+    const set = (key: string, value: unknown) => db.prepare('INSERT INTO kv VALUES (?, ?)').run(key, JSON.stringify(value))
+    set('environment:pack-revision', 1)
+    set('environment:pack-version:1', { revision: 1, rules: [], gates: [{ id: 'repo-check', name: 'Repo', command: 'pnpm check', timeoutSeconds: 60 }] })
+    set('environment:acceptance:ticket-1', [record({ ticketId: 'ticket-1', pullRequest: { number: 11 }, commit: head })])
+    db.prepare('INSERT INTO ticket VALUES (?, ?)').run('ticket-1', JSON.stringify({ id: 'ticket-1', origin: { triggerId: 'trigger-pr-11' } }))
+    db.prepare('INSERT INTO trigger VALUES (?, ?, ?)').run('trigger-pr-11', JSON.stringify({ id: 'trigger-pr-11', source: 'github', meta: { isPr: true, number: 11 } }), head)
+    db.close()
+    expect(checkHostAcceptance({ prNumber: 11, head, dbPath })).toMatchObject({ verified: true, sourcePr: true, ticketId: 'ticket-1' })
+  } finally { rmSync(directory, { recursive: true, force: true }) }
 })

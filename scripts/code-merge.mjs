@@ -116,7 +116,7 @@ async function main() {
   }
   if (pr.state !== 'open' || pr.draft) throw new Error(`PR #${number} is not open and non-draft`)
   if (pr.base?.ref !== 'main') throw new Error(`PR #${number} does not target main`)
-  if (pr.user?.login !== author) throw new Error(`PR #${number} author ${pr.user?.login} is not ${author}`)
+  if (pr.user?.login !== author && !hostAcceptance.sourcePr) throw new Error(`PR #${number} author ${pr.user?.login} is not ${author}`)
   if (pr.head?.sha !== options.head) throw new Error(`PR #${number} head ${pr.head?.sha} is not the reviewed commit ${options.head}`)
   if (pr.mergeable !== true || pr.mergeable_state === 'dirty' || pr.mergeable_state === 'draft') throw new Error(`PR #${number} is not cleanly mergeable (${pr.mergeable_state})`)
   if (!pr.changed_files) throw new Error(`PR #${number} changes no files`)

@@ -93,3 +93,23 @@ it('orchestrator_review refuses approve for a src production change without a ch
   await expect(review.execute({ ticket_id: 'ticket-1', head, verdict: 'approve', summary: 'Looks fine.' }, new AbortController().signal))
     .resolves.toMatchObject({ recorded: true, verdict: 'approve' })
 })
+
+it('allows superagent review of a human-authored source PR while keeping the agent-author guard for worker PRs', async () => {
+  const ticket = { id: 'ticket-source-pr', execution: { directory: '/tmp/ticket-source-pr' }, origin: { triggerId: 'trigger-source-pr' } }
+  let history: unknown[] = []
+  const store = { tickets: new Map([[ticket.id, ticket]]), triggers: new Map([['trigger-source-pr', { id: 'trigger-source-pr', source: 'github', meta: { isPr: true, number: 13 } }]]),
+    get: (key: string) => key === 'review-record:ticket-source-pr' ? history : undefined,
+    set: (_key: string, value: unknown) => { history = value as unknown[] }, atomic: <T>(run: () => T) => run() }
+  const host = {
+    store,
+    acceptance: { latestAcceptance: () => ({ id: 'accept-1', status: 'verified', commit: head, pullRequest: { number: 13, url: 'https://example.test/13' },
+      gates: [{ gateId: 'repo-check', status: 'passed', command: 'pnpm check' }] }), effectiveGates: () => [{ id: 'repo-check', command: 'pnpm check' }] },
+    commands: { api: async (_schema: unknown, path: string) => path === 'pulls/13'
+      ? { number: 13, state: 'open', draft: false, title: 'Human source PR', user: { login: 'owner' }, head: { sha: head }, base: { ref: 'main' } } : [],
+      deployment: { repository: 'acme/widgets', github: { login: 'agent-bot' } } },
+  } as unknown as MainToolsHost
+  const review = reviewTool(host, { id: 'orchestrator-main' } as Agent)
+  await expect(review.execute({ ticket_id: ticket.id, head, verdict: 'approve', summary: 'Docs-only source PR is good.' }, new AbortController().signal))
+    .resolves.toMatchObject({ recorded: true, verdict: 'approve' })
+  expect(reviewsForTicket(store as never, ticket.id)).toMatchObject([{ verdict: 'approve', prNumber: 13, head }])
+})
