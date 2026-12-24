@@ -383,7 +383,7 @@ function DutySources() {
           <p className="d-source-desc">{description(source)}</p><div className="d-meta-row"><span>{t('duty.sourceStats', { received: String(source.stats.received), filtered: String(source.stats.filtered) })}</span>
             <span>{source.stats.lastAt ? t('duty.sourceLastActivity', { time: when(source.stats.lastAt, language) }) : t('duty.sourceNever')}</span></div></div>
         <button type="button" className="d-btn d-btn-outline d-btn-sm" onClick={() => navigate(preferencesRoute('source', { source: source.id }))}>{t('duty.manage')}</button></div>)}</div>
-    <p className="d-summary-text">{t('duty.sourcesSub')}</p></div>
+    </div>
 }
 
 function CaseEvidenceRows({ candidate, cases }: { candidate: ApiResponse<'GET environment'>['candidates'][number]; cases: EnvironmentCase[] }) {
