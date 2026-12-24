@@ -440,7 +440,7 @@ function DutyNightly() {
             <span className="d-pill" data-tone={run.ok ? 'ok' : 'error'}>{run.ok ? t('duty.nightlyOk') : t('duty.nightlyFailed')}</span>
             <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--d-text-4)' }}>{when(run.startedAt, LANG(t))}</span>
           </div>
-          {run.stages.length > 0 && <div style={{ marginTop: 4, fontSize: 12, color: 'var(--d-text-2)' }}>{run.stages.map(stage => `${stage.name}: ${stage.exitCode ?? (stage.timedOut ? 'timeout' : '—')}`).join(' · ')}</div>}
+          {(run.trigger || run.stages.length > 0) && <div style={{ marginTop: 4, fontSize: 12, color: 'var(--d-text-2)' }}>{[run.trigger, ...run.stages.map(stage => `${stage.name}: ${stage.exitCode ?? (stage.timedOut ? 'timeout' : '—')}`)].filter(Boolean).join(' · ')}</div>}
         </div>)}
       </article>
       <div style={{ marginTop: 18 }}>

@@ -66,7 +66,8 @@ function main() {
   const options = nightlyOptions()
   mkdirSync(options.outDir, { recursive: true })
   const startedAt = new Date().toISOString()
-  const manifest = { startedAt, finishedAt: null, ok: false, date: options.date, repo: options.repo, db: options.db, stages: [] }
+  const manifest = { startedAt, finishedAt: null, ok: false, date: options.date, repo: options.repo, db: options.db,
+    trigger: process.env.NIGHTLY_TRIGGER || 'manual', stages: [] }
   for (const command of nightlyCommands(options)) {
     const stageStarted = Date.now()
     const run = spawnSync(process.execPath, command.args, {

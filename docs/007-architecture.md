@@ -356,6 +356,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/app/views/settings.ts` | The settings page's view: each block with its revision, each Source's settings with its kind's form, and the execution environment |
 | `src/app/views/overview.ts` | The overview: Tickets that need a person, problems, the last day's flow and the Executor's load |
 | `src/app/views/nightly.ts` | Read-only Nightly page data: append-only trigger history, manifest fallback and per-date reflection reports |
+| `src/app/nightly-scheduler.ts` | In-package Nightly scheduler: local wall-clock timer, missed-run catch-up, history dates and plugin-owned nightly-run spawn |
 | `src/executor/dsh.ts` | The DshExecutor, `WorkerSlots`, `ticketExecution`, `inputMessage` and `mandateInstructions` |
 | `src/executor/background.ts` | A worker's background work in DeepSeek Harness, the shell jobs its Session owns (`ctx.jobs`) and its subagents (`ctx.subagents`): `runningJobs`, `untilQuiet`, `killJobs`, `collectJobs`, `stopSubagents`, `stopBackground`, `until`, and `cancelled`, the workers whose turn a stop of their subagents cancelled |
 | `src/environment/engine.ts` | `EnvironmentPack`: host verification of ready claims against committed worktrees, acceptance evidence and case capture, and replay/approve/reject/rollback of environment candidates |
@@ -440,6 +441,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/settings.spec.ts` | Settings saves that race a model or account check, a Policy sync that a save outran, and the refusals of the pause, a sync and a block |
 | `tests/views.spec.ts` | What the management views derive from the Store, such as the Thread a dropped message belongs to |
 | `tests/nightly-view.spec.ts` | Nightly page view: trigger history merge, manifest fallback and reflection report loading |
+| `tests/nightly-scheduler.spec.ts` | Nightly scheduler: local next-run time, missed-run catch-up, scheduled trigger and codex binary resolution |
 | `tests/timeline.spec.ts` | A Thread's pages and a Trigger's neighbours by time and then id, with every received Trigger's time in one form |
 | `tests/migration.spec.ts` | The schema 11 migration: every stored record in its current shape, and the refusal of older schemas |
 | `tests/store.spec.ts` | Repositories and their working sets, in SQLite as in memory, the kv area, with every key of `KV` spelled only in `src/kv.ts` and the migration, settings history and queries |
@@ -462,7 +464,6 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/nightly-review.spec.ts` | The stage-1 nightly digest: merged work, review/gate rework signals and shared-file follow-up candidates |
 | `tests/nightly-reflect.spec.ts` | Nightly stage-2 reflection parsing, prompt construction and unapproved rule-candidate staging |
 | `tests/nightly-run.spec.ts` | Scheduled nightly wrapper argument construction: stage 1 + optional stage 2, candidate staging and reflection inputs |
-| `tests/install-nightly.spec.ts` | macOS LaunchAgent plist generation for scheduled nightly runs: fixed schedule, repo/state paths and sanitized PATH |
 | `tests/live-github-smoke.spec.ts` | Dedicated-repo live smoke issue plan, linked-PR discovery and explicit repo/agent requirements |
 | `tests/code-merge.spec.ts` | The evidence-gated merge reviewer guard: approval at the exact head, stale approvals, later change requests and missing votes |
 | `tests/environment-replay.spec.ts` | Real git detached-worktree replay of a gate against rejected and accepted commits, followed by approval |

@@ -67,6 +67,7 @@ import { feishuSettings } from '../sources/feishu.ts'
 import { health, type Health, type SourceContext, type SourceHost } from '../sources/host.ts'
 import { Sessions } from './sessions.ts'
 import { runMechanicalMerge } from './merge-cli.ts'
+import { NightlyScheduler } from './nightly-scheduler.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
 import type { ResourceHost } from './resources.ts'
@@ -98,6 +99,7 @@ export class Runtime extends Service implements SourceHost {
   readonly passes: Passes
   readonly environment: EnvironmentPack
   readonly ready: Promise<void>
+  private nightlyScheduler?: NightlyScheduler
   private readonly board = new HealthBoard()
   private readonly runtimeHealth = this.board.claim('runtime', { state: 'starting', detail: '' })
   readonly masterId: string
@@ -252,6 +254,15 @@ export class Runtime extends Service implements SourceHost {
     this.executor.resume()
     this.passes.start()
     this.effects.start()
+    const nightly = this.nightlyScheduler = new NightlyScheduler({
+      stateDir: this.machine.stateDir,
+      repo: this.setup.deployment.repository,
+      ...(process.env.DSH_SUPERAGENT_NIGHTLY_AT ? { at: process.env.DSH_SUPERAGENT_NIGHTLY_AT } : {}),
+      enabled: process.env.NODE_ENV !== 'test' && !process.env.VITEST && process.env.DSH_SUPERAGENT_NIGHTLY !== '0',
+      onError: error => this.ctx.logger.warn('dsh-superagent nightly scheduler: %s', String(error)),
+    })
+    this.disposers.push(() => nightly.stop())
+    nightly.start()
     this.runtimeHealth.set({ state: 'ready', detail: 'Orchestrator is ready', at: now() })
   }
   private httpHost(): HttpHost {

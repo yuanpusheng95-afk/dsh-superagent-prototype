@@ -17,6 +17,7 @@ export interface NightlyRun {
   date?: string
   repo?: string
   db?: string
+  trigger?: string
   stages: NightlyStage[]
   source: 'history' | 'manifest'
 }
@@ -58,7 +59,7 @@ function normalizeRun(value: unknown, source: NightlyRun['source']): NightlyRun 
   return {
     startedAt: raw.startedAt, finishedAt: typeof raw.finishedAt === 'string' ? raw.finishedAt : null, ok: raw.ok,
     ...(typeof raw.date === 'string' ? { date: raw.date } : {}), ...(typeof raw.repo === 'string' ? { repo: raw.repo } : {}),
-    ...(typeof raw.db === 'string' ? { db: raw.db } : {}), stages, source,
+    ...(typeof raw.db === 'string' ? { db: raw.db } : {}), ...(typeof raw.trigger === 'string' ? { trigger: raw.trigger } : {}), stages, source,
   }
 }
 
