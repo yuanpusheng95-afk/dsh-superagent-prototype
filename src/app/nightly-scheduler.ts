@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import type { Context } from '@deepseek-ai/cordis'
 import { KV } from '../kv.ts'
+import { applyNightlyTestProposalWithVerification } from './views/nightly.ts'
 
 export interface NightlyTrigger { reason: 'scheduled' | 'catch-up' | 'manual' }
 export interface NightlySchedulerOptions {
@@ -184,7 +185,7 @@ export interface NightlyGateEnvironment {
 }
 export interface NightlyGateDecision { id: string; status: 'approved' | 'rejected' | 'skipped'; candidateId?: string; reason?: string }
 export interface NightlyTestCandidate { id: string; title: string; path: string; content: string; rationale: string; caseIds: string[] }
-export interface NightlyTestDecision { id: string; title: string; path: string; status: 'proposed' | 'skipped'; artifact?: string; reason?: string }
+export interface NightlyTestDecision { id: string; title: string; path: string; status: 'proposed' | 'skipped' | 'applied'; artifact?: string; reason?: string }
 
 /** Stage and deterministically replay nightly gate proposals; only replay_passed gates are approved. */
 export async function promoteNightlyGateCandidates(environment: NightlyGateEnvironment, candidates: NightlyGateCandidate[], options: { by?: string; note?: string } = {}): Promise<NightlyGateDecision[]> {
@@ -254,7 +255,7 @@ export async function runDshNightlySession(ctx: Context, prompt: string, input: 
  * digest/LESSONS/candidate context in one isolated one-shot call; it has no tools and cannot merge, review or mutate state.
  * The existing deterministic scripts still render reports and stage/auto-promote validated rule candidates.
  */
-export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string; repo: string; reason: NightlyTrigger['reason']; now?: () => Date; environment?: NightlyGateEnvironment }): Promise<{ exitCode: number | null }> {
+export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string; repo: string; reason: NightlyTrigger['reason']; now?: () => Date; environment?: NightlyGateEnvironment; autoApplyTests?: boolean }): Promise<{ exitCode: number | null }> {
   const now = input.now ?? (() => new Date())
   const root = packageRoot()
   const outDir = join(input.stateDir, 'nightly'); const dbPath = join(input.stateDir, 'orchestrator.sqlite')
@@ -325,6 +326,17 @@ export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string;
       const artifact = join(dir, `${date}-${test.id}.proposal.txt`)
       writeFileSync(artifact, test.content)
       testDecisions.push({ id: test.id, title: test.title, path: test.path, status: 'proposed', artifact })
+    }
+    if (input.autoApplyTests !== false && testDecisions.some(test => test.status === 'proposed')) {
+      const manifestPath = join(outDir, `nightly-run-${date}.json`)
+      // applyNightlyTestProposalWithVerification validates against the manifest and updates its status on success.
+      writeFileSync(manifestPath, JSON.stringify({ startedAt, finishedAt: now().toISOString(), ok: false, date, testCandidates: testDecisions }, null, 2) + '\n')
+      for (const decision of testDecisions) if (decision.status === 'proposed') {
+        try { await applyNightlyTestProposalWithVerification(input.stateDir, root, { date, id: decision.id }) }
+        catch (error) { decision.reason = error instanceof Error ? error.message : String(error) }
+      }
+      const updated = JSON.parse(readFileSync(manifestPath, 'utf8')) as { testCandidates?: NightlyTestDecision[] }
+      if (Array.isArray(updated.testCandidates)) testDecisions = updated.testCandidates
     }
     ok = true
   } catch (error) { failure = error } finally {

@@ -259,7 +259,8 @@ export class Runtime extends Service implements SourceHost {
       repo: this.setup.deployment.repository,
       ...(process.env.DSH_SUPERAGENT_NIGHTLY_AT ? { at: process.env.DSH_SUPERAGENT_NIGHTLY_AT } : {}),
       enabled: process.env.NODE_ENV !== 'test' && !process.env.VITEST && process.env.DSH_SUPERAGENT_NIGHTLY !== '0',
-      run: trigger => runNightlyWithDsh(this.ctx, { stateDir: this.machine.stateDir, repo: this.setup.deployment.repository, reason: trigger.reason, environment: this.environment }),
+      run: trigger => runNightlyWithDsh(this.ctx, { stateDir: this.machine.stateDir, repo: this.setup.deployment.repository, reason: trigger.reason, environment: this.environment,
+        autoApplyTests: process.env.DSH_SUPERAGENT_NIGHTLY_AUTO_APPLY_TESTS !== '0' }),
       onError: error => this.ctx.logger.warn('dsh-superagent nightly scheduler: %s', String(error)),
     })
     this.disposers.push(() => nightly.stop())
