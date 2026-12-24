@@ -115,3 +115,20 @@ it('appends nightly lessons to LESSONS.md once per date and updates Seen across 
   expect(again.added).toEqual([])
   expect(again.markdown).toBe(once.markdown)
 })
+
+it('carries a three-date lesson recurrence through prompt and automatic rule promotion', () => {
+  const markdown = '## 2026-12-22\n\n### Repeated gate failure\n\nSeen: 1 day.\n\n## 2026-12-23\n\n### Repeated gate failure\n\nSeen: 2 days.\n\n## 2026-12-24\n\n### Repeated gate failure\n\nSeen: 3 days.\n'
+  const ledger = parseLessonLedger(markdown); const recurring = ledger.filter(item => item.seen >= 3)
+  expect(recurring).toEqual([{ title: 'Repeated gate failure', dates: ['2026-12-22', '2026-12-23', '2026-12-24'], seen: 3 }])
+  const prompt = buildReflectionPrompt({ digest: 'd', lessons: markdown, activeRules: [], recurringLessons: recurring, cases: [{ id: 'case-1', kind: 'gate_rejected', title: 'Repeated failure' }] })
+  expect(prompt).toContain('Lessons seen on >=3 distinct dates')
+  expect(prompt).toContain('Repeated gate failure')
+  const db = new DatabaseSync(':memory:'); db.exec('CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+  const get = (key: string) => { const row = db.prepare('SELECT value FROM kv WHERE key=?').get(key) as { value: string } | undefined; return row ? JSON.parse(row.value) : undefined }
+  const set = (key: string, value: unknown) => db.prepare('INSERT INTO kv(key,value) VALUES (?,?)').run(key, JSON.stringify(value))
+  set('environment:pack-revision', 1); set('environment:pack-version:1', { revision: 1, createdAt: '2026-12-22T00:00:00.000Z', source: 'baseline', rules: [], gates: [] }); set('environment:candidates', []); set('environment:case:case-1', { id: 'case-1', kind: 'gate_rejected', title: 'Repeated failure' })
+  const reflection = parseReflection(JSON.stringify({ lessons: [], ruleCandidates: [{ id: 'repeated-gate-rule', title: 'Always run the gate', text: 'Run the gate against final head before ready.', rationale: 'Seen on 3 dates.', caseIds: ['case-1'] }], gateCandidates: [], testCandidates: [] }))
+  const staged = stageRuleCandidates(db, reflection, { now: '2026-12-24T03:17:00.000Z' }); const promoted = autoPromoteRuleCandidates(db, staged, { now: '2026-12-24T03:17:00.000Z', by: 'nightly-reflection' })
+  expect(promoted[0]).toMatchObject({ status: 'approved', appliedRevision: 2 }); expect(get('environment:pack-revision')).toBe(2); expect(get('environment:pack-version:2').rules.map((rule: { id: string }) => rule.id)).toEqual(['repeated-gate-rule'])
+  db.close()
+})
