@@ -6,7 +6,7 @@ it('schedules stage 1 and stage 2 with candidate staging by default', () => {
   const commands = nightlyCommands(options)
   expect(commands.map(command => command.name)).toEqual(['review', 'reflection'])
   expect(commands[0]!.args).toEqual(expect.arrayContaining(['--repo', 'acme/widgets', '--db', '/tmp/state/orchestrator.sqlite', '--out', '/tmp/state/nightly/nightly-2026-12-23.md']))
-  expect(commands[1]!.args).toEqual(expect.arrayContaining(['--digest', '/tmp/state/nightly/nightly-2026-12-23.md', '--out-dir', '/tmp/state/nightly', '--date', '2026-12-23', '--stage-candidates']))
+  expect(commands[1]!.args).toEqual(expect.arrayContaining(['--digest', '/tmp/state/nightly/nightly-2026-12-23.md', '--out-dir', '/tmp/state/nightly', '--date', '2026-12-23', '--stage-candidates', '--auto-promote']))
 })
 
 it('supports review-only and explicit reflection input for deterministic runs', () => {
@@ -38,4 +38,11 @@ it('adds an optional live-github-smoke stage only when a dedicated repo and agen
   const live = commands.find(command => command.name === 'live-github-smoke')
   expect(live?.args).toEqual(expect.arrayContaining(['--repo', 'acme/smoke', '--agent', 'agent-bot', '--db', '/tmp/state.sqlite', '--out', '/tmp/out/live-github-smoke-2026-12-23.json', '--timeout-seconds', '120']))
   expect(live?.timeoutMs).toBe(180_000)
+})
+
+it('allows disabling automatic nightly promotion without disabling review', () => {
+  const base = ['--repo', 'acme/widgets', '--db', '/tmp/state.sqlite', '--date', '2026-12-23', '--out-dir', '/tmp/out']
+  const commands = nightlyCommands(nightlyOptions([...base, '--no-auto-promote'], {}))
+  expect(commands[1]!.args).toContain('--stage-candidates')
+  expect(commands[1]!.args).not.toContain('--auto-promote')
 })

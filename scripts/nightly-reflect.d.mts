@@ -9,3 +9,4 @@ export function stageRuleCandidates(db: import('node:sqlite').DatabaseSync, refl
   proposal: { kind: 'rule'; rule: { id: string; title: string; text: string; enabled: boolean } }
   caseIds: string[]; status: string; replay: { status: string; summary: string; results: unknown[] }
 }[]
+export function autoPromoteRuleCandidates(db: import('node:sqlite').DatabaseSync, candidates: ReturnType<typeof stageRuleCandidates>, options?: { now?: string; by?: string; note?: string }): ReturnType<typeof stageRuleCandidates>

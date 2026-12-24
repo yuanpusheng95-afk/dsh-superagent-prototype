@@ -32,6 +32,7 @@ export function nightlyOptions(argv = process.argv.slice(2), env = process.env, 
     since: option('--since'), until: option('--until'), cutover: option('--cutover'),
     reflection: option('--reflection'), skipReflection: flag('--skip-reflection') || flag('--review-only'),
     stageCandidates: !flag('--no-stage-candidates'),
+    autoPromote: !flag('--no-auto-promote'),
     manifest: join(outDir, `nightly-run-${date}.json`),
   }
 }
@@ -47,6 +48,7 @@ export function nightlyCommands(options) {
     const reflect = [join(ROOT, 'scripts', 'nightly-reflect.mjs'), '--db', options.db, '--digest', options.digest, '--out-dir', options.outDir, '--date', options.date]
     if (options.reflection) reflect.push('--reflection', options.reflection)
     if (options.stageCandidates) reflect.push('--stage-candidates')
+    if (options.stageCandidates && options.autoPromote) reflect.push('--auto-promote')
     commands.push({ name: 'reflection', args: reflect, timeoutMs: 420_000 })
   }
   if (options.liveRepo && options.liveAgent) {

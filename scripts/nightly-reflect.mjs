@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Stage-2 nightly reflection: ask an analysis agent to turn the stage-1 evidence digest and LESSONS.md into
-// proposed lessons/rule candidates. Candidate staging is explicit (--stage-candidates) and never approves or activates a rule.
+// proposed lessons/rule candidates. --stage-candidates records proposed candidates; --auto-promote lets the
+// independent nightly agent publish staged rule candidates into the next immutable Environment Pack revision.
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -103,6 +104,51 @@ export function stageRuleCandidates(db, reflection, { now = new Date().toISOStri
   return staged
 }
 
+/**
+ * Publish staged rule candidates as the next immutable Environment Pack revisions without an operator click.
+ * This is the Magpie slow-loop promotion: the independent nightly reflection agent owns the decision and its
+ * provenance is recorded in the candidate decision and pack revision note. Gate candidates are not handled here.
+ */
+export function autoPromoteRuleCandidates(db, candidates, { now = new Date().toISOString(), by = 'nightly-reflection', note = 'Automatically promoted by nightly reflection' } = {}) {
+  if (!by.trim()) throw new Error('an approver is required')
+  const promoted = []
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    let revision = Number(kvGet(db, 'environment:pack-revision'))
+    let pack = kvGet(db, `environment:pack-version:${revision}`)
+    if (!pack) throw new Error(`active environment pack r${revision} not found`)
+    for (const candidate of candidates) {
+      if (candidate.proposal?.kind !== 'rule') continue
+      const current = kvGet(db, `environment:candidate:${candidate.id}`)
+      if (!current) throw new Error(`candidate not found: ${candidate.id}`)
+      if (current.status !== 'proposed' || current.decision) throw new Error(`candidate is already decided: ${candidate.id}`)
+      const rule = current.proposal.rule
+      if (pack.rules.some(item => item.id === rule.id)) throw new Error(`rule id already active: ${rule.id}`)
+      const at = new Date(now).toISOString()
+      const next = {
+        revision: revision + 1, createdAt: at, source: 'candidate', parentRevision: revision,
+        candidateId: current.id, note: `${note}: ${rule.id}`,
+        rules: [...pack.rules, rule], gates: [...pack.gates],
+      }
+      current.status = 'approved'
+      current.updatedAt = at
+      current.appliedRevision = next.revision
+      current.decision = { action: 'approved', by, at, note }
+      kvSet(db, `environment:pack-version:${next.revision}`, next)
+      kvSet(db, 'environment:pack-revision', next.revision)
+      kvSet(db, `environment:candidate:${current.id}`, current)
+      promoted.push(current)
+      revision = next.revision
+      pack = next
+    }
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+  return promoted
+}
+
 function reflectionMarkdown(reflection, { digestPath, date }) {
   const lines = [`# Nightly reflection — ${date}`, '', `Source digest: \`${digestPath}\``, '', '## Lessons', '']
   if (!reflection.lessons.length) lines.push('No new lessons proposed.')
@@ -164,9 +210,14 @@ async function main() {
     try {
       const staged = stageRuleCandidates(db, reflection)
       for (const candidate of staged) console.log(`staged proposed rule candidate: ${candidate.id} (${candidate.proposal.rule.id})`)
+      if (args.includes('--auto-promote')) {
+        const promoted = autoPromoteRuleCandidates(db, staged)
+        for (const candidate of promoted) console.log(`auto-promoted rule candidate: ${candidate.id} → pack r${candidate.appliedRevision} (${candidate.proposal.rule.id})`)
+        if (!promoted.length) console.log('no rule candidate auto-promoted')
+      }
       if (!staged.length) console.log('no rule candidate staged (already active/pending or none proposed)')
     } finally { db.close() }
-  } else console.log('candidate staging not requested; pass --stage-candidates to add proposed rule candidates (still unapproved)')
+  } else console.log('candidate staging not requested; pass --stage-candidates to add proposed rule candidates')
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

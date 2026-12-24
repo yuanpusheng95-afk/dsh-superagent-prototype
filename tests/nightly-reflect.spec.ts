@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vitest'
-import { parseReflection, stageRuleCandidates, buildReflectionPrompt, parseLessonLedger } from '../scripts/nightly-reflect.mjs'
+import { parseReflection, stageRuleCandidates, buildReflectionPrompt, parseLessonLedger, autoPromoteRuleCandidates } from '../scripts/nightly-reflect.mjs'
 
 it('parses a fenced agent reflection and drops unusable entries', () => {
   const reflection = parseReflection('Here is the result:\n```json\n{"lessons":[{"title":"Gate both heads","text":"Verify merged result.","evidence":"PR #19"}],"ruleCandidates":[{"id":"verify-merged-result","title":"Verify the merge result","text":"Merge current main into the reviewed head and run the full check.","rationale":"PR #19 evidence","caseIds":["case-1"]},{"id":"BAD ID","title":"x","text":"y","caseIds":[]}]}\n```')
@@ -56,4 +56,26 @@ it('counts lessons by distinct dates and surfaces a three-date recurrence in the
   expect(prompt).toContain('Lessons seen on >=3 distinct dates')
   expect(prompt).toContain('Gate the final head')
   expect(prompt).not.toContain('Other lesson')
+})
+
+it('auto-promotes a staged nightly rule into the next immutable Environment Pack revision', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec('CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+  const get = (key: string) => { const row = db.prepare('SELECT value FROM kv WHERE key=?').get(key) as { value: string } | undefined; return row ? JSON.parse(row.value) : undefined }
+  const set = (key: string, value: unknown) => db.prepare('INSERT INTO kv(key,value) VALUES (?,?)').run(key, JSON.stringify(value))
+  set('environment:pack-revision', 1)
+  set('environment:pack-version:1', { revision: 1, createdAt: '2026-12-23T00:00:00.000Z', source: 'baseline', rules: [{ id: 'active-rule', title: 'Active', text: 'Keep it.', enabled: true }], gates: [] })
+  set('environment:candidates', [])
+  set('environment:case:case-1', { id: 'case-1', kind: 'human_rework', title: 'Case' })
+  const reflection = { lessons: [], ruleCandidates: [{ id: 'nightly-rule', title: 'Nightly rule', text: 'Do the check before reporting ready.', rationale: 'Repeated failure.', caseIds: ['case-1'] }] }
+  const staged = stageRuleCandidates(db, reflection, { now: '2026-12-24T00:00:00.000Z' })
+  const promoted = autoPromoteRuleCandidates(db, staged, { now: '2026-12-24T03:17:00.000Z', by: 'nightly-reflection', note: 'Magpie slow-loop promotion' })
+  expect(promoted).toHaveLength(1)
+  expect(promoted[0]).toMatchObject({ status: 'approved', appliedRevision: 2, decision: { action: 'approved', by: 'nightly-reflection', at: '2026-12-24T03:17:00.000Z', note: 'Magpie slow-loop promotion' } })
+  expect(get('environment:pack-revision')).toBe(2)
+  expect(get('environment:pack-version:2')).toMatchObject({ revision: 2, source: 'candidate', parentRevision: 1, candidateId: promoted[0]!.id, rules: [
+    { id: 'active-rule' }, { id: 'nightly-rule', title: 'Nightly rule', text: 'Do the check before reporting ready.', enabled: true },
+  ] })
+  expect(get('environment:candidate:' + promoted[0]!.id)).toMatchObject({ status: 'approved', appliedRevision: 2 })
+  db.close()
 })
