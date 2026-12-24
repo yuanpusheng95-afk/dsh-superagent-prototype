@@ -153,13 +153,10 @@ export function applyNightlyTestProposal(stateDir: string, root: string, input: 
   return { applied: true, path: candidate.path }
 }
 
-/** Run only the newly applied test in the repository with Vitest's JS entry, bounded by a timeout. */
-export function verifyNightlyTestFile(root: string, relativePath: string, options: { timeoutMs?: number; env?: NodeJS.ProcessEnv; vitestEntry?: string } = {}): Promise<{ ok: boolean; output: string }> {
-  const entry = options.vitestEntry ?? join(root, 'node_modules', 'vitest', 'vitest.mjs')
-  if (!existsSync(entry)) return Promise.resolve({ ok: false, output: `vitest entry not found: ${entry}` })
+function runVerificationCommand(root: string, args: string[], options: { timeoutMs?: number; env?: NodeJS.ProcessEnv } = {}): Promise<{ ok: boolean; output: string }> {
   return new Promise(resolve => {
     let output = ''; let settled = false
-    const child = spawn(process.execPath, [entry, 'run', relativePath, '--reporter=dot'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
+    const child = spawn(process.execPath, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...(options.env ?? process.env), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) } })
     const finish = (result: { ok: boolean; output: string }) => { if (!settled) { settled = true; clearTimeout(timer); resolve(result) } }
     const add = (chunk: unknown) => { if (output.length < 20_000) output += String(chunk) }
@@ -171,8 +168,20 @@ export function verifyNightlyTestFile(root: string, relativePath: string, option
   })
 }
 
+/** Run only the newly applied test with Vitest, then verify the repository still passes TypeScript. */
+export async function verifyNightlyTestFile(root: string, relativePath: string, options: { timeoutMs?: number; env?: NodeJS.ProcessEnv; vitestEntry?: string; tscEntry?: string } = {}): Promise<{ ok: boolean; output: string }> {
+  const entry = options.vitestEntry ?? join(root, 'node_modules', 'vitest', 'vitest.mjs')
+  if (!existsSync(entry)) return { ok: false, output: `vitest entry not found: ${entry}` }
+  const test = await runVerificationCommand(root, [entry, 'run', relativePath, '--reporter=dot'], options)
+  if (!test.ok) return test
+  const tsc = options.tscEntry ?? join(root, 'node_modules', 'typescript', 'bin', 'tsc')
+  if (!existsSync(tsc)) return { ok: false, output: `${test.output}\nTypeScript entry not found: ${tsc}`.trim() }
+  const types = await runVerificationCommand(root, [tsc, '--noEmit', '--pretty', 'false'], options)
+  return { ok: types.ok, output: `${test.output}\n${types.output}`.trim() }
+}
+
 /**
- * Apply a proposed test and run only that test with Vitest. A failing/timed-out verification is rolled back so the
+ * Apply a proposed test and run that test plus the repository typecheck. A failing/timed-out verification is rolled back so the
  * repository and manifest remain exactly as before the click.
  */
 export async function applyNightlyTestProposalWithVerification(stateDir: string, root: string, input: { date: string; id: string },

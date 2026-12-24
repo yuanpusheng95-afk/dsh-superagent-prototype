@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { applyNightlyTestProposal, applyNightlyTestProposalWithVerification, readNightlyView } from '../src/app/views/nightly.ts'
+import { applyNightlyTestProposal, applyNightlyTestProposalWithVerification, readNightlyView, verifyNightlyTestFile } from '../src/app/views/nightly.ts'
 
 it('merges per-trigger history with manifest fallback and loads reflection reports for the Nightly page', () => {
   const dir = mkdtempSync(join(tmpdir(), 'nightly-view-'))
@@ -72,5 +72,22 @@ it('rolls back an applied test file and manifest status when its verification fa
     expect(applied).toMatchObject({ applied: true, path: 'tests/new.spec.ts', verification: { ok: true, output: '1 passed' } })
     expect(readFileSync(join(root, 'tests/new.spec.ts'), 'utf8')).toContain('const value')
     expect(JSON.parse(readFileSync(manifestPath, 'utf8')).testCandidates[0].status).toBe('applied')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('requires both the new test and the repository typecheck to pass during verification', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-typecheck-'))
+  try {
+    const root = join(dir, 'repo'); mkdirSync(root, { recursive: true })
+    const vitestEntry = join(dir, 'vitest.mjs'); const tscEntry = join(dir, 'tsc.mjs')
+    writeFileSync(vitestEntry, 'console.log("vitest passed"); process.exit(0)')
+    writeFileSync(tscEntry, 'console.error("TS2322: bad generated type"); process.exit(2)')
+    const failed = await verifyNightlyTestFile(root, 'tests/generated.spec.ts', { vitestEntry, tscEntry })
+    expect(failed.ok).toBe(false)
+    expect(failed.output).toContain('vitest passed')
+    expect(failed.output).toContain('TS2322')
+    writeFileSync(tscEntry, 'console.log("typecheck passed"); process.exit(0)')
+    await expect(verifyNightlyTestFile(root, 'tests/generated.spec.ts', { vitestEntry, tscEntry }))
+      .resolves.toMatchObject({ ok: true, output: expect.stringContaining('typecheck passed') })
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
