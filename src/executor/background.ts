@@ -110,12 +110,20 @@ export async function untilQuiet(ctx: Context, agent: Agent, signal: AbortSignal
 export async function killJobs(ctx: Context, sessionId: string, reason: string, except?: ReadonlySet<string>): Promise<void> {
   const jobs = registry(ctx)
   const live = jobs ? owned(jobs, sessionId, except) : []
-  const failures: unknown[] = []
+  const failures: { id: string; error: unknown }[] = []
   // The waits start before the kills, so each end counts as collected.
   const collected = live.map(job => jobs!.wait(job.id, KILL_WAIT_MS, sessionId).catch(() => undefined))
-  for (const job of live) try { jobs!.kill(job.id, sessionId, reason) } catch (error) { failures.push(error) }
+  for (const job of live) {
+    // A job already being stopped only needs collecting; asking DSH to kill it again can reject.
+    if (job.status !== 'running') continue
+    try { jobs!.kill(job.id, sessionId, reason) } catch (error) { failures.push({ id: job.id, error }) }
+  }
   await Promise.all(collected)
-  if (failures.length) throw new AggregateError(failures, `Killing the shell jobs of ${sessionId} failed`)
+  // A kill request can report an error while the job ends anyway (for example, it was already being stopped). Only jobs
+  // still active after the collection wait are a real cleanup failure; once none remain, the cleanup succeeded.
+  const remaining = jobs ? owned(jobs, sessionId, except) : []
+  const unresolved = failures.filter(failure => remaining.some(job => job.id === failure.id)).map(failure => failure.error)
+  if (unresolved.length) throw new AggregateError(unresolved, `Killing the shell jobs of ${sessionId} failed`)
 }
 
 /**

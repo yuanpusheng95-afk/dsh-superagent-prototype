@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { expect, it, vi } from 'vitest'
-import { stopSubagents, untilQuiet } from '../src/executor/background.ts'
+import { killJobs, stopSubagents, untilQuiet } from '../src/executor/background.ts'
 import { jobRegistry } from './fixtures/host.ts'
 
 /** A context with DSH's job registry and subagents, and an idle worker agent with one live subagent, `child-1`. */
@@ -74,4 +74,22 @@ it('gives up a release of subagents that does not end within 10 seconds, and can
     await stopping
   } finally { vi.useRealTimers() }
   expect(agent.cancel).toHaveBeenCalledWith({ kind: 'user' }, { keepInbox: false })
+})
+
+it('does not report a failed kill when the background job ends while being collected', async () => {
+  const { ctx, jobs } = setup(async () => false)
+  const id = jobs.run('worker-t1')
+  jobs.service.kill.mockImplementationOnce(() => {
+    queueMicrotask(() => { jobs.end(id, 'killed') })
+    throw new Error('already stopping')
+  })
+  await expect(killJobs(ctx, 'worker-t1', 'merged')).resolves.toBeUndefined()
+})
+
+it('still reports a kill failure when the background job remains active after the collection wait', async () => {
+  const { ctx, jobs } = setup(async () => false)
+  const id = jobs.run('worker-t1')
+  jobs.service.wait.mockResolvedValueOnce({ id, owner: 'worker-t1', status: 'running' })
+  jobs.service.kill.mockImplementationOnce(() => { throw new Error('kill denied') })
+  await expect(killJobs(ctx, 'worker-t1', 'merged')).rejects.toThrow('Killing the shell jobs of worker-t1 failed')
 })
