@@ -57,6 +57,7 @@ export interface HttpHost {
   requestPass(): void
   models(): Promise<ModelCatalog>
   readonly environment: EnvironmentPack
+  runNightlyNow(): boolean
 }
 /**
  * Represents a client-facing 400 or 404 error raised during management route parsing or lookup.
@@ -166,6 +167,7 @@ function routes(runtime: HttpHost): Routes {
     'GET overview': () => overview(views(runtime), runtime.health, policyVersion(store.settings()),
       executorLoad(store, runtime.executor.activeCount()), runtime.setupProblem ?? runtime.feishuProblem),
     'GET nightly': () => readNightlyView(runtime.machine.stateDir),
+    'POST nightly/run': () => ({ started: runtime.runNightlyNow() }),
     'GET search': ({ query }) => search(views(runtime), query.q ?? '', runtime.sourceLinks),
     'GET sources': () => sourcesStatus(views(runtime), runtime.health, setupState(runtime)),
     'GET settings': () => settingsView(store, runtime.sources, runtime.health, setupState(runtime), runtime.machine.stateDir),

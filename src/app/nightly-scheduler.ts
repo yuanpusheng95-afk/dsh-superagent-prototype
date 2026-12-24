@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { Context } from '@deepseek-ai/cordis'
 import { KV } from '../kv.ts'
 
-export interface NightlyTrigger { reason: 'scheduled' | 'catch-up' }
+export interface NightlyTrigger { reason: 'scheduled' | 'catch-up' | 'manual' }
 export interface NightlySchedulerOptions {
   stateDir: string
   repo: string
@@ -101,6 +101,13 @@ export class NightlyScheduler {
   }
 
   stop(): void { this.started = false; this.cancelTimer?.(); this.cancelTimer = undefined }
+
+  /** Start one manual run without adding another timer; false when disabled, stopped, or already running. */
+  runNow(): boolean {
+    if (!this.started || this.running) return false
+    void this.trigger('manual')
+    return true
+  }
 
   private scheduleNext(): void {
     this.cancelTimer?.()

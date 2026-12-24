@@ -1043,6 +1043,7 @@ const TEXT = {
   'duty.nightlyDirectory': ['记录目录', 'Records directory'],
   'duty.nightlyAutoNote': ['自动晋升结果记录在「标准与复盘」。', 'Automatic promotions are recorded under Standards & learning.'],
   'duty.openNightlySession': ['打开夜间会话', 'Open nightly session'],
+  'duty.nightlyRunNow': ['立即运行晚上复盘', 'Run nightly now'],
   'duty.manageEnvironment': ['管理环境工程', 'Manage environment'],
   'duty.pendingProposal': ['待决定的候选', 'Proposal awaiting decision'],
   'duty.noProposalTitle': ['现在没有待决定的候选。', 'No proposals await a decision.'],

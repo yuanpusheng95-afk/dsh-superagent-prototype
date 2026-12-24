@@ -426,11 +426,14 @@ function DutyPreferences({ route, deploymentForm }: { route: Extract<DutyRoute, 
 function DutyNightly() {
   const { t, call, openSession, notify } = usePanel()
   const nightly = useDutyPoll(() => call('GET nightly'))
+  const manual = useAction(() => call('POST nightly/run'), { reload: nightly.reload })
   if (!nightly.data) return <StateNotice error={nightly.error} onRetry={nightly.reload} />
   const { runs, reports, directory } = nightly.data
   return <div className="d-view">
     <div className="d-view-head"><div className="d-view-eyebrow"><span>NIGHTLY</span></div>
-      <h1 className="d-h1">{t('duty.nightlyTitle')}</h1><p className="d-sub">{t('duty.nightlySub')}</p></div>
+      <div className="d-title-row"><h1 className="d-h1">{t('duty.nightlyTitle')}</h1>
+        <button type="button" className="d-btn d-btn-outline" disabled={manual.busy} onClick={() => { void manual.run() }}>{t('duty.nightlyRunNow')}</button></div>
+      <p className="d-sub">{t('duty.nightlySub')}</p></div>
     <div className="d-learn-grid"><div>
       <article className="d-proposal">
         <div className="d-proposal-top"><Icon name="clock" size={13} />{t('duty.nightlyRunsTitle')}</div>
