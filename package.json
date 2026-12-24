@@ -25,7 +25,9 @@
     "locale/*.json",
     "README.md",
     "prompts",
-    "skills"
+    "skills",
+    "scripts",
+    "LESSONS.md"
   ],
   "dsh": {
     "bundle": {

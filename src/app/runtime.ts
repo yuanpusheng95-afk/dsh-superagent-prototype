@@ -67,7 +67,7 @@ import { feishuSettings } from '../sources/feishu.ts'
 import { health, type Health, type SourceContext, type SourceHost } from '../sources/host.ts'
 import { Sessions } from './sessions.ts'
 import { runMechanicalMerge } from './merge-cli.ts'
-import { NightlyScheduler } from './nightly-scheduler.ts'
+import { NightlyScheduler, runNightlyWithDsh } from './nightly-scheduler.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
 import type { ResourceHost } from './resources.ts'
@@ -259,6 +259,7 @@ export class Runtime extends Service implements SourceHost {
       repo: this.setup.deployment.repository,
       ...(process.env.DSH_SUPERAGENT_NIGHTLY_AT ? { at: process.env.DSH_SUPERAGENT_NIGHTLY_AT } : {}),
       enabled: process.env.NODE_ENV !== 'test' && !process.env.VITEST && process.env.DSH_SUPERAGENT_NIGHTLY !== '0',
+      run: trigger => runNightlyWithDsh(this.ctx, { stateDir: this.machine.stateDir, repo: this.setup.deployment.repository, reason: trigger.reason }),
       onError: error => this.ctx.logger.warn('dsh-superagent nightly scheduler: %s', String(error)),
     })
     this.disposers.push(() => nightly.stop())

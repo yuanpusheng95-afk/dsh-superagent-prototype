@@ -1,9 +1,13 @@
 /** In-process Magpie nightly scheduler: it lives with the superagent plugin, not in macOS LaunchAgent. */
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
+import type { Context } from '@deepseek-ai/cordis'
+import type { StreamChunk } from '@deepseek-ai/dsh-llm'
+import { KV } from '../kv.ts'
 
 export interface NightlyTrigger { reason: 'scheduled' | 'catch-up' }
 export interface NightlySchedulerOptions {
@@ -82,7 +86,7 @@ export class NightlyScheduler {
       timer.unref?.()
       return () => clearTimeout(timer)
     })
-    this.run = options.run ?? (trigger => runNightlyTask({ stateDir: options.stateDir, repo: options.repo, reason: trigger.reason }))
+    this.run = options.run ?? (async () => { throw new Error('nightly scheduler requires a run callback') })
     this.onError = options.onError ?? (() => {})
   }
 
@@ -115,19 +119,6 @@ export class NightlyScheduler {
   }
 }
 
-export function resolveCodexBinary(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
-  if (env.NIGHTLY_AGENT_BIN) return env.NIGHTLY_AGENT_BIN
-  const versions = join(home, '.nvm', 'versions', 'node')
-  try {
-    for (const version of readdirSync(versions).sort().reverse()) {
-      const candidate = join(versions, version, 'bin', 'codex')
-      if (existsSync(candidate)) return candidate
-    }
-  } catch { /* no nvm installation */ }
-  for (const candidate of [join(home, '.local', 'bin', 'codex'), '/opt/homebrew/bin/codex', '/usr/local/bin/codex']) if (existsSync(candidate)) return candidate
-  return 'codex'
-}
-
 /** Locate the repository/file root containing the nightly runner from either src/ or bundled lib/. */
 export function packageRoot(start = dirname(fileURLToPath(import.meta.url))): string {
   let current = start
@@ -139,24 +130,96 @@ export function packageRoot(start = dirname(fileURLToPath(import.meta.url))): st
   }
 }
 
-/** Run the existing deterministic nightly wrapper in the background from the plugin-owned scheduler. */
-export function runNightlyTask(input: { stateDir: string; repo: string; reason: NightlyTrigger['reason']; env?: NodeJS.ProcessEnv }): Promise<{ exitCode: number | null }> {
-  const env = input.env ?? process.env
-  const root = packageRoot()
+/** Turn one DSH model response stream into plain text and fail on a terminal provider error. */
+export async function collectModelText(chunks: AsyncIterable<StreamChunk>): Promise<string> {
+  let text = ''
+  for await (const chunk of chunks) {
+    if (chunk.type === 'text-delta') text += chunk.text
+    else if (chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted'))
+      throw new Error(`DSH nightly model call failed: ${chunk.reason.failure.message}`)
+  }
+  return text.trim()
+}
+
+interface SpawnResult { exitCode: number | null; stdout: string; stderr: string; error?: string }
+function spawnCapture(args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }): Promise<SpawnResult> {
   return new Promise(resolve => {
-    const child = spawn(process.execPath, [join(root, 'scripts', 'nightly-run.mjs'), '--repo', input.repo,
-      '--db', join(input.stateDir, 'orchestrator.sqlite'), '--out-dir', join(input.stateDir, 'nightly')], {
-      cwd: root,
-      env: {
-        ...env,
-        ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
-        NIGHTLY_AGENT_BIN: resolveCodexBinary(env),
-        CODING_LANE_GH_CONFIG: env.CODING_LANE_GH_CONFIG || join(env.HOME || homedir(), '.config', 'gh'),
-        NIGHTLY_TRIGGER: `superagent-plugin:${input.reason}`,
-      },
-      stdio: 'ignore',
-    })
-    child.once('error', () => resolve({ exitCode: null }))
-    child.once('exit', exitCode => resolve({ exitCode }))
+    let stdout = ''; let stderr = ''
+    const child = spawn(process.execPath, args, { cwd: options.cwd, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...(options.env ?? process.env), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) } })
+    child.stdout?.on('data', chunk => { if (stdout.length < 1_000_000) stdout += String(chunk) })
+    child.stderr?.on('data', chunk => { if (stderr.length < 1_000_000) stderr += String(chunk) })
+    child.once('error', error => resolve({ exitCode: null, stdout, stderr, error: error.message }))
+    child.once('exit', exitCode => resolve({ exitCode, stdout, stderr }))
   })
+}
+
+function kvJson(db: DatabaseSync, key: string): unknown {
+  const row = db.prepare('SELECT value FROM kv WHERE key = ?').get(key) as { value: string } | undefined
+  return row ? JSON.parse(row.value) : undefined
+}
+
+/**
+ * Run the nightly review and reflection using DSH's own configured model. The model receives only the deterministic
+ * digest/LESSONS/candidate context in one isolated one-shot call; it has no tools and cannot merge, review or mutate state.
+ * The existing deterministic scripts still render reports and stage/auto-promote validated rule candidates.
+ */
+export async function runNightlyWithDsh(ctx: Context, input: { stateDir: string; repo: string; reason: NightlyTrigger['reason']; now?: () => Date }): Promise<{ exitCode: number | null }> {
+  const now = input.now ?? (() => new Date())
+  const root = packageRoot()
+  const outDir = join(input.stateDir, 'nightly'); const dbPath = join(input.stateDir, 'orchestrator.sqlite')
+  const date = localDate(now()); const digestPath = join(outDir, `nightly-${date}.md`)
+  mkdirSync(outDir, { recursive: true })
+  const startedAt = now().toISOString(); const stages: { name: string; exitCode: number | null; durationMs: number; error?: string; signal?: string | null; timedOut?: boolean }[] = []
+  const env = { ...process.env, CODING_LANE_GH_CONFIG: process.env.CODING_LANE_GH_CONFIG || join(process.env.HOME || homedir(), '.config', 'gh') }
+  let ok = false; let failure: unknown
+  let model: string | undefined; let temp: string | undefined
+  try {
+    let stageStart = Date.now()
+    const review = await spawnCapture([join(root, 'scripts', 'nightly-review.mjs'), '--repo', input.repo, '--db', dbPath, '--out', digestPath], { cwd: root, env })
+    stages.push({ name: 'review', exitCode: review.exitCode, durationMs: Date.now() - stageStart, ...(review.error ? { error: review.error } : {}), ...(review.stderr ? { error: review.stderr.slice(-1000) } : {}) })
+    if (review.exitCode !== 0 || review.error) throw new Error(`nightly review failed: ${review.error ?? review.stderr.slice(-1000)}`)
+
+    const digest = readFileSync(digestPath, 'utf8'); const lessons = readFileSync(join(root, 'LESSONS.md'), 'utf8')
+    const db = new DatabaseSync(dbPath, { readOnly: true }); let pack: { revision: number; rules: { id: string; title: string; text: string }[] }; let caseIds: string[]; let priorRules: unknown[] = []
+    try {
+      pack = kvJson(db, KV.environment.packVersion(Number(kvJson(db, KV.environment.packRevision)))) as typeof pack
+      caseIds = (kvJson(db, KV.environment.cases) as string[] | undefined) ?? []
+      priorRules = ((kvJson(db, KV.environment.candidates) as string[] | undefined) ?? []).map(id => kvJson(db, KV.environment.candidate(id)) as Record<string, any> | undefined)
+        .filter(candidate => candidate?.proposal?.kind === 'rule' && candidate.status !== 'approved')
+        .map(candidate => ({ id: candidate!.proposal.rule.id, title: candidate!.title, text: candidate!.proposal.rule.text, status: candidate!.status, ...(candidate!.decision?.note ? { operatorNote: candidate!.decision.note } : {}) }))
+    } finally { db.close() }
+    if (!pack) throw new Error('active environment pack not found')
+    const cases = caseIds.slice(-40).map(id => { const db2 = new DatabaseSync(dbPath, { readOnly: true }); try { const item = kvJson(db2, KV.environment.case(id)) as { kind: string; title: string } | undefined; return item ? { id, kind: item.kind, title: item.title } : undefined } finally { db2.close() } }).filter(Boolean)
+    const mod = await import(pathToFileURL(join(root, 'scripts', 'nightly-reflect.mjs')).href) as {
+      buildReflectionPrompt(input: { digest: string; lessons: string; activeRules: unknown; priorRules: unknown; recurringLessons: unknown; cases: unknown }): string
+      parseLessonLedger(markdown: string): { title: string; dates: string[]; seen: number }[]
+    }
+    const prompt = mod.buildReflectionPrompt({ digest, lessons, activeRules: pack.rules.map(rule => ({ id: rule.id, title: rule.title, text: rule.text })),
+      priorRules, recurringLessons: mod.parseLessonLedger(lessons).filter(item => item.seen >= 3), cases })
+
+    const selection = (ctx.get('agentDefaultModel') as { currentSelection(): { provider: string; model: string; reasoningEffort?: unknown } } | undefined)?.currentSelection()
+    if (!selection?.provider || !selection.model) throw new Error('no default DSH model selection is configured')
+    model = `${selection.provider}/${selection.model}`
+    stageStart = Date.now()
+    const raw = await collectModelText(ctx.llm.stream({ provider: selection.provider, model: selection.model,
+      ...(typeof selection.reasoningEffort === 'string' ? { reasoningEffort: selection.reasoningEffort as never } : {}),
+      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }], signal: AbortSignal.timeout(180_000) }))
+    temp = mkdtempSync(join(tmpdir(), 'dsh-nightly-reflect-'))
+    const reflectionFile = join(temp, 'reflection.txt'); writeFileSync(reflectionFile, raw)
+    const reflection = await spawnCapture([join(root, 'scripts', 'nightly-reflect.mjs'), '--digest', digestPath, '--reflection', reflectionFile,
+      '--out-dir', outDir, '--date', date, '--stage-candidates', '--auto-promote'], { cwd: root, env })
+    stages.push({ name: 'reflection', exitCode: reflection.exitCode, durationMs: Date.now() - stageStart, ...(reflection.error ? { error: reflection.error } : {}), ...(reflection.stderr ? { error: reflection.stderr.slice(-1000) } : {}) })
+    if (reflection.exitCode !== 0 || reflection.error) throw new Error(`nightly reflection failed: ${reflection.error ?? reflection.stderr.slice(-1000)}`)
+    ok = true
+  } catch (error) { failure = error } finally {
+    if (temp) rmSync(temp, { recursive: true, force: true })
+    const finishedAt = now().toISOString()
+    const manifest = { startedAt, finishedAt, ok, date, repo: input.repo, db: dbPath, trigger: `superagent-plugin:${input.reason}`, ...(model ? { model } : {}), stages,
+      ...(failure ? { error: failure instanceof Error ? failure.message : String(failure) } : {}) }
+    writeFileSync(join(outDir, `nightly-run-${date}.json`), JSON.stringify(manifest, null, 2) + '\n')
+    appendFileSync(join(outDir, 'nightly-runs.jsonl'), JSON.stringify(manifest) + '\n')
+  }
+  if (!ok) throw failure instanceof Error ? failure : new Error(String(failure))
+  return { exitCode: 0 }
 }

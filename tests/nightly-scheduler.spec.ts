@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { localDate, nextNightlyAt, NightlyScheduler, nightlyRunDates, parseNightlyAt, resolveCodexBinary } from '../src/app/nightly-scheduler.ts'
+import { collectModelText, localDate, nextNightlyAt, NightlyScheduler, nightlyRunDates, parseNightlyAt } from '../src/app/nightly-scheduler.ts'
 
 afterEach(() => { vi.useRealTimers() })
 
@@ -58,13 +58,9 @@ it('runs at the scheduled timer without catching up when before 03:17', async ()
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-it('resolves the codex CLI from NIGHTLY_AGENT_BIN, nvm, or explicit fallbacks', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'nightly-codex-'))
-  try {
-    mkdirSync(join(dir, '.nvm', 'versions', 'node', 'v22.22.0', 'bin'), { recursive: true })
-    writeFileSync(join(dir, '.nvm', 'versions', 'node', 'v22.22.0', 'bin', 'codex'), '')
-    expect(resolveCodexBinary({ NIGHTLY_AGENT_BIN: '/custom/codex' }, dir)).toBe('/custom/codex')
-    expect(resolveCodexBinary({}, dir)).toBe(join(dir, '.nvm', 'versions', 'node', 'v22.22.0', 'bin', 'codex'))
-    expect(resolveCodexBinary({}, join(dir, 'none'))).toBe('codex')
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+it('collects DSH text deltas and fails on a terminal model error', async () => {
+  async function* ok() { yield { type: 'text-delta', index: 0, text: '{"lessons":' }; yield { type: 'text-delta', index: 0, text: '[]}' }; yield { type: 'finish', reason: { kind: 'stop' } } }
+  await expect(collectModelText(ok() as never)).resolves.toBe('{"lessons":[]}')
+  async function* failed() { yield { type: 'finish', reason: { kind: 'error', failure: { message: 'provider rejected' } } } }
+  await expect(collectModelText(failed() as never)).rejects.toThrow('provider rejected')
 })
