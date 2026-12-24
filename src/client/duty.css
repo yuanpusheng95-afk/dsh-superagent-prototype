@@ -478,3 +478,14 @@
   .d-workspace .d-fact { padding: 0; border-left: 0; }
   .d-nightly-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.d-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.d-kpi { display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 12px 14px; border: 1px solid var(--d-line); border-radius: 10px; background: var(--d-surface); }
+.d-kpi-label { display: flex; align-items: center; gap: 6px; color: var(--d-text-3); font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-kpi-label svg { flex: none; color: var(--d-text-4); }
+.d-kpi strong { color: var(--d-text); font-size: 22px; line-height: 26px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.d-kpi[data-tone='warn'] { border-color: color-mix(in srgb, var(--d-amber) 32%, var(--d-line)); background: color-mix(in srgb, var(--d-amber) 5%, var(--d-surface)); }
+.d-kpi[data-tone='warn'] .d-kpi-label, .d-kpi[data-tone='warn'] strong { color: var(--d-amber); }
+.d-kpi[data-tone='active'] .d-kpi-label, .d-kpi[data-tone='active'] strong { color: var(--d-accent); }
+@container (max-width: 720px) {
+  .d-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

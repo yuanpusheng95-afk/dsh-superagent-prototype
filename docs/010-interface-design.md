@@ -133,7 +133,7 @@ The next UI pass moves the daily use surface away from a landing-page hero into 
 
 - a persistent left sidebar carries the Superagent identity, repository, five primary destinations and Settings; the active item uses the DSH brand token, with icons for faster scanning;
 - the main workspace has a quiet context bar and a bounded reading column (max 1120px); typography is native sans, using DSH label, border, surface and brand tokens rather than a serif display face or decorative gradient;
-- the Briefing keeps its evidence-first decision brief and runtime status, but uses smaller display type, a compact status area and calmer spacing so decisions stay above the fold;
+- the Briefing adds a four-cell KPI strip (needs you, running, queued, 24h requests), keeps its evidence-first decision brief and runtime status, and uses smaller display type with calmer spacing so decisions stay above the fold;
 - the Nightly page is a real two-column workspace: a summary strip (runs, reports, latest result, records directory), a trigger history panel and a report panel with structured report rows and test-proposal cards; its layout is driven by `d-nightly-*` classes instead of inline styles;
 - the sidebar collapses into a horizontal scrollable navigation strip at container width ≤ 820px; the brief and Nightly columns stack at the same breakpoint.
 

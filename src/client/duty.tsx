@@ -185,6 +185,12 @@ function DutyHome() {
     {data.problems.length > 0 && <details className="d-problem-strip"><summary><span><Icon name="alert" size={14} />{t('duty.problemStrip', { count: String(data.problems.length) })}</span>
       <span className="d-problem-toggle">{t('duty.openProblems')}<Icon name="chevron-down" size={13} /></span></summary>
       <ul>{data.problems.map((problem, index) => <li key={`${problem.kind}-${index}`}>{problemText(t, problem)}</li>)}</ul></details>}
+    <section className="d-kpis" aria-label={t('duty.nav.duty')}>
+      <div className="d-kpi" data-tone={pending > 0 ? 'warn' : 'quiet'}><span className="d-kpi-label"><Icon name="inbox" size={14} />{t('duty.kpiNeed')}</span><strong>{pending}</strong></div>
+      <div className="d-kpi" data-tone={running > 0 ? 'active' : 'quiet'}><span className="d-kpi-label"><Icon name="running" size={14} />{t('duty.kpiRunning')}</span><strong>{running}</strong></div>
+      <div className="d-kpi" data-tone={queued > 0 ? 'warn' : 'quiet'}><span className="d-kpi-label"><Icon name="queue" size={14} />{t('duty.kpiQueued')}</span><strong>{queued}</strong></div>
+      <div className="d-kpi" data-tone="neutral"><span className="d-kpi-label"><Icon name="history" size={14} />{t('duty.kpiRequests')}</span><strong>{flow.received}</strong></div>
+    </section>
     {focus && why ? <article className="d-brief"><div className="d-brief-main"><div className="d-brief-top"><span className="d-signal"><i />{t('duty.needsYou', { count: String(pending) })}</span>
       {focusSource && <span className="d-source-chip"><Icon name={sourceIcon(sourceId ?? '')} size={13} />{focusSource}</span>}<span className="d-age">{when(focus.updatedAt, language)}</span></div>
       <h2 className="d-brief-title">{focus.title}</h2><p className="d-brief-why"><strong>{why.lead}</strong>{why.rest ? ` ${why.rest}` : ''}</p>
