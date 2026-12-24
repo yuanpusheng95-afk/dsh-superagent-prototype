@@ -2,7 +2,7 @@
 // Scheduled nightly loop: run stage-1 evidence digest, then stage-2 reflection with optional candidate staging.
 // This wrapper never approves or activates rules; it only stages proposed candidates for operator review.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,6 +34,7 @@ export function nightlyOptions(argv = process.argv.slice(2), env = process.env, 
     stageCandidates: !flag('--no-stage-candidates'),
     autoPromote: !flag('--no-auto-promote'),
     manifest: join(outDir, `nightly-run-${date}.json`),
+    history: join(outDir, 'nightly-runs.jsonl'),
   }
 }
 
@@ -57,6 +58,10 @@ export function nightlyCommands(options) {
   return commands
 }
 
+export function appendNightlyHistory(historyPath, manifest) {
+  appendFileSync(historyPath, JSON.stringify(manifest) + '\n')
+}
+
 function main() {
   const options = nightlyOptions()
   mkdirSync(options.outDir, { recursive: true })
@@ -76,6 +81,7 @@ function main() {
   manifest.finishedAt = new Date().toISOString()
   manifest.ok = manifest.stages.length > 0 && manifest.stages.every(stage => stage.exitCode === 0)
   writeFileSync(options.manifest, JSON.stringify(manifest, null, 2) + '\n')
+  appendNightlyHistory(options.history, manifest)
   console.log(`nightly run: ${manifest.ok ? 'ok' : 'FAILED'} → ${options.manifest}`)
   if (!manifest.ok) process.exitCode = 1
 }

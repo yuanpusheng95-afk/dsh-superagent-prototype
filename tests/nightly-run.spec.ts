@@ -1,5 +1,8 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { nightlyCommands, nightlyOptions } from '../scripts/nightly-run.mjs'
+import { appendNightlyHistory, nightlyCommands, nightlyOptions } from '../scripts/nightly-run.mjs'
 
 it('schedules stage 1 and stage 2 with candidate staging by default', () => {
   const options = nightlyOptions(['--repo', 'acme/widgets', '--db', '/tmp/state/orchestrator.sqlite', '--date', '2026-12-23'], {}, new Date('2026-12-23T01:00:00Z'))
@@ -45,4 +48,17 @@ it('allows disabling automatic nightly promotion without disabling review', () =
   const commands = nightlyCommands(nightlyOptions([...base, '--no-auto-promote'], {}))
   expect(commands[1]!.args).toContain('--stage-candidates')
   expect(commands[1]!.args).not.toContain('--auto-promote')
+})
+
+it('appends one history record per triggered nightly run', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-history-'))
+  try {
+    const path = join(dir, 'nightly-runs.jsonl')
+    appendNightlyHistory(path, { startedAt: '2026-12-24T19:17:00.000Z', finishedAt: '2026-12-24T19:17:33.000Z', ok: true, date: '2026-12-25', stages: [] })
+    appendNightlyHistory(path, { startedAt: '2026-12-25T19:17:00.000Z', finishedAt: '2026-12-25T19:17:40.000Z', ok: false, date: '2026-12-26', stages: [] })
+    expect(readFileSync(path, 'utf8').trim().split('\n').map(line => JSON.parse(line))).toEqual([
+      expect.objectContaining({ ok: true, date: '2026-12-25' }),
+      expect.objectContaining({ ok: false, date: '2026-12-26' }),
+    ])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
