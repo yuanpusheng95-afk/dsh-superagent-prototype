@@ -1794,3 +1794,20 @@ it('keeps the Policy the main Session judges by in its prompt, after admission a
   expect(policy()).toContain('No rule is enabled: a proactive candidate can only be ignored.')
   expect(policy()).toContain('The accept mode and the rules decide proactive candidates only')
 })
+
+it('injects an approved Environment Pack rule into a newly accepted Worker prompt', async () => {
+  const candidate = runtime.environment.createCandidate({
+    title: 'Worker final-head preflight', rationale: 'An approved rule must bind newly created Workers.',
+    proposal: { kind: 'rule', rule: { id: 'worker-final-head-preflight', title: 'Worker final-head preflight', text: 'Run the selected local checks on the final HEAD before reporting ready.', enabled: true } },
+    caseIds: [],
+  })
+  expect(candidate.status).toBe('proposed')
+  const reviewed = await runtime.environment.replayCandidate(candidate.id)
+  expect(reviewed.replay.status).toBe('manual')
+  runtime.environment.approveCandidate(candidate.id, 'operator', 'Reviewed with the cited cases.')
+
+  const { sessionId } = await acceptedTicket(feishu('9', '@bot 修一下回归'))
+  const prompt = sections.get(sessionId)!.text({})
+  expect(prompt).toContain('## Coding environment constraints (approved pack revision 1)')
+  expect(prompt).toContain('- Worker final-head preflight (worker-final-head-preflight): Run the selected local checks on the final HEAD before reporting ready.')
+})
