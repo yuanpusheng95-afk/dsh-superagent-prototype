@@ -24,6 +24,10 @@ export interface SourceHost {
   readonly sources: SourceRegistry
   /** Returns the context for one Source kind; its `report` writes only the health entries declared by the kind. */
   context(kind: { kind: string; health: readonly string[] }): SourceContext
+  /** Starts the optional Nightly automation component; the returned disposer stops its timer. */
+  startNightly?(): Promise<() => void>
+  /** Starts the optional GitHub PR watcher component; the returned disposer stops its loop. */
+  startGithubPrWatcher?(): Promise<() => void>
 }
 /** Display label, URL, and facts (`null` removes a fact) that a Source publishes on a Thread. */
 export interface ThreadDescription { label?: string; url?: string; facts?: Record<string, ThreadFact | null> }

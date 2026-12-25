@@ -256,7 +256,14 @@ export class Runtime extends Service implements SourceHost {
     this.executor.resume()
     this.passes.start()
     this.effects.start()
-    const nightly = this.nightlyScheduler = new NightlyScheduler({
+    this.runtimeHealth.set({ state: 'ready', detail: 'Orchestrator is ready', at: now() })
+  }
+
+  /** Start the Nightly scheduler as its own Cordis component; it shares this Runtime's store, commands and setup. */
+  async startNightly(): Promise<() => void> {
+    await this.ready
+    if (this.closing()) return () => {}
+    const scheduler = new NightlyScheduler({
       stateDir: this.machine.stateDir,
       repo: this.setup.deployment.repository,
       ...(process.env.DSH_SUPERAGENT_NIGHTLY_AT ? { at: process.env.DSH_SUPERAGENT_NIGHTLY_AT } : {}),
@@ -266,21 +273,28 @@ export class Runtime extends Service implements SourceHost {
         publishBranch: process.env.DSH_SUPERAGENT_NIGHTLY_AUTO_PUBLISH !== '0', agentLogin: this.setup.deployment.github.login }),
       onError: error => this.ctx.logger.warn('dsh-superagent nightly scheduler: %s', String(error)),
     })
-    this.disposers.push(() => nightly.stop())
-    nightly.start()
-    const watcherSeconds = Number(process.env.DSH_SUPERAGENT_GITHUB_WATCHER_POLL_SECONDS ?? 60)
-    const watcher = this.githubPrWatcher = new GitHubPrWatcher({
+    this.nightlyScheduler = scheduler
+    scheduler.start()
+    return () => { scheduler.stop(); if (this.nightlyScheduler === scheduler) this.nightlyScheduler = undefined }
+  }
+
+  /** Start the GitHub PR watcher as its own Cordis component; it feeds nightly/* PRs into this Runtime's receive lane. */
+  async startGithubPrWatcher(): Promise<() => void> {
+    await this.ready
+    if (this.closing()) return () => {}
+    const seconds = Number(process.env.DSH_SUPERAGENT_GITHUB_WATCHER_POLL_SECONDS ?? 60)
+    const watcher = new GitHubPrWatcher({
       repo: this.setup.deployment.repository,
       seenFile: join(this.machine.stateDir, 'nightly', 'watcher-seen.json'),
       agentLogin: this.setup.deployment.github.login,
       receive: trigger => this.receive(trigger),
-      pollSeconds: watcherSeconds,
-      enabled: process.env.NODE_ENV !== 'test' && !process.env.VITEST && Number.isFinite(watcherSeconds) && watcherSeconds > 0,
+      pollSeconds: seconds,
+      enabled: process.env.NODE_ENV !== 'test' && !process.env.VITEST && Number.isFinite(seconds) && seconds > 0,
       onError: error => this.ctx.logger.warn('dsh-superagent GitHub PR watcher: %s', String(error)),
     })
-    this.disposers.push(() => watcher.stop())
+    this.githubPrWatcher = watcher
     watcher.start()
-    this.runtimeHealth.set({ state: 'ready', detail: 'Orchestrator is ready', at: now() })
+    return () => { watcher.stop(); if (this.githubPrWatcher === watcher) this.githubPrWatcher = undefined }
   }
   private httpHost(): HttpHost {
     const runtime = this
@@ -296,6 +310,7 @@ export class Runtime extends Service implements SourceHost {
   stop(): Promise<void> { return this.stopping ??= this.shutdown() }
   private async shutdown(): Promise<void> {
     this.closingFlag = true; const passes = this.passes.stop(); this.stopped.abort()
+    this.nightlyScheduler?.stop(); this.githubPrWatcher?.stop()
     try {
       this.assessor.stop()
       const ids = [this.masterId, ...this.store.tickets.list().map(ticket => workerSessionId(ticket.id))]
