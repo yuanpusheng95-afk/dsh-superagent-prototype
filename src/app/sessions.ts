@@ -155,15 +155,20 @@ export class Sessions {
       if (status === 'idle' && !this.host.closing()) { this.retryHealth.clear(agent.id); this.updateModelHealth() }
     })
   }
-  /** Resolves or creates session `id` in workspace `cwd`, initializes its role model, decorates it with prompts/skills/tools, sets role permissions and renames it to `title`. */
+  /** Resolves or creates session `id` in directory `cwd`, initializes its role model, decorates it with prompts/skills/tools, sets role permissions and renames it to `title`. */
   async ensure(id: string, cwd: string, title: string, role: 'orchestrator' | 'worker'): Promise<Agent> {
     const ctx = this.ctx
     let result = await ctx.sessionController.resolveAgent(id as SessionId)
     if ('error' in result && result.error.code === 'session/not-found') {
-      const workspace = await ctx.workspaceRegistry.create(cwd)
       // A Session keeps the preset it was created with, one of the bundle's own (cordis.patch.yml).
-      await ctx.sessionController.create({ sessionId: id as SessionId, workspaceId: workspace.id,
-        agentPreset: role === 'worker' ? WORKER_PRESET : ROUTER_PRESET })
+      if (role === 'worker') {
+        // A Worker Session belongs to its ticket directory, not to a DSH Workspace: creating it with a `cwd` keeps
+        // every ticket worktree from showing up as an independent Workspace in the DSH sidebar.
+        await ctx.sessionController.create({ sessionId: id as SessionId, cwd, agentPreset: WORKER_PRESET })
+      } else {
+        const workspace = await ctx.workspaceRegistry.create(cwd)
+        await ctx.sessionController.create({ sessionId: id as SessionId, workspaceId: workspace.id, agentPreset: ROUTER_PRESET })
+      }
       result = await ctx.sessionController.resolveAgent(id as SessionId)
     }
     if ('error' in result) throw result.error
