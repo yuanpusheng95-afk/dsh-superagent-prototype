@@ -23,7 +23,7 @@ const RoutingNoteSchema = z.string().trim()
   .describe(`Optional routing background or explicit human constraint, at most ${NOTE_WORDS} words. Never add implementation instructions or replace the original source.`)
 export interface MainToolsHost {
   readonly context: Context
-  readonly engine: Pick<EngineForMainSession, 'decide' | 'attach' | 'reply' | 'requestStatus' | 'note'> & EngineForPeople
+  readonly engine: Pick<EngineForMainSession, 'decide' | 'attach' | 'reply' | 'requestStatus' | 'note' | 'answer'> & EngineForPeople
   readonly store: Pick<Store, 'tickets' | 'triggers' | 'threads' | 'atomic' | 'replyStatus' | 'settings' | 'get' | 'set'>
   readonly prompts: Pick<Prompts, 'preview' | 'save'>
   readonly sessions: Pick<Sessions, 'status' | 'notify' | 'delivery' | 'modelRetry'>
@@ -295,6 +295,17 @@ export function mainTools(host: MainToolsHost, agent: Agent): Tool[] {
         host.engine.note(args.ticket_id, args.text)
         return routed(host, { reason: 'Noted for the worker', ticketId: args.ticket_id })
       },
+    }),
+    tool({
+      name: 'orchestrator_ticket_answer',
+      description: 'Record the ticket owner\'s answer from this direct chat to the ticket\'s current attention question: it becomes a human Input, clears the attention and wakes the worker. Copy attention.question exactly into human_action; do not use it for notes or new requests.',
+      schema: z.object({
+        ticket_id: z.string().min(1),
+        human_action: z.string().trim().min(1).max(1000).describe('The ticket\'s current attention question, copied exactly.'),
+        text: z.string().trim().min(1).max(20000).describe('The ticket owner\'s answer, as they wrote it in this chat.'),
+      }).strict(),
+      execute: async args => routed(host, { reason: 'Recorded the owner\'s answer for the worker',
+        ticketId: host.engine.answer(args.ticket_id, args.human_action, args.text).id }),
     }),
     tool({
       name: 'orchestrator_trigger_requeue',

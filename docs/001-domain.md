@@ -100,7 +100,7 @@ A reference list of the terms this and the later documents use, with their Chine
 | Report | 报告 | The state an Assignment reports to its Ticket |
 | Attention | 待人工决定 | A question on a Ticket that waits for a person's answer |
 | Disposition | 去向 | The record of a Trigger being filtered, evaluated or fanned out |
-| Input | 输入 | Context delivered to a Ticket: fanned-out Triggers, Policy changes, resumes and text |
+| Input | 输入 | Context delivered to a Ticket: fanned-out Triggers, Policy changes, resumes, the ticket owner's attention answer and text |
 | Scope | 范围 | The work a Mandate allows |
 | Strength | 强度 | How strong the basis of a Mandate or an Eval is |
 

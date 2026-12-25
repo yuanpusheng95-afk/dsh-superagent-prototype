@@ -68,6 +68,11 @@ const RULES: [rule: string, file: string, says: string[], gone?: string[]][] = [
   ['A question goes back where the person who raised it wrote', 'dispatch',
     ['the host routes it to the conversation of the human message that raised it, else to the original ticket source']],
   ['A question goes back where the person who raised it wrote', 'handoff-orchestrator', ['purpose=attention with ticket_id'], ['The host selects the original ticket source']],
+  ['The ticket owner\'s direct-chat answer to attention wakes its worker without a repeat on the source thread', 'handoff-orchestrator',
+    ['orchestrator_ticket_answer with ticket_id, the exact attention.question in human_action, and their answer as text',
+      'Never record the answer with orchestrator_ticket_note or ask them to repeat it on the source thread.']],
+  ['The ticket owner\'s direct-chat answer to attention wakes its worker without a repeat on the source thread', 'dispatch',
+    ['When the ticket owner answers the question here in the direct chat, call orchestrator_ticket_answer with ticket_id, the exact attention.question and their answer; it records a human Input, clears the attention and wakes the worker.']],
   ['A dropped message never arrives, and nobody resends it elsewhere', 'replies',
     ['A dropped reply will never arrive, because its conversation can no longer receive it or its Source no longer listens to it; do not resend it elsewhere.',
       'A dropped acknowledgement will never arrive either: do not resend it elsewhere, and if the person\'s missing confirmation matters, say so in your report\'s summary.']],
@@ -154,6 +159,9 @@ it('shows a trigger and a ticket as cards with a short preview and references to
   expect([page.items.length, page.items[0], page.items[1], page.next_resource, page.next_offset]).toEqual([10, { kind: 'text', at: '12',
     preview: expect.stringMatching(/^Long note\./), chars: 110, read: `ticket/ticket-1/input/${key('text:long')}` },
     { kind: 'text', at: '11', text: 'Note 11', undelivered: true }, 'ticket/ticket-1/inputs', 10])
+  // The ticket owner's direct-chat answer to an attention question shows its text inline like a text Input.
+  const answered = ticketDetails({ ...ticket, inputs: [{ id: 'answer-1', kind: 'answer', question: 'Desktop too?', text: 'Yes, desktop too.', at: '13' }] }, [], []).inputs
+  expect(answered.items).toEqual([{ kind: 'answer', at: '13', text: 'Yes, desktop too.' }])
 })
 it('shows a ticket card\'s state from a closed set: the open ticket\'s stage, the ended ticket\'s outcome', () => {
   const report = (state: string) => ({ ...ticket, assignments: [{ ...ticket.assignments[0]!, report: { state, summary: '', at: '' } }] }) as Ticket

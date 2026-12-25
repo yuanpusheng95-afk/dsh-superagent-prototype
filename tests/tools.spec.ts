@@ -418,6 +418,33 @@ it('relays a worker\'s report with its ticket card and the start of its summary,
   expect(notices().at(-1)).toMatchObject({ ticket_ended: { ticket_id: ticket.id, state: 'completed' } })
 })
 
+it('records the ticket owner\'s direct-chat answer to the current attention, clearing it and waking the worker with the answer', async () => {
+  const { ticket, sessionId } = await h.acceptedTicket(feishu('1', '@bot 修一下回归'))
+  await h.runTool(sessionId, 'orchestrator_report', { state: 'blocked', summary: 'Needs a decision.', human_action: 'Desktop too?' })
+  expect(h.runtime.store.tickets.get(ticket.id)!.attention).toMatchObject({ question: 'Desktop too?' })
+  await expect(h.runTool(h.runtime.masterId, 'orchestrator_ticket_answer', { ticket_id: ticket.id, human_action: 'Which size?', text: '要。' }))
+    .rejects.toThrow('current attention question')
+  expect(h.runtime.store.tickets.get(ticket.id)!.attention).toMatchObject({ question: 'Desktop too?' })
+  h.deliveries.mockClear()
+  // The blocked report is earlier than the answer, as it is for a person reading and replying.
+  await new Promise(resolve => setTimeout(resolve, 5))
+  const answered = await h.runTool(h.runtime.masterId, 'orchestrator_ticket_answer', { ticket_id: ticket.id, human_action: 'Desktop too?', text: '要，也改桌面端。' }) as
+    { reason: string; ticket: Record<string, unknown> }
+  expect(answered.ticket).toMatchObject({ ticket_id: ticket.id, state: 'working' })
+  expect(answered.ticket).not.toHaveProperty('attention')
+  const stored = h.runtime.store.tickets.get(ticket.id)!
+  expect(stored.attention).toBeUndefined()
+  expect(stored.inputs.find(item => item.kind === 'answer')).toMatchObject({ kind: 'answer', question: 'Desktop too?', text: '要，也改桌面端。' })
+  // The worker is woken with the owner's answer as a human Input.
+  await h.runtime.idle()
+  expect(h.deliveries).toHaveBeenCalledWith(expect.objectContaining({ sessionId, mode: 'steer',
+    text: expect.stringContaining('要，也改桌面端。') }))
+  expect(h.runtime.store.tickets.get(ticket.id)!.undelivered).toEqual([])
+  // The attention is closed: the same question cannot be answered again.
+  await expect(h.runTool(h.runtime.masterId, 'orchestrator_ticket_answer', { ticket_id: ticket.id, human_action: 'Desktop too?', text: 'x' }))
+    .rejects.toThrow('current attention question')
+})
+
 it('tells the main Session of the settings, prompts, requeues and unsubscriptions others made, never of its own', async () => {
   const save = (args: Record<string, unknown>) => h.runTool(h.runtime.masterId, 'orchestrator_settings_save', args)
   const evaluation = h.runtime.store.settings().eval

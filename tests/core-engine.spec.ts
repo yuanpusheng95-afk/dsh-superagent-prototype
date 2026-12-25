@@ -1049,6 +1049,44 @@ describe('replies', () => {
     expect(h.outbox.at(-1)!.channel).toEqual(trigger('1').channel)
   })
 })
+describe('attention answers', () => {
+  it('records the owner\'s direct-chat answer to the current attention question as a human Input, clearing it and waking the worker', () => {
+    const h = harness()
+    const ticketId = accepted(h).ticketId!
+    const quiet = accepted(h, '9', 't9').ticketId!
+    const asked = h.engine.report(ticketId, { state: 'blocked', summary: 'need a color', question: 'Which color?', askedBy: '1' })
+    const attention = asked.attention!
+    expect(ticketStage(asked)).toEqual({ stage: 'person', action: 'answer' })
+    expect(h.engine.reply({ purpose: 'attention', ticketId, question: 'Which color?', text: 'Which color?' }).id).toBe(key('attention-reply', attention.id))
+    // Only the ticket's current attention question can be answered.
+    expect(() => h.engine.answer(ticketId, 'Which size?', 'Blue')).toThrow(new UserError('notAttention'))
+    expect(() => h.engine.answer(quiet, 'Which color?', 'Blue')).toThrow(new UserError('notAttention'))
+    expect(h.withdrawn).toEqual([])
+    h.tick(1)
+    const answered = h.engine.answer(ticketId, 'Which color?', 'Blue')
+    const input = answered.inputs.at(-1)!
+    expect(input).toMatchObject({ kind: 'answer', question: 'Which color?', text: 'Blue' })
+    expect(answered.attention).toBeUndefined()
+    expect(answered.undelivered).toEqual([input.id])
+    // The unsent question message is withdrawn once the owner answered it in the direct chat.
+    expect(h.withdrawn).toEqual([key('attention-reply', attention.id)])
+    // The answer is a person's message: it lifts the blocked report and wakes the worker.
+    expect(waitsForPerson(answered)).toBe(false)
+    expect(ticketStage(answered)).toEqual({ stage: 'working' })
+    h.settle()
+    expect(h.delivered).toEqual([[ticketId, input.id]])
+    expect(h.repo.tickets.get(ticketId)!.undelivered).toEqual([])
+    // The attention is closed: the same question cannot be answered a second time.
+    expect(() => h.engine.answer(ticketId, 'Which color?', 'Red')).toThrow(new UserError('notAttention'))
+  })
+  it('refuses to answer on an ended ticket', () => {
+    const h = harness()
+    const ticketId = accepted(h).ticketId!
+    h.engine.report(ticketId, { state: 'progress', summary: 'need a color', question: 'Which color?' })
+    h.engine.stopTicket(ticketId)
+    expect(() => h.engine.answer(ticketId, 'Which color?', 'Blue')).toThrow(new UserError('ticketEnded'))
+  })
+})
 describe('ticket commands', () => {
   it('ends a ticket by the same rule on a close and on a ready report: once no PR it opened is open, as the latest of them ended', () => {
     const h = harness()

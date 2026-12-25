@@ -16,7 +16,7 @@ Each open Ticket has one stage, determined by what it is waiting for. Read the t
 | idle | The latest Report is `waiting`, or the Assignment ended | Waiting for a Trigger |
 | working | Everything else | Working |
 
-A `person` stage means the Ticket cannot continue without human input. A new human message releases a `blocked` or `failed` Ticket to its Executor, so it moves to the next matching stage, usually `working`.
+A `person` stage means the Ticket cannot continue without human input. A new human message releases a `blocked` or `failed` Ticket to its Executor, so it moves to the next matching stage, usually `working`. The ticket owner's answer to a `person / answer` Ticket in the main Session's direct chat is such a human Input: the host clears the attention and wakes the worker with the answer.
 
 A `review` Ticket has reported `ready`. The superagent reviews the deliverable and merges its pull request, so it is not waiting for a person and does not count as needing one. It leaves `review` once the latest Report is no longer `ready`, or the Ticket ends.
 
