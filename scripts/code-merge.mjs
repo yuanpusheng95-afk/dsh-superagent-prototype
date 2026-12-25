@@ -46,6 +46,14 @@ export function releaseTagFor(sha, mergedAt) {
   const date = String(mergedAt ?? '').slice(0, 10).replaceAll('-', '') || 'unknown-date'
   return `dsh-${date}-${String(sha ?? '').slice(0, 8)}`
 }
+/**
+ * Login whose GitHub APPROVED review mirrors the DSH superagent decision. GitHub rejects a review from the PR author's
+ * own account, so an owner-authored PR (such as a nightly publication PR) is mirrored by the agent account instead.
+ */
+export function approvalMirrorLogin({ prAuthor, owner, agent }) {
+  if (prAuthor !== owner) return owner
+  return agent && agent !== prAuthor ? agent : undefined
+}
 const TEST_FILE = /(?:^|\/)[^/]+\.(?:spec|test)\.(?:ts|tsx)$/
 const PRODUCTION_SOURCE = /^src\/(?:.*\/)?[^/]+\.(?:ts|tsx)$/
 
@@ -78,18 +86,25 @@ async function main() {
   const repo = options.repo
   const author = options.author || 'yuanps'
   if (!options.head) throw new Error('--head is required')
-  const token = execFileSync(GH, ['auth', 'token', '--hostname', 'github.com', '--user', repo.split('/')[0]], {
-    env: { ...process.env, GH_CONFIG_DIR: options.configDir }, encoding: 'utf8',
-  }).trim()
-  if (!token) throw new Error(`No GitHub token for reviewer/merger ${repo.split('/')[0]}`)
+  const owner = repo.split('/')[0]
+  const tokenFor = login => {
+    try {
+      return execFileSync(GH, ['auth', 'token', '--hostname', 'github.com', '--user', login], {
+        env: { ...process.env, GH_CONFIG_DIR: options.configDir }, encoding: 'utf8',
+      }).trim()
+    } catch { return '' }
+  }
+  const token = tokenFor(owner)
+  if (!token) throw new Error(`No GitHub token for reviewer/merger ${owner}`)
   const base = `https://api.github.com/repos/${repo}`
-  const headers = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' }
-  async function json(method, path, body) {
+  const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+  async function json(method, path, body, authToken = token) {
+    const requestHeaders = { ...headers, Authorization: `Bearer ${authToken}` }
     let lastError
     for (let attempt = 0; attempt < 3; attempt++) {
       let response
       try {
-        response = await fetch(`${base}${path}`, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        response = await fetch(`${base}${path}`, { method, headers: requestHeaders, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
           signal: AbortSignal.timeout(45_000) })
       } catch (error) {
         const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : ''
@@ -117,6 +132,10 @@ async function main() {
   if (pr.state !== 'open' || pr.draft) throw new Error(`PR #${number} is not open and non-draft`)
   if (pr.base?.ref !== 'main') throw new Error(`PR #${number} does not target main`)
   if (pr.user?.login !== author && !hostAcceptance.sourcePr) throw new Error(`PR #${number} author ${pr.user?.login} is not ${author}`)
+  const mirrorLogin = approvalMirrorLogin({ prAuthor: pr.user?.login, owner, agent: author })
+  if (!mirrorLogin) throw new Error(`PR #${number} is authored by ${pr.user?.login} and no other GitHub account is available to mirror the superagent approval`)
+  const mirrorToken = mirrorLogin === owner ? token : tokenFor(mirrorLogin)
+  if (!mirrorToken) throw new Error(`No GitHub token for approval mirror account ${mirrorLogin} on PR #${number}`)
   if (pr.head?.sha !== options.head) throw new Error(`PR #${number} head ${pr.head?.sha} is not the reviewed commit ${options.head}`)
   if (pr.mergeable !== true || pr.mergeable_state === 'dirty' || pr.mergeable_state === 'draft') throw new Error(`PR #${number} is not cleanly mergeable (${pr.mergeable_state})`)
   if (!pr.changed_files) throw new Error(`PR #${number} changes no files`)
@@ -184,12 +203,11 @@ async function main() {
       reviewedHead: pr.head.sha, reviewApproved: freshHost.verified && freshReview.approved === true, changedPaths })
     if (refusal) throw new Error(`PR #${number}: ${refusal}`)
     const approvalMarker = `<!-- dsh-superagent-approval:${review.reviewId} -->`
-    const owner = repo.split('/')[0]
-    const alreadyApproved = beforeReviews.some(item => item.user?.login === owner && item.state === 'APPROVED'
+    const alreadyApproved = beforeReviews.some(item => item.user?.login === mirrorLogin && item.state === 'APPROVED'
       && item.commit_id === pr.head.sha && String(item.body ?? '').includes(approvalMarker))
     if (!alreadyApproved) {
       await json('POST', `/pulls/${number}/reviews`, { commit_id: pr.head.sha, event: 'APPROVE',
-        body: `This is by an automated agent, not a human.\n\nMirror of DSH superagent review ${review.reviewId}: approved reviewed head \`${pr.head.sha}\`. Host acceptance ${freshHost.acceptanceId} verified; merged-result repository gate passed in ${seconds}s.\n\n${approvalMarker}` })
+        body: `This is by an automated agent, not a human.\n\nMirror of DSH superagent review ${review.reviewId}: approved reviewed head \`${pr.head.sha}\`. Host acceptance ${freshHost.acceptanceId} verified; merged-result repository gate passed in ${seconds}s.\n\n${approvalMarker}` }, mirrorToken)
     }
     const statusContext = 'dsh/superagent-evidence'
     await json('POST', `/statuses/${pr.head.sha}`, { state: 'success', context: statusContext,
