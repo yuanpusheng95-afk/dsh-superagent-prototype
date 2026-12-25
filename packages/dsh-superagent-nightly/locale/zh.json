@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Nightly 复盘",
+    "description": "独立 DSH Session 的定时复盘，生成经验、规则/门禁/测试候选并发布 nightly 分支。"
+  }
+}

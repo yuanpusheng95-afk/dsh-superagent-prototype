@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "GitHub PR 监听",
+    "description": "主动轮询 nightly/* PR，并把它们送入现有的 GitHub Source 审查流程。"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "GitHub Source",
+    "description": "Receives GitHub notifications, Issues, PRs and subscribed discussions for the configured repository."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Feishu Source",
+    "description": "Receives requests from allowed senders in configured Feishu chats; stays off until a bot is configured."
+  }
+}

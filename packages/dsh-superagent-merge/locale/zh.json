@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "超级智能体合并",
+    "description": "向主 Session 提供 orchestrator_merge_pr：在 host acceptance 和已批准审查后机械合并 PR。"
+  }
+}

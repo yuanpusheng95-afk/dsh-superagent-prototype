@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "总管审查",
+    "description": "向主 Session 提供 orchestrator_review：审查 Worker 的 PR 并批准或要求修改。"
+  }
+}

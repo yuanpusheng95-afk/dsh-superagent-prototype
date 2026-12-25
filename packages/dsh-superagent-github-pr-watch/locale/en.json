@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "GitHub PR watcher",
+    "description": "Actively polls nightly/* pull requests and feeds them into the existing GitHub Source review lane."
+  }
+}

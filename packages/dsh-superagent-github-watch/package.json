@@ -6,11 +6,13 @@
   "type": "module",
   "main": "index.js",
   "exports": {
-    ".": "./index.js"
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
-    "README.md"
+    "README.md",
+    "locale/*.json"
   ],
   "engines": {
     "dsh": "^0.3.0-rc.4"

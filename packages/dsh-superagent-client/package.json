@@ -8,12 +8,14 @@
   "exports": {
     ".": "./index.js",
     "./client": "./lib/client.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
     "lib/client.js",
-    "README.md"
+    "README.md",
+    "locale/*.json"
   ],
   "engines": {
     "dsh": "^0.3.0-rc.4"
