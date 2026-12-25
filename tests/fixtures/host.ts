@@ -192,8 +192,12 @@ export function subagentRuntime(agents: Map<string, FakeAgent>) {
   return { service, settle, spawn, live: (id: string) => !!children.get(id)?.live }
 }
 
-/** @param seed - writes to the database before the Runtime opens it, such as records an earlier version stored. */
-export async function startRuntime(seed?: (store: Store) => void) {
+/**
+ * @param seed - writes to the database before the Runtime opens it, such as records an earlier version stored.
+ * @param options.governanceTools - whether the review and merge components enable their main-Session tools before startup
+ * finishes; `false` leaves them disabled, as when the components apply after the Runtime is ready.
+ */
+export async function startRuntime(seed?: (store: Store) => void, options: { governanceTools?: boolean } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'orchestrator-host-'))
   const AGENT = join(directory, 'agent-gh'), BOT = join(directory, 'lark-bot')
   const repository = { default_branch: 'master', permissions: { push: true } }
@@ -311,7 +315,7 @@ export async function startRuntime(seed?: (store: Store) => void) {
   seed?.(seeded)
   seeded.close()
   const runtime = new Runtime(ctx, testMachine({ stateDir: directory }), vi.fn())
-  runtime.startReviewTool(); runtime.startMergeTool()
+  if (options.governanceTools !== false) { runtime.startReviewTool(); runtime.startMergeTool() }
   await runtime.ready
   runtime.sources.register(feishuKind); runtime.sources.register(githubKind)
   const settings = runtime.store.settings()

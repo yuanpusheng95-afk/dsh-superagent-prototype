@@ -19,7 +19,7 @@ import { bundledSkills } from './skill-files.ts'
 import { SKILL_PREFIX, type PromptVersion, type Prompts } from './prompts.ts'
 import type { Store } from './store.ts'
 import { KV } from '../kv.ts'
-import type { RegisterTool, Tool } from './tools/tool.ts'
+import type { Tool } from './tools/tool.ts'
 
 /** The shared Git directory of the worktree at `cwd`, which a linked worktree needs in addition to its own root. */
 function gitCommonDir(cwd: string): string | undefined {
@@ -54,7 +54,11 @@ export interface SessionsHost {
  * What Sessions registered for an agent it decorated: the releases of its prompt section, tools and skill scope, the scope
  * its skills are registered in, and the skills of one prompt revision; for a worker's subagent, only its tool limits.
  */
-interface SessionBinding { disposers: (() => void)[]; scope?: Context; skills?: { revision: number; dispose: () => void }; subagent?: true }
+interface SessionBinding {
+  disposers: (() => void)[]; scope?: Context; skills?: { revision: number; dispose: () => void }; subagent?: true
+  /** The Session's role-tool registrations by tool name, kept in step with the tools its host currently offers. */
+  roleTools?: Map<string, () => void>
+}
 
 /** The agent presets Executor Sessions and the main Session are created with, which the bundle's patch defines. */
 export const WORKER_PRESET = 'dsh-superagent-worker', ROUTER_PRESET = 'dsh-superagent-router'
@@ -239,17 +243,38 @@ export class Sessions {
   mayRead(sessionId: string, revision: number): boolean {
     return revision === this.promptVersion(sessionId).revision || (this.host.store.get(KV.sessions.prompts(sessionId)) ?? []).includes(revision)
   }
-  /** Returns a tool registrar for `agent` that renders tool output as JSON text and attaches `output.image` as an image when present. */
-  private registerTool(agent: Agent, binding: SessionBinding): RegisterTool {
-    return (name, description, schema, execute) => {
-      binding.disposers.push(agent.ctx.tools.register({ name, description, parameters: z.toJSONSchema(schema),
-        output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => {
-          const text = { type: 'text' as const, text: JSON.stringify(value) }
-          const image = value && typeof value === 'object' && 'image' in value ? (value as { image: never }).image : undefined
-          return image ? [text, { type: 'image' as const, attachment: image }] : [text]
-        } },
-        execute: (args, execution) => execute(schema.parse(args), execution.signal) }))
+  /** Registers one role tool for `agent`: its output renders as JSON text, with `output.image` attached as an image when present. */
+  private registerTool(agent: Agent, { name, description, schema, execute }: Tool): () => void {
+    return agent.ctx.tools.register({ name, description, parameters: z.toJSONSchema(schema),
+      output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => {
+        const text = { type: 'text' as const, text: JSON.stringify(value) }
+        const image = value && typeof value === 'object' && 'image' in value ? (value as { image: never }).image : undefined
+        return image ? [text, { type: 'image' as const, attachment: image }] : [text]
+      } },
+      execute: (args, execution) => execute(schema.parse(args), execution.signal) })
+  }
+  /** Adds the role tools the host offers `agent` now and removes those it no longer does; unchanged tools stay registered. */
+  private registerRoleTools(agent: Agent, binding: SessionBinding, ticket: Ticket | undefined): void {
+    const tools = this.host.tools(agent, ticket)
+    const registered = binding.roleTools ??= new Map()
+    const offered = new Set(tools.map(tool => tool.name))
+    for (const [name, dispose] of [...registered]) {
+      if (offered.has(name)) continue
+      registered.delete(name)
+      dispose()
     }
+    for (const tool of tools) if (!registered.has(tool.name)) registered.set(tool.name, this.registerTool(agent, tool))
+  }
+  /**
+   * Synchronizes the main Session's role tools after a standalone governance component enables or disables one. The main
+   * Session is decorated when the Runtime becomes ready, which is before those components apply, so their tools are
+   * added or removed here instead of at decoration time only.
+   */
+  refreshMainTools(): void {
+    const agent = this.ctx.agents.get(this.host.masterId as SessionId)
+    const binding = agent === undefined ? undefined : this.bindings.get(agent)
+    if (agent === undefined || binding === undefined || binding.subagent) return
+    this.registerRoleTools(agent, binding, undefined)
   }
   /** Returns `sessionId`'s active model-budget retry state (`{ model_retry }`) for status listings, or `{}` when not waiting on one. */
   modelRetry(sessionId: string | undefined) {
@@ -294,8 +319,7 @@ export class Sessions {
     await skillScope
     // Bail out if the agent was disposed while awaiting the skill scope.
     if (this.bindings.get(agent) !== binding) return
-    const register = this.registerTool(agent, binding)
-    for (const tool of host.tools(agent, ticket)) register(tool.name, tool.description, tool.schema, tool.execute)
+    this.registerRoleTools(agent, binding, ticket)
     if (master) {
       binding.disposers.push(agent.ctx.tools.restrict({ allow: ['skill', 'bash', 'read', 'read_image', 'job_output', 'job_list', 'job_kill'] }),
         agent.ctx.tools.guard(execution => noWait(execution, () => this.routed(agent))))
@@ -382,6 +406,10 @@ export class Sessions {
     this.sandboxGrants.get(agent)?.()
     this.sandboxGrants.delete(agent)
     binding.skills?.dispose()
+    for (const dispose of binding.roleTools?.values() ?? []) {
+      try { dispose() } catch (error) { this.ctx.logger.warn('dsh-superagent could not release what it registered for a Session: %s', String(error)) }
+    }
+    binding.roleTools?.clear()
     for (const dispose of binding.disposers.splice(0).reverse()) {
       try { dispose() } catch (error) { this.ctx.logger.warn('dsh-superagent could not release what it registered for a Session: %s', String(error)) }
     }

@@ -285,9 +285,17 @@ export class Runtime extends Service implements SourceHost {
   }
 
   /** Enable orchestrator_review for the standalone dsh-superagent-review package. */
-  startReviewTool(): () => void { this.reviewToolCount++; return () => { this.reviewToolCount = Math.max(0, this.reviewToolCount - 1) } }
+  startReviewTool(): () => void {
+    this.reviewToolCount++
+    this.sessions.refreshMainTools()
+    return () => { this.reviewToolCount = Math.max(0, this.reviewToolCount - 1); this.sessions.refreshMainTools() }
+  }
   /** Enable orchestrator_merge_pr for the standalone dsh-superagent-merge package. */
-  startMergeTool(): () => void { this.mergeToolCount++; return () => { this.mergeToolCount = Math.max(0, this.mergeToolCount - 1) } }
+  startMergeTool(): () => void {
+    this.mergeToolCount++
+    this.sessions.refreshMainTools()
+    return () => { this.mergeToolCount = Math.max(0, this.mergeToolCount - 1); this.sessions.refreshMainTools() }
+  }
 
   /** Start the GitHub Source watch loop for the standalone dsh-superagent-github-watch package. */
   async startGithubSource(): Promise<() => void> {
