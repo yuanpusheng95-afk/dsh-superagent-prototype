@@ -37,6 +37,20 @@ it('opens on the Duty Desk, shows one real decision brief from the overview, and
     .replace('{state}', zh['assignment.running']), zh['duty.trailReport'].replace('{state}', zh['report.progress'])])
 })
 
+it('shows a long attention question whole in the decision brief instead of gluing its cut preview to the fallback', async () => {
+  const question = '方案 B 现在卡在 DSH 核心：`sidebar.workspaces.group.section` 扩展点需要提交到 DeepSeek Harness 并进入可安装的 DSH 构建（本仓库无法提交它，本机只有打包好的 DSH 0.3.0-rc.4）。请确认由谁按 docs/014 提交并发布这个 DSH 核心改动，以及哪个 DSH 版本会包含它。'
+  server.person = [ticketSummary({
+    attention: { id: 'q-long', question },
+    note: { text: question.replaceAll('`', '').slice(0, 160), error: false },
+  }, { stage: 'person', action: 'answer' })]
+  at_duty()
+  await mount()
+  const why = document.querySelector('.d-brief-why')?.textContent ?? ''
+  expect(why).toContain('请确认由谁按 docs/014 提交并发布这个 DSH 核心改动，以及哪个 DSH 版本会包含它。')
+  expect(why).toContain(zh['duty.whyAnswer'])
+  expect(why).not.toContain('以及 Worker')
+})
+
 it('keeps the first waiting Ticket as the brief and lists every other waiting Ticket with a way into its dossier', async () => {
   server.ticketDetails.t4 = { ...server.ticketDetails.t1!, id: 't4', title: '截图工具' }
   at_duty()

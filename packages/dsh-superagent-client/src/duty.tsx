@@ -7,6 +7,7 @@ import { usePoll } from './api.ts'
 import { Icon, type IconName, type TagTone } from './controls.tsx'
 import type { DeploymentForm } from './deployment.tsx'
 import type { DshSuperagentKey } from './locales.ts'
+import { inlines } from './markdown.ts'
 import { ticketMark } from './marks.ts'
 import { useAction, usePanel, usePanelData } from './provider.tsx'
 import { DUTY_TABS, preferencesRoute, type DutyRoute, type DutyTab } from './route.ts'
@@ -91,11 +92,20 @@ function acceptanceText(t: T, item: AcceptanceEvidence): string {
   const label = t(`duty.acceptance.${item.status}`)
   return item.gates.length > 0 && item.status === 'rejected' ? `${label} · ${t('duty.gatesRejected', { count: String(item.gates.filter(g => g.status !== 'passed').length) })}` : label
 }
+/** Card copy is inline plain text: unwrap Markdown markers while keeping the whole message. */
+function inlineText(text: string): string {
+  return inlines(text).map(part => part.text).join('').replace(/\s+/g, ' ').trim()
+}
 function whyText(t: T, ticket: TicketRow): { lead: string; rest: string } {
   const note = ticket.note?.text
   const byAction: Record<string, string> = { answer: t('duty.whyAnswer'), blocked: t('duty.whyBlocked'),
     failed: t('duty.whyFailed'), delivery: t('duty.whyDelivery') }
   const fallback = (ticket.stage === 'person' && byAction[ticket.action]) || t('duty.whyDefault')
+  // An attention question is the decision the card asks for, so show it whole instead of the cut one-line note.
+  if (ticket.stage === 'person' && ticket.action === 'answer' && ticket.attention) {
+    const question = inlineText(ticket.attention.question)
+    if (question) return { lead: question, rest: fallback }
+  }
   return note ? { lead: note, rest: fallback } : { lead: fallback, rest: '' }
 }
 /** One-line reason for a secondary waiting Ticket whose detail has not been loaded. */

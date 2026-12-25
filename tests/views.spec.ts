@@ -12,7 +12,7 @@ import { basisFacts, ticketDetail } from '../src/app/views/tickets.ts'
 import { threadDetail } from '../src/app/views/threads.ts'
 import { droppedReplies, sourcesStatus } from '../src/app/views/sources.ts'
 import { overview } from '../src/app/views/overview.ts'
-import { markdown, plain } from '../src/app/views/text.ts'
+import { markdown, plain, preview } from '../src/app/views/text.ts'
 import { policyHistory } from '../src/app/settings-history.ts'
 import { KV } from '../src/kv.ts'
 import { feishuLink } from '../src/sources/feishu-channel.ts'
@@ -170,6 +170,22 @@ it('lists only Tickets waiting on a person as needing you, not a Ticket awaiting
   const view = overview(host, {}, 'v1', load)
   expect(view.person.map(item => item.id).sort()).toEqual(['answer', 'blocked', 'failed'])
   expect(view.executor.idle).toBe(0)
+})
+
+it('marks a cut preview with an ellipsis while keeping the full attention question on the Ticket', () => {
+  const host = views()
+  const question = '方案 B 现在卡在 DSH 核心：`sidebar.workspaces.group.section` 扩展点需要提交到 DeepSeek Harness 并进入可安装的 DSH 构建（本仓库无法提交它，本机只有打包好的 DSH 0.3.0-rc.4）。请确认由谁按 docs/014 提交并发布这个 DSH 核心改动，以及哪个 DSH 版本会包含它。'
+  const answer = (id: string, attention: string): Ticket => ({ id, title: id, decisionId: 'd', channels: [], undelivered: [], createdAt: at, updatedAt: at,
+    mandate: { strength: 'explicit', policyVersion: 'v', basis: { via: 'listed' }, actor: { source: 'feishu', id: 'ou_alice' }, scope: '' },
+    origin: { triggerId: `e-${id}`, triggerIds: [`e-${id}`] }, inputs: [], assignments: [], attention: { id: `q-${id}`, question: attention } })
+  store.tickets.save(answer('long', question))
+  store.tickets.save(answer('short', 'Which colour?'))
+  const long = ticketSummary(store.tickets.get('long')!)
+  expect(long.note?.text).toHaveLength(160)
+  expect(long.note?.text.endsWith('…')).toBe(true)
+  expect(long.attention?.question).toBe(question)
+  expect(ticketSummary(store.tickets.get('short')!).note?.text).toBe('Which colour?')
+  expect(preview('0123456789abcdef', 10)).toBe('012345678…')
 })
 
 it('lists an Eval past its deadline, and as dsh-superagent\'s own errors only parts no Source or Policy sync reports', () => {
