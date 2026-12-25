@@ -11,7 +11,7 @@ import type { DecisionListView, SearchView, ThreadDetailView, ThreadListView } f
 import type { TicketListView } from './views/tickets.ts'
 import type { EnvironmentCandidate, EnvironmentCase, EnvironmentPackRevision } from '../environment/model.ts'
 
-export const TICKET_FILTERS = ['open', 'person', 'working', 'idle', 'ended'] as const
+export const TICKET_FILTERS = ['open', 'person', 'review', 'working', 'idle', 'ended'] as const
 export const THREAD_FILTERS = ['subscribed', 'evaluating', 'recent', 'all'] as const
 export type TicketFilter = typeof TICKET_FILTERS[number]
 export type ThreadFilter = typeof THREAD_FILTERS[number]

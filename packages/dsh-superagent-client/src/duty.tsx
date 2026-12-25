@@ -91,13 +91,8 @@ function acceptanceText(t: T, item: AcceptanceEvidence): string {
   const label = t(`duty.acceptance.${item.status}`)
   return item.gates.length > 0 && item.status === 'rejected' ? `${label} · ${t('duty.gatesRejected', { count: String(item.gates.filter(g => g.status !== 'passed').length) })}` : label
 }
-function whyText(t: T, ticket: TicketRow, detail: TicketPageView | undefined): { lead: string; rest: string } {
+function whyText(t: T, ticket: TicketRow): { lead: string; rest: string } {
   const note = ticket.note?.text
-  if (ticket.stage === 'person' && ticket.action === 'review') {
-    const latest = latestAcceptance(detail)
-    const text = latest?.status === 'verified' ? t('duty.whyReviewVerified') : t('duty.whyReviewUnverified')
-    return note ? { lead: note, rest: text } : { lead: text, rest: '' }
-  }
   const byAction: Record<string, string> = { answer: t('duty.whyAnswer'), blocked: t('duty.whyBlocked'),
     failed: t('duty.whyFailed'), delivery: t('duty.whyDelivery') }
   const fallback = (ticket.stage === 'person' && byAction[ticket.action]) || t('duty.whyDefault')
@@ -106,8 +101,7 @@ function whyText(t: T, ticket: TicketRow, detail: TicketPageView | undefined): {
 /** One-line reason for a secondary waiting Ticket whose detail has not been loaded. */
 function waitingReason(t: T, ticket: TicketRow): string {
   if (ticket.note?.text) return ticket.note.text
-  if (ticket.stage === 'person' && ticket.action === 'review') return t('duty.whyReview')
-  return whyText(t, ticket, undefined).lead
+  return whyText(t, ticket).lead
 }
 function gateMeta(t: T, gate: AcceptanceEvidence['gates'][number]): string {
   const status = gate.status === 'passed' ? t('duty.gatePassed') : t('duty.gateFailed')
@@ -153,7 +147,7 @@ function DutyHome() {
   const openMaster = () => { if (masterId) void openSession(masterId).catch(failure => { notify(errorText(failure)) }) }
   const focusDetail = detail.data
   const latest = latestAcceptance(focusDetail)
-  const why = focus ? whyText(t, focus, focusDetail) : undefined
+  const why = focus ? whyText(t, focus) : undefined
   const recent = (openTickets.data?.items ?? []).slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3)
   const env = environment.data
   const pendingCandidates = env?.candidates.filter(item => item.status !== 'approved' && item.status !== 'rejected').length ?? 0
@@ -357,11 +351,12 @@ function DutyWork() {
   const { t, call, navigate } = usePanel()
   const open = useDutyPoll(() => call('GET tickets', { query: { state: 'open', limit: 100 } }))
   const ended = useDutyPoll(() => call('GET tickets', { query: { state: 'ended', limit: 100 } }))
-  const [filter, setFilter] = useState<'all' | 'person' | 'working' | 'idle' | 'ended'>('all')
+  const [filter, setFilter] = useState<'all' | 'person' | 'review' | 'working' | 'idle' | 'ended'>('all')
   if (!open.data || !ended.data) return <StateNotice error={open.error ?? ended.error} onRetry={async () => { await Promise.all([open.reload(), ended.reload()]) }} />
   const language = LANG(t)
   const allGroups = [
     { key: 'person' as const, label: t('duty.groupPerson'), items: open.data.items.filter(ticket => ticket.stage === 'person') },
+    { key: 'review' as const, label: t('duty.groupReview'), items: open.data.items.filter(ticket => ticket.stage === 'review') },
     { key: 'working' as const, label: t('duty.groupWorking'), items: open.data.items.filter(ticket => ticket.stage === 'working') },
     { key: 'idle' as const, label: t('duty.groupIdle'), items: open.data.items.filter(ticket => ticket.stage === 'idle') },
     { key: 'ended' as const, label: t('duty.groupEnded'), items: ended.data.items },

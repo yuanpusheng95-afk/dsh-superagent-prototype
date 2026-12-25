@@ -10,13 +10,15 @@ Each open Ticket has one stage, determined by what it is waiting for. Read the t
 | --- | --- | --- |
 | person / delivery | Delivering an Input to the Executor Session failed; it is retried after 2 seconds, then after a delay that doubles up to a minute, and a success, a new Assignment or the Ticket's end clears it | Input undelivered |
 | person / answer | It has an Attention | Awaiting answer |
-| person / review | The latest Report is `ready` | Awaiting review |
+| review | The latest Report is `ready` | Awaiting superagent review |
 | person / blocked, failed | The latest Report is `blocked` or `failed`, and no person's message reached the Ticket since | Blocked · Failed |
 | working / queued | No Assignment, or a pending one | Queued |
 | idle | The latest Report is `waiting`, or the Assignment ended | Waiting for a Trigger |
 | working | Everything else | Working |
 
 A `person` stage means the Ticket cannot continue without human input. A new human message releases a `blocked` or `failed` Ticket to its Executor, so it moves to the next matching stage, usually `working`.
+
+A `review` Ticket has reported `ready`. The superagent reviews the deliverable and merges its pull request, so it is not waiting for a person and does not count as needing one. It leaves `review` once the latest Report is no longer `ready`, or the Ticket ends.
 
 An `idle` Ticket has finished its turn without an outstanding question. A Trigger on a subscribed Thread can continue it.
 
@@ -103,7 +105,7 @@ A close does not end the Ticket while resumed, retried or recovered work is unfi
 
 Chat Channels receive one final notice about the pull-request outcome. GitHub already displays the outcome on the pull request itself. Removing a Ticket's Subscription to a pull request also stops it following that pull request.
 
-"Awaiting review" therefore means a `ready` Report with a pull request.
+The `review` stage therefore means a `ready` Report with a pull request; the superagent, not a person, continues it.
 
 ### Follow-ups and context Threads
 
