@@ -58,7 +58,7 @@ The `--disable-auto` form is retained only for compatibility; this lane never le
 
 GitHub branch protection on `main` is enforced for administrators, requires one approving review that is not from the last pusher, dismisses stale approvals on new pushes, blocks force pushes and deletions, and requires the commit status context `dsh/superagent-evidence`. `code-merge` posts that status as success on the reviewed head only after host acceptance, superagent approval, and the merged-result repository gate pass.
 
-Before merging, `code-merge` mirrors the recorded DSH superagent approval as a GitHub `APPROVED` review by the repository owner on the exact reviewed head, with the superagent review ID and host acceptance ID in the body. This is a mirror of the DSH decision, not a separate external reviewer. A protected PR initially reports mergeability as `blocked` while the required approval is missing; `code-merge` accepts that pre-approval blocked state, posts the mirror approval, and retries the GitHub merge if approval propagation is momentarily delayed.
+Before merging, `code-merge` mirrors the recorded DSH superagent approval as a GitHub `APPROVED` review on the exact reviewed head, with the superagent review ID and host acceptance ID in the body. The repository owner posts that mirror for agent-authored PRs; when the PR author is the repository owner itself (such as a nightly publication PR), GitHub rejects a self-approval, so the agent account (`--author`, default `yuanps`) posts the mirror instead. This is a mirror of the DSH decision, not a separate external reviewer. A protected PR initially reports mergeability as `blocked` while the required approval is missing; `code-merge` accepts that pre-approval blocked state, posts the mirror approval, and retries the GitHub merge if approval propagation is momentarily delayed.
 
 `code-merge` then independently:
 
@@ -71,7 +71,7 @@ Before merging, `code-merge` mirrors the recorded DSH superagent approval as a G
 - records the tested main SHA and refuses to merge if main advanced during that gate;
 - after confirming the merged commit includes the reviewed head as a parent, creates an idempotent merge-scoped GitHub Release (tag `dsh-<YYYYMMDD>-<merge-sha8>`) whose notes point back to the superagent review, host acceptance, tested main, PR and required status; release failure is logged but does not undo an already-confirmed merge;
 - re-reads host acceptance, superagent review, PR head and mergeability immediately before merging; any change fails closed, except that the expected pre-approval `blocked` state is accepted;
-- posts the mirrored `APPROVED` review (skipped if the repository owner already approved the exact head with the same superagent review marker);
+- posts the mirrored `APPROVED` review by an account other than the PR author (the repository owner normally, or the agent account when the owner authored the PR), skipped if that account already approved the exact head with the same superagent review marker;
 - merges with the reviewed head pinned in the GitHub merge API (`sha` parameter), retrying briefly if approval propagation delays the merge;
 - verifies the merged PR names the same head and that the merge commit has the reviewed head as a parent; response-loss recovery only treats the PR as merged when those checks hold.
 - closes the Ticket's original GitHub Issue after the merge when it is still open, so Issue closure does not depend on a PR body keyword.
@@ -81,7 +81,7 @@ The old `scripts/copy-review-merge.mjs` deterministic copy utility and its tests
 ## Regression coverage
 
 - [tests/host-gate.spec.ts](../tests/host-gate.spec.ts): host acceptance must match PR, head, active gate ids and commands; the latest superagent review for a head must be `approve`.
-- [tests/code-merge.spec.ts](../tests/code-merge.spec.ts): merge commit parent contains the reviewed head; missing superagent approval, moved head, closure, mergeability loss and outstanding change requests all refuse; resubmission uses the latest review per reviewer; production `src/` changes without a changed test file refuse, while src changes with tests and docs-only, tests-only or scripts-only changes stay allowed.
+- [tests/code-merge.spec.ts](../tests/code-merge.spec.ts): merge commit parent contains the reviewed head; missing superagent approval, moved head, closure, mergeability loss and outstanding change requests all refuse; resubmission uses the latest review per reviewer; production `src/` changes without a changed test file refuse, while src changes with tests and docs-only, tests-only or scripts-only changes stay allowed; the approval mirror uses the repository owner for agent-authored PRs and the agent account for owner-authored PRs.
 - [tests/reviews.spec.ts](../tests/reviews.spec.ts): review records are bound to ticket, PR, reviewed head and host acceptance; a later approval replaces an earlier request-changes for the same head.
 - The live shell refusal was also exercised: running `gh-merge` with a state database missing host acceptance exited 1 without attempting a merge.
 
