@@ -117,6 +117,8 @@ export class Runtime extends Service implements SourceHost {
   private readonly toolHost: MainToolsHost & ExecutorToolsHost
   /** Non-zero while a main-Session tool is executing an Engine command, suppressing self-triggered domain event notices. */
   private quiet = 0
+  private reviewToolCount = 0
+  private mergeToolCount = 0
   constructor(ctx: Context, readonly machine: Machine, restart: () => void) {
     super(ctx, 'orchestrator')
     const runtime = this
@@ -201,7 +203,7 @@ export class Runtime extends Service implements SourceHost {
         get deployment() { return setup.deployment }, configured: () => setup.configured(),
         get setupProblem() { return setup.problem }, get feishuProblem() { return setup.feishuProblem }, receive: trigger => passes.receive(trigger) }
       this.toolHost = { context: ctx, engine, store, prompts, sessions, settings: this.settings, assessor, resources, commands,
-        acceptance: pack,
+        acceptance: pack, reviewToolEnabled: () => runtime.reviewToolCount > 0, mergeToolEnabled: () => runtime.mergeToolCount > 0,
         mergePull: input => runMechanicalMerge({ ...input, repo: setup.deployment.repository, stateDb: join(machine.stateDir, 'orchestrator.sqlite'),
           ...(process.env.DSH_SUPERAGENT_MERGE_CLI ? { cli: process.env.DSH_SUPERAGENT_MERGE_CLI } : {}) }),
         get github() { return runtime.context({ kind: 'github', health: ['github'] }) },
@@ -281,6 +283,11 @@ export class Runtime extends Service implements SourceHost {
     this.effects.start()
     this.runtimeHealth.set({ state: 'ready', detail: 'Orchestrator is ready', at: now() })
   }
+
+  /** Enable orchestrator_review for the standalone dsh-superagent-review package. */
+  startReviewTool(): () => void { this.reviewToolCount++; return () => { this.reviewToolCount = Math.max(0, this.reviewToolCount - 1) } }
+  /** Enable orchestrator_merge_pr for the standalone dsh-superagent-merge package. */
+  startMergeTool(): () => void { this.mergeToolCount++; return () => { this.mergeToolCount = Math.max(0, this.mergeToolCount - 1) } }
 
   /** Start the GitHub Source watch loop for the standalone dsh-superagent-github-watch package. */
   async startGithubSource(): Promise<() => void> {

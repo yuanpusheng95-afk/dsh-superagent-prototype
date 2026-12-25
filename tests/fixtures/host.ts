@@ -311,6 +311,7 @@ export async function startRuntime(seed?: (store: Store) => void) {
   seed?.(seeded)
   seeded.close()
   const runtime = new Runtime(ctx, testMachine({ stateDir: directory }), vi.fn())
+  runtime.startReviewTool(); runtime.startMergeTool()
   await runtime.ready
   runtime.sources.register(feishuKind); runtime.sources.register(githubKind)
   const settings = runtime.store.settings()

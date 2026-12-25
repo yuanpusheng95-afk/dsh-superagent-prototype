@@ -31,6 +31,9 @@ export interface MainToolsHost {
   readonly assessor: Pick<MasterAssessor, 'context' | 'read' | 'decide'>
   readonly resources: ResourceHost
   readonly commands: Pick<Commands, 'api' | 'deployment' | 'createIssue'>
+  /** Whether the standalone review/merge governance packages are active. */
+  reviewToolEnabled(): boolean
+  mergeToolEnabled(): boolean
   readonly acceptance: Pick<EnvironmentPack, 'latestAcceptance' | 'effectiveGates'>
   /** Host-owned execution of the deployment's mechanical merge CLI; no shell escape or timeout prompt involved. */
   readonly mergePull: (input: { prNumber: number; head: string; cwd?: string }) => Promise<MechanicalMergeResult>
@@ -262,8 +265,8 @@ export function mainTools(host: MainToolsHost, agent: Agent): Tool[] {
   return [
     readTool('Read one page of a resource the resource parameter lists, such as the ticket list or a ticket. Follow next_offset, and next_resource where a page names one.',
       false, (resource, offset, limit, signal) => readResource(resources, resource, offset, limit, undefined, signal)),
-    reviewTool(host, agent),
-    mergeTool(host),
+    ...(host.reviewToolEnabled() ? [reviewTool(host, agent)] : []),
+    ...(host.mergeToolEnabled() ? [mergeTool(host)] : []),
     createIssueTool(host),
     routeTool(host),
     tool({
