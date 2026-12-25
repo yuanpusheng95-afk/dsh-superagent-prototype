@@ -13,7 +13,8 @@ async function patched(): Promise<Row[]> {
   const { entryListSchema, applyEntryPatches } = await import(include) as {
     entryListSchema: unknown; applyEntryPatches(data: Row[], patches: unknown[], warn: (message: string) => void): Row[] }
   const yaml = await import(createRequire(include).resolve('js-yaml')) as { load(text: string, options: { schema: unknown }): unknown }
-  const patches = yaml.load(readFileSync(join(import.meta.dirname, '..', 'cordis.patch.yml'), 'utf8'), { schema: entryListSchema }) as unknown[]
+  const patches = ['cordis.patch.yml', 'packages/dsh-superagent-presets/cordis.patch.yml'].flatMap(file =>
+    yaml.load(readFileSync(join(import.meta.dirname, '..', file), 'utf8'), { schema: entryListSchema }) as unknown[])
   const warnings: string[] = []
   const rows = applyEntryPatches([], patches, message => { warnings.push(message) })
   expect(warnings).toEqual([])
