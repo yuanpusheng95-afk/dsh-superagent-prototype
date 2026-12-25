@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { TEST_FILE, parseTestFailureCount } from './red-check.mjs'
 
 const PNPM = '/Users/zzsy/Library/pnpm/pnpm'
-const PRODUCTION_SOURCE = /^src\/(?:.*\/)?[^/]+\.(?:ts|tsx)$/
+const PRODUCTION_SOURCE = /^(?:src|packages\/[^/]+\/src)\/(?:.*\/)?[^/]+\.(?:ts|tsx)$/
 const FLIP = new Map([
   [ts.SyntaxKind.EqualsEqualsEqualsToken, '!=='], [ts.SyntaxKind.ExclamationEqualsEqualsToken, '==='],
   [ts.SyntaxKind.EqualsEqualsToken, '!='], [ts.SyntaxKind.ExclamationEqualsToken, '=='],

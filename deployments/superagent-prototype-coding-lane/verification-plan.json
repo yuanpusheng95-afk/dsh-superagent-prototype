@@ -29,7 +29,7 @@
       "name": "Changed tests detect production mutations",
       "kind": "host-command",
       "phases": ["ready", "merge"],
-      "anyChangedPaths": ["src/**/*.ts", "src/**/*.tsx"],
+      "anyChangedPaths": ["src/**/*.ts", "src/**/*.tsx", "packages/*/src/**/*.ts", "packages/*/src/**/*.tsx"],
       "alsoAnyChangedPaths": ["**/*.spec.ts", "**/*.spec.tsx", "**/*.test.ts", "**/*.test.tsx"],
       "gateId": "break-check",
       "required": true,
