@@ -292,8 +292,6 @@ Some generic modules still refer directly to GitHub or Feishu:
 | Path | Responsibility |
 | --- | --- |
 | `src/index.ts` | The main plugin entry: reads the machine settings, starts the Runtime, and gives it the restart that a save of a Source's account uses |
-| `src/automation-nightly.ts` | Cordis component entry `dsh-superagent/nightly`: starts and stops the Nightly scheduler through the shared Runtime |
-| `src/automation-github-pr-watch.ts` | Cordis component entry `dsh-superagent/github-pr-watch`: starts and stops the GitHub PR watcher through the shared Runtime |
 | `src/deployment.ts` | The plugin `Config` and `Machine`; `resolveDeployment` and `resolveFeishuBot` read the repository and the accounts from the Source settings, each CLI run as Executor shells run it; `SETUP_FIELDS` lists the Source fields setup reads. The code names no person, account or organization |
 | `src/setup.ts` | Setup problems: `SetupError`, with a code, the place that fixes it and the English text the log, the main Session and the panel share |
 | `src/policy.ts` | The Policy: the settings schemas by block, the Policy version, the gate and Mandate revalidation |
@@ -412,7 +410,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/client/locales.ts` | All copy in both languages, and the glossary of [001 Domain model](001-domain.md) |
 | `src/client/client.css`, `duty.css`, `css.d.ts` | The panel's stylesheets, loaded as text; the Duty Desk styles map its own variables onto DeepSeek Harness tokens |
 
-`src/sources/github.ts` and `src/sources/feishu.ts` are also the entries of the two Source plugins, built by `tsdown.config.ts` and exported in `package.json` as `./github-watch` and `./feishu-watch`. `src/automation-nightly.ts` and `src/automation-github-pr-watch.ts` are the entries of the optional Nightly and GitHub PR watcher plugins, exported as `./nightly` and `./github-pr-watch` and listed as separate Cordis components in `cordis.patch.yml`. The bundle's `cordis.patch.yml` inserts the three plugins, with Feishu disabled.
+`src/sources/github.ts` and `src/sources/feishu.ts` are also the entries of the two Source plugins, built by `tsdown.config.ts` and exported in `package.json` as `./github-watch` and `./feishu-watch`. The optional Nightly and GitHub PR watcher components are standalone bundle packages under `packages/dsh-superagent-nightly` and `packages/dsh-superagent-github-pr-watch`; each has its own `package.json`, `cordis.patch.yml`, and `index.js`, injects the shared `orchestrator` service, and is installed independently of the main bundle. The bundle's `cordis.patch.yml` inserts the three plugins, with Feishu disabled.
 
 ## Tests
 

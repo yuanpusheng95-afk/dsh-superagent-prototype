@@ -17,9 +17,7 @@
     "./github-watch": "./lib/github-watch.js",
     "./feishu-watch": "./lib/feishu-watch.js",
     "./package.json": "./package.json",
-    "./locale/*.json": "./locale/*.json",
-    "./nightly": "./lib/nightly.js",
-    "./github-pr-watch": "./lib/github-pr-watch.js"
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "lib",
