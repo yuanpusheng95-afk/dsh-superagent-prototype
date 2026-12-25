@@ -1,17 +1,17 @@
-/** Coding Environment settings: active pack, human-reviewable cases, governed candidates and immutable history. */
+/** Coding Environment settings: active pack overview, human-reviewable cases, governed candidates and immutable history. */
 import { useState, type ReactNode } from 'react'
 import type { ApiResponse } from '../../../src/app/api.ts'
-import type { EnvironmentCandidate, EnvironmentCase, GateDefinition, ReplayCaseResult } from '../../../src/environment/model.ts'
+import type { EnvironmentCandidate, EnvironmentCase, EnvironmentPackRevision, EnvironmentRule, GateDefinition, ReplayCaseResult } from '../../../src/environment/model.ts'
 import { Button, Icon, Input, SegmentedControl, Tag, type IconName, type TagTone } from './controls.tsx'
 import { usePoll } from './api.ts'
 import { usePanel } from './provider.tsx'
 import { Field } from './settings-kit.tsx'
 import { errorText, when } from './text.ts'
-import { Hint, LoadState, Section } from './widgets.tsx'
+import { Hint, LoadState } from './widgets.tsx'
 
 type EnvironmentView = ApiResponse<'GET environment'>
-type EnvTab = 'pack' | 'cases' | 'candidates' | 'history'
-const TABS: readonly EnvTab[] = ['pack', 'cases', 'candidates', 'history']
+type EnvView = 'overview' | 'cases' | 'candidates' | 'history'
+type GuardKind = 'gates' | 'rules'
 const EMPTY_CASE = { kind: 'human_rework' as 'human_rework' | 'human_accepted', ticketId: '', title: '', summary: '', reason: '', tags: '' }
 const EMPTY_CANDIDATE = { kind: 'rule' as 'rule' | 'gate', title: '', rationale: '', id: '', name: '', text: '', command: '', timeoutSeconds: '300',
   caseIds: [] as string[] }
@@ -20,30 +20,76 @@ const candidateTone = (status: EnvironmentCandidate['status']): TagTone => statu
   : status === 'replay_passed' ? 'info' : status === 'replay_failed' ? 'warning' : 'neutral'
 const caseTone = (kind: EnvironmentCase['kind']): TagTone => kind === 'gate_verified' || kind === 'human_accepted' ? 'success'
   : kind === 'human_rework' ? 'warning' : 'danger'
-const proposalLabel = (candidate: EnvironmentCandidate): string => candidate.proposal.kind === 'rule'
-  ? candidate.proposal.rule.title || candidate.proposal.rule.id : candidate.proposal.gate.name || candidate.proposal.gate.id
+const packTone = (source: EnvironmentPackRevision['source']): string => source === 'candidate' ? 'brand' : source === 'rollback' ? 'warning' : 'neutral'
+const isPendingCandidate = (candidate: EnvironmentCandidate): boolean => candidate.status !== 'approved' && candidate.status !== 'rejected'
 const short = (value: string, size = 12): string => value.length > size ? value.slice(0, size) : value
 
 function EmptyState({ icon, title, hint, action }: { icon: IconName; title: string; hint?: string; action?: ReactNode }) {
   return <div className="dt-env-empty">
-    <span className="dt-env-empty-icon"><Icon name={icon} size={18} /></span>
-    <div className="dt-env-empty-copy"><div className="dt-env-empty-title">{title}</div>{hint && <div className="dt-env-empty-hint">{hint}</div>}</div>
+    <span className="dt-env-empty-icon"><Icon name={icon} size={16} /></span>
+    <div className="dt-env-empty-copy"><strong className="dt-env-empty-title">{title}</strong>{hint && <p className="dt-env-empty-hint">{hint}</p>}</div>
     {action && <div className="dt-env-empty-action">{action}</div>}
   </div>
 }
-function Metric({ label, value }: { label: string; value: string | number }) {
-  return <div className="dt-env-metric"><span className="dt-env-metric-value">{value}</span><span className="dt-env-metric-label">{label}</span></div>
+function Metric({ icon, label, value, tone, muted }: { icon: IconName; label: string; value: number; tone?: 'brand'; muted?: boolean }) {
+  return <div className="dt-env-metric">
+    <div><div className="dt-env-metric-label">{label}</div><div className="dt-env-metric-value" data-muted={muted || undefined}>{value}</div></div>
+    <span className="dt-env-metric-icon" data-tone={tone}><Icon name={icon} size={16} /></span>
+  </div>
 }
-function GateCard({ gate }: { gate: GateDefinition }) {
+function GateRow({ gate }: { gate: GateDefinition }) {
   const { t } = usePanel()
-  return <article className="dt-env-item dt-env-gate">
-    <div className="dt-env-item-head">
-      <span className="dt-env-item-icon"><Icon name="shield" size={15} /></span>
-      <span className="dt-env-item-title">{gate.name}</span>
-      <Tag tone="neutral">{gate.id}</Tag>
-      <span className="dt-env-item-side"><Icon name="clock" size={13} />{t('envTimeoutValue', { seconds: String(gate.timeoutSeconds) })}</span>
+  return <div className="dt-env-row">
+    <span className="dt-env-check"><Icon name="check" size={13} /></span>
+    <div className="dt-env-row-main">
+      <div className="dt-env-row-title"><code>{gate.id}</code><span className="dt-env-row-name">{gate.name}</span></div>
+      <details className="dt-env-row-details">
+        <summary className="dt-env-row-code" title={gate.command}>{gate.command}</summary>
+        <pre className="dt-env-row-pre">{gate.command}</pre>
+      </details>
     </div>
-    <pre className="dt-env-code">{gate.command}</pre>
+    <span className="dt-env-row-tag">{t('envTimeoutValue', { seconds: String(gate.timeoutSeconds) })}</span>
+  </div>
+}
+function RuleRow({ rule }: { rule: EnvironmentRule }) {
+  const { t } = usePanel()
+  return <div className="dt-env-row">
+    <span className="dt-env-check" data-off={!rule.enabled || undefined}><Icon name={rule.enabled ? 'check' : 'pause'} size={12} /></span>
+    <div className="dt-env-row-main">
+      <div className="dt-env-row-title"><code>{rule.id}</code><span className="dt-env-row-name">{rule.title}</span>{!rule.enabled && <Tag tone="quiet">{t('envRuleDisabled')}</Tag>}</div>
+      <p className="dt-env-row-desc">{rule.text}</p>
+    </div>
+  </div>
+}
+/** A single trail entry: revision, its origin and rule/gate counts, and when it was published. */
+function VersionRow({ revision, active, totalCases }: { revision: EnvironmentPackRevision; active: boolean; totalCases: number }) {
+  const { t } = usePanel()
+  return <div className="dt-env-version" data-active={active || undefined}>
+    <span className="dt-env-version-dot" />
+    <div className="dt-env-version-main">
+      <div className="dt-env-version-top"><span className="dt-env-version-name">r{revision.revision}</span>
+        {active && <span className="dt-env-badge dt-env-badge-sm" data-tone="brand">{t('envHistoryActive')}</span>}</div>
+      <div className="dt-env-version-note">{t(`envPackSource.${revision.source}`)} · {t('envRuleCount', { count: String(revision.rules.length) })} · {t('envGateCount', { count: String(revision.gates.length) })}
+        {active ? ` · ${t('envCaseCount', { count: String(totalCases) })}` : ''}</div>
+    </div>
+    <span className="dt-env-version-date">{when(revision.createdAt, t('lang'))}</span>
+  </div>
+}
+function PendingRow({ candidate, onOpen }: { candidate: EnvironmentCandidate; onOpen: () => void }) {
+  const { t } = usePanel()
+  const proposal = candidate.proposal
+  return <article className="dt-env-pending-row">
+    <span className="dt-env-type-mark" data-kind={proposal.kind}><Icon name={proposal.kind === 'rule' ? 'shield' : 'decision'} size={15} /></span>
+    <div className="dt-env-pending-main">
+      <div className="dt-env-item-title">{candidate.title}</div>
+      <div className="dt-env-meta">
+        <Tag tone={candidateTone(candidate.status)}>{t(`envCandidateStatus.${candidate.status}`)}</Tag>
+        <span>{t(`envProposalKind.${proposal.kind}`)} · <code className="dt-env-inline-code">{proposal.kind === 'rule' ? proposal.rule.id : proposal.gate.id}</code></span>
+        <span>{t('envCandidateCases', { count: String(candidate.caseIds.length) })}</span>
+        <span>{when(candidate.createdAt, t('lang'))}</span>
+      </div>
+    </div>
+    <Button variant="outline" size="sm" onClick={onOpen}>{t('envReviewCandidate')}</Button>
   </article>
 }
 function CaseCard({ item }: { item: EnvironmentCase }) {
@@ -119,7 +165,8 @@ function CandidateCard({ candidate, busy, act, openCases }: { candidate: Environ
 export function EnvironmentPage() {
   const { t, call, notify } = usePanel()
   const { data, error, reload } = usePoll(() => call('GET environment'), [])
-  const [tab, setTab] = useState<EnvTab>('pack')
+  const [view, setView] = useState<EnvView>('overview')
+  const [guards, setGuards] = useState<GuardKind>('gates')
   const [busy, setBusy] = useState(false)
   const [showCaseForm, setShowCaseForm] = useState(false)
   const [showCandidateForm, setShowCandidateForm] = useState(false)
@@ -137,7 +184,11 @@ export function EnvironmentPage() {
   const toggleCase = (id: string, on: boolean) => editDraft({ caseIds: on ? [...draft.caseIds, id] : draft.caseIds.filter(item => item !== id) })
   if (!data) return <LoadState error={error} loading />
   const pack = data.pack
-  const activeCandidates = data.candidates.filter(item => item.status !== 'approved' && item.status !== 'rejected').length
+  const pending = data.candidates.filter(isPendingCandidate)
+  const trail = data.history.slice().sort((left, right) => right.revision - left.revision).slice(0, 3)
+  const packCandidate = pack.candidateId ? data.candidates.find(item => item.id === pack.candidateId) : undefined
+  const packOrigin = pack.source === 'candidate' && packCandidate?.decision
+    ? `${t('envPackSource.candidate')} · ${packCandidate.decision.by}` : t(`envPackSource.${pack.source}`)
   const createCandidate = async () => {
     const proposal = draft.kind === 'rule'
       ? { kind: 'rule', rule: { id: draft.id.trim(), title: draft.name.trim(), text: draft.text.trim(), enabled: true } }
@@ -151,51 +202,105 @@ export function EnvironmentPage() {
       tags: manual.tags.split(/[,，\s]+/).filter(Boolean) } })
     setManual(EMPTY_CASE); setShowCaseForm(false)
   }
-  const tabCount = (name: EnvTab): number | undefined => name === 'cases' ? data.cases.length : name === 'candidates' ? data.candidates.length : name === 'history' ? data.history.length : undefined
-  const openCases = () => setTab('cases')
-  const propose = () => { setTab('candidates'); setShowCandidateForm(true) }
+  const openCases = () => setView('cases')
+  const openCandidates = () => setView('candidates')
+  const openHistory = () => setView('history')
+  const propose = () => { setView('candidates'); setShowCandidateForm(true) }
+  const back = <button type="button" className="dt-env-back" onClick={() => setView('overview')}><Icon name="chevron-left" size={14} />{t('envBackOverview')}</button>
+
   return <div className="dt-env">
-    <section className="dt-env-hero" aria-label={t('envPackTitle')}>
-      <div className="dt-env-hero-main">
-        <div className="dt-env-kicker">{t('envPackTitle')}</div>
-        <div className="dt-env-hero-line">
-          <span className="dt-env-revision">r{pack.revision}</span>
-          <Tag tone={pack.source === 'rollback' ? 'warning' : pack.source === 'candidate' ? 'info' : 'neutral'}>{t(`envPackSource.${pack.source}`)}</Tag>
-          {pack.rollbackOf !== undefined && <span className="dt-env-muted">{t('envRolledFrom', { revision: String(pack.rollbackOf) })}</span>}
+    {view === 'overview' && <>
+      <div className="dt-env-head">
+        <div>
+          <div className="dt-env-kicker">ENVIRONMENT ENGINEERING</div>
+          <h2 className="dt-env-title dt-settings-title">{t('settingsGroup.environment')}</h2>
+          <p className="dt-env-desc">{t('envSectionDesc')}</p>
         </div>
-        <p className="dt-env-hero-hint">{t('envPackHintShort')}</p>
+        <div className="dt-env-head-actions">
+          <Button variant="ghost" size="sm" icon={<Icon name="history" size={14} />} onClick={openHistory}>{t('envTab.history')}</Button>
+          <Button variant="ghost" size="sm" icon={<Icon name="book" size={14} />} onClick={openCases}>{t('envTab.cases')}</Button>
+          <Button variant="outline" size="sm" icon={<Icon name="plus" size={14} />} onClick={propose}>{t('envNewCandidate')}</Button>
+        </div>
       </div>
+      <article className="dt-env-hero" aria-label={t('envPackTitle')}>
+        <div className="dt-env-hero-main">
+          <div className="dt-env-kicker">{t('envPackTitle')}</div>
+          <div className="dt-env-hero-line">
+            <span className="dt-env-revision">r{pack.revision}</span>
+            <span className="dt-env-badge" data-tone={packTone(pack.source)}><span className="dt-env-badge-dot" />{t(`envPackSource.${pack.source}`)}</span>
+            <span className="dt-env-badge" data-tone="success"><span className="dt-env-badge-dot" />{t('envActiveBadge')}</span>
+            {pack.rollbackOf !== undefined && <span className="dt-env-muted">{t('envRolledFrom', { revision: String(pack.rollbackOf) })}</span>}
+          </div>
+          <p className="dt-env-hero-hint">{t('envPackHintShort')}</p>
+        </div>
+        <div className="dt-env-hero-side">
+          <Button variant="outline" size="sm" onClick={openCandidates}>{t('envViewReplay')}<Icon name="chevron-right" size={13} /></Button>
+          <div className="dt-env-hero-meta">
+            <span>{t('envSourceLabel')} <strong>{packOrigin}</strong></span>
+            <span>{t('envScopeLabel')} <strong>{t('envScopeAll')}</strong></span>
+          </div>
+        </div>
+      </article>
       <div className="dt-env-metrics">
-        <Metric label={t('envMetricRules')} value={pack.rules.length} /><Metric label={t('envMetricGates')} value={pack.gates.length} />
-        <Metric label={t('envMetricCases')} value={data.cases.length} /><Metric label={t('envMetricPending')} value={activeCandidates} />
+        <Metric icon="queue" label={t('envMetricRules')} value={pack.rules.length} />
+        <Metric icon="shield" tone="brand" label={t('envMetricGates')} value={pack.gates.length} />
+        <Metric icon="book" label={t('envMetricCases')} value={data.cases.length} />
+        <Metric icon="decision" label={t('envMetricPending')} value={pending.length} muted={pending.length === 0} />
       </div>
-    </section>
-    <div className="dt-env-tabbar">
-      <div className="dt-subtabs dt-env-tabs" role="tablist" aria-label={t('settingsGroup.environment')}>
-        {TABS.map(name => <button key={name} type="button" role="tab" aria-selected={tab === name} aria-label={t(`envTab.${name}`)} className="dt-subtab" onClick={() => setTab(name)}>
-          {t(`envTab.${name}`)}{tabCount(name) !== undefined && <span className="dt-env-tab-count">{tabCount(name)}</span>}
-        </button>)}
+      <div className="dt-env-grid">
+        <section className="dt-env-panel" aria-label={t('envGuardsTitle')}>
+          <div className="dt-env-panel-head">
+            <div>
+              <h3 className="dt-env-panel-title">{t('envGuardsTitle')}</h3>
+              <p className="dt-env-panel-desc">{t('envGuardsShort')}</p>
+            </div>
+            <div className="dt-env-seg" role="tablist" aria-label={t('envGuardsTitle')}>
+              <button type="button" role="tab" className="dt-env-seg-btn" aria-selected={guards === 'gates'} onClick={() => setGuards('gates')}>{t('envMetricGates')} {pack.gates.length}</button>
+              <button type="button" role="tab" className="dt-env-seg-btn" aria-selected={guards === 'rules'} onClick={() => setGuards('rules')}>{t('envMetricRules')} {pack.rules.length}</button>
+            </div>
+          </div>
+          {guards === 'gates'
+            ? pack.gates.length === 0
+              ? <EmptyState icon="shield" title={t('envNoGatesTitle')} hint={t('envNoGatesHint')}
+                action={<Button variant="outline" size="sm" icon={<Icon name="plus" size={14} />} onClick={propose}>{t('envProposeGate')}</Button>} />
+              : <div className="dt-env-list">{pack.gates.map(gate => <GateRow key={gate.id} gate={gate} />)}</div>
+            : pack.rules.length === 0
+              ? <EmptyState icon="review" title={t('envNoRulesTitle')} hint={t('envNoRulesHint')} />
+              : <div className="dt-env-list">{pack.rules.map(rule => <RuleRow key={rule.id} rule={rule} />)}</div>}
+        </section>
+        <section className="dt-env-panel" aria-label={t('envTrailTitle')}>
+          <div className="dt-env-panel-head">
+            <div>
+              <h3 className="dt-env-panel-title">{t('envTrailTitle')}</h3>
+              <p className="dt-env-panel-desc">{t('envTrailHint')}</p>
+            </div>
+            <button type="button" className="dt-env-link" onClick={openHistory}>{t('envAllVersions')} →</button>
+          </div>
+          <div className="dt-env-timeline">
+            {trail.map(revision => <VersionRow key={revision.revision} revision={revision} active={revision.revision === pack.revision} totalCases={data.cases.length} />)}
+          </div>
+        </section>
       </div>
-      {tab === 'pack' && <Button variant="outline" size="sm" icon={<Icon name="plus" size={14} />} onClick={propose}>{t('envNewCandidate')}</Button>}
-      {tab === 'cases' && <Button variant="outline" size="sm" icon={<Icon name={showCaseForm ? 'close' : 'plus'} size={14} />} onClick={() => setShowCaseForm(!showCaseForm)}>{t('envRecordCase')}</Button>}
-      {tab === 'candidates' && <Button variant="outline" size="sm" icon={<Icon name={showCandidateForm ? 'close' : 'plus'} size={14} />} onClick={() => setShowCandidateForm(!showCandidateForm)}>{t('envNewCandidate')}</Button>}
-    </div>
+      <section className="dt-env-panel dt-env-pending" aria-label={t('envPendingTitle')}>
+        <div className="dt-env-panel-head">
+          <div>
+            <h3 className="dt-env-panel-title">{t('envPendingTitle')}</h3>
+            <p className="dt-env-panel-desc">{t('envPendingHint')}</p>
+          </div>
+          <span className="dt-env-counter">{pending.length}</span>
+        </div>
+        {pending.length === 0
+          ? <EmptyState icon="spark" title={t('envPendingEmptyTitle')} hint={t('envPendingEmptyHint')} />
+          : <div className="dt-env-pending-list">{pending.map(candidate => <PendingRow key={candidate.id} candidate={candidate} onOpen={openCandidates} />)}</div>}
+      </section>
+    </>}
 
-    {tab === 'pack' && <div className="dt-env-panel" role="tabpanel">
-      <div className="dt-env-section-head"><div><div className="dt-env-section-title">{t('envGatesTitle')}</div><Hint>{t('envGatesTabHint')}</Hint></div>
-        <Tag tone={pack.gates.length ? 'success' : 'neutral'}>{pack.gates.length ? t('envEnforced') : t('envNotConfigured')}</Tag></div>
-      {pack.gates.length === 0 ? <EmptyState icon="shield" title={t('envNoGatesTitle')} hint={t('envNoGatesHint')}
-        action={<Button variant="outline" size="sm" icon={<Icon name="plus" size={14} />} onClick={propose}>{t('envProposeGate')}</Button>} />
-        : <div className="dt-env-stack">{pack.gates.map(gate => <GateCard key={gate.id} gate={gate} />)}</div>}
-      <div className="dt-env-section-head"><div><div className="dt-env-section-title">{t('envRulesTitle')}</div><Hint>{t('envRulesTabHint')}</Hint></div></div>
-      {pack.rules.length === 0 ? <EmptyState icon="review" title={t('envNoRulesTitle')} hint={t('envNoRulesHint')} />
-        : <div className="dt-env-stack">{pack.rules.map(rule => <article key={rule.id} className="dt-env-item">
-          <div className="dt-env-item-head"><span className="dt-env-item-icon"><Icon name="review" size={15} /></span><span className="dt-env-item-title">{rule.title}</span>
-            <Tag tone="neutral">{rule.id}</Tag>{!rule.enabled && <Tag tone="quiet">{t('envRuleDisabled')}</Tag>}</div>
-          <p className="dt-env-text">{rule.text}</p></article>)}</div>}
-    </div>}
-
-    {tab === 'cases' && <div className="dt-env-panel" role="tabpanel">
+    {view === 'cases' && <div className="dt-env-view">
+      {back}
+      <div className="dt-env-section-head">
+        <div><h2 className="dt-env-section-title">{t('envCasesTitle')}</h2><Hint>{t('envCasesHintShort')}</Hint></div>
+        <Button variant="outline" size="sm" icon={<Icon name={showCaseForm ? 'close' : 'plus'} size={14} />} onClick={() => setShowCaseForm(!showCaseForm)}>{t('envRecordCase')}</Button>
+      </div>
       {showCaseForm && <form className="dt-env-form" onSubmit={event => { event.preventDefault(); void act(recordManual) }}>
         <div className="dt-env-form-head"><div><div className="dt-env-form-title">{t('envRecordCase')}</div><Hint>{t('envRecordCaseHint')}</Hint></div></div>
         <div className="dt-env-form-grid">
@@ -218,12 +323,16 @@ export function EnvironmentPage() {
         <div className="dt-env-form-actions"><Button variant="outline" onClick={() => { setShowCaseForm(false); setManual(EMPTY_CASE) }}>{t('cancel')}</Button>
           <Button variant="primary" disabled={busy || !manual.title.trim() || !manual.summary.trim()} onClick={() => void act(recordManual)}>{t('envSaveCase')}</Button></div>
       </form>}
-      <div className="dt-env-section-head"><div><div className="dt-env-section-title">{t('envCasesTitle')}</div><Hint>{t('envCasesHintShort')}</Hint></div></div>
       {data.cases.length === 0 ? <EmptyState icon="inbox" title={t('envNoCasesTitle')} hint={t('envNoCasesHint')} />
         : <div className="dt-env-stack">{data.cases.map(item => <CaseCard key={item.id} item={item} />)}</div>}
     </div>}
 
-    {tab === 'candidates' && <div className="dt-env-panel" role="tabpanel">
+    {view === 'candidates' && <div className="dt-env-view">
+      {back}
+      <div className="dt-env-section-head">
+        <div><h2 className="dt-env-section-title">{t('envCandidatesTitle')}</h2><Hint>{t('envCandidatesHintShort')}</Hint></div>
+        <Button variant="outline" size="sm" icon={<Icon name={showCandidateForm ? 'close' : 'plus'} size={14} />} onClick={() => setShowCandidateForm(!showCandidateForm)}>{t('envNewCandidate')}</Button>
+      </div>
       {showCandidateForm && <form className="dt-env-form" onSubmit={event => { event.preventDefault(); void act(createCandidate) }}>
         <div className="dt-env-form-head"><div><div className="dt-env-form-title">{t('envNewCandidate')}</div><Hint>{t('envNewCandidateHint')}</Hint></div>
           <SegmentedControl options={[{ value: 'rule', label: t('envProposalKind.rule'), title: t('envRuleOptionHint') },
@@ -257,14 +366,16 @@ export function EnvironmentPage() {
           <Button variant="primary" disabled={busy || !draft.id.trim() || !draft.name.trim() || !draft.rationale.trim()
             || (draft.kind === 'rule' ? !draft.text.trim() : !draft.command.trim())} onClick={() => void act(createCandidate)}>{t('envCreateCandidate')}</Button></div>
       </form>}
-      <div className="dt-env-section-head"><div><div className="dt-env-section-title">{t('envCandidatesTitle')}</div><Hint>{t('envCandidatesHintShort')}</Hint></div></div>
       {data.candidates.length === 0 ? <EmptyState icon="decision" title={t('envNoCandidatesTitle')} hint={t('envNoCandidatesHint')}
         action={<Button variant="outline" size="sm" icon={<Icon name="plus" size={14} />} onClick={() => setShowCandidateForm(true)}>{t('envNewCandidate')}</Button>} />
         : <div className="dt-env-stack">{data.candidates.map(candidate => <CandidateCard key={candidate.id} candidate={candidate} busy={busy} act={act} openCases={openCases} />)}</div>}
     </div>}
 
-    {tab === 'history' && <div className="dt-env-panel" role="tabpanel">
-      <div className="dt-env-section-head"><div><div className="dt-env-section-title">{t('envHistoryTitle')}</div><Hint>{t('envHistoryHint')}</Hint></div></div>
+    {view === 'history' && <div className="dt-env-view">
+      {back}
+      <div className="dt-env-section-head">
+        <div><h2 className="dt-env-section-title">{t('envHistoryTitle')}</h2><Hint>{t('envHistoryHint')}</Hint></div>
+      </div>
       <div className="dt-env-history">{data.history.slice().reverse().map(revision => {
         const active = revision.revision === pack.revision
         return <article key={revision.revision} className="dt-env-history-item" data-active={active || undefined}>

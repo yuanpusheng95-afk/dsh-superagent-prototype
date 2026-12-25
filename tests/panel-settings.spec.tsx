@@ -129,6 +129,8 @@ it('lists the settings groups stages first, opens each stage\'s group from its s
   await mount()
   await click(tab(zh['tab.settings']))
   expect(all('.dt-settings-link').map(link => link.textContent)).toEqual(['来源', '评估', '执行', '环境工程', '提示词', '部署'])
+  expect(document.querySelector('.dt-settings-nav')?.getAttribute('role')).toBe('tablist')
+  expect(all('.dt-settings-link').every(link => link.getAttribute('role') === 'tab' && link.getAttribute('aria-selected') === String(link.getAttribute('aria-current') === 'page'))).toBe(true)
   expect(document.querySelector('.dt-settings-link[aria-current="page"]')?.textContent).toBe(zh['term.source'])
   for (const [tab, group] of [['来源', '来源'], ['评估', '评估'], ['执行', '执行']] as const) {
     await click(find(tab, '[role="tab"]'))

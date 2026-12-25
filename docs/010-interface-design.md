@@ -23,7 +23,14 @@ The Environment settings answers, in order:
 3. **What is waiting for a human decision?** Candidate rules and gates, replay results and approve/reject actions.
 4. **How did we get here, and can we safely undo it?** Immutable revision history and rollback.
 
-Those are four tabs rather than four long stacked cards:
+The settings groups live in a top horizontal tab bar over a bounded, centered reading column (up to 1120px).
+The Environment group opens on the approved overview: its section heading and actions, the active pack as the main
+hero card, four metric cards (rules, gates, cases, pending candidates), a two-column panel pair (rules and gates with
+a gates/rules switch, and the recent version trail), then the pending-candidates panel. Cases, the full candidate
+list with replay/approve/reject actions, and the complete version history with rollback open as focused views from
+the overview, keeping the same real data and actions described below.
+
+Those are four questions rather than four long stacked cards:
 
 ```text
 Environment
