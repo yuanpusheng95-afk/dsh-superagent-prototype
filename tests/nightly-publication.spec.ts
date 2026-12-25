@@ -31,3 +31,25 @@ it('publishes only nightly files to a new branch, pushes it, and opens a PR with
     expect(JSON.parse(readFileSync(record, 'utf8')).payload).toMatchObject({ head: result.branch, base: 'main' })
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+it('falls back to the GitHub Git Data API when git push cannot reach origin', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { publishNightlyBranch } = await import('../src/app/nightly-publication.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-publish-api-'))
+  try {
+    const root = join(dir, 'repo'); const state = join(dir, 'state'); const record = join(dir, 'gh-api.jsonl')
+    mkdirSync(root); execFileSync('git', ['init', '-b', 'main', root]); execFileSync('git', ['-C', root, 'config', 'user.name', 'Test']); execFileSync('git', ['-C', root, 'config', 'user.email', 'test@example.com'])
+    writeFileSync(join(root, 'LESSONS.md'), '# old\n'); mkdirSync(join(root, 'tests')); execFileSync('git', ['-C', root, 'add', '.']); execFileSync('git', ['-C', root, 'commit', '-m', 'base'])
+    execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'file:///definitely/missing/nightly-api-remote.git'])
+    writeFileSync(join(root, 'LESSONS.md'), '# old\n\n### API fallback\n'); writeFileSync(join(root, 'tests/nightly-api-fallback.spec.ts'), 'export {}\n')
+    const gh = join(dir, 'gh.mjs'); writeFileSync(gh, `#!${process.execPath}\nimport fs from 'node:fs'; const a=process.argv.slice(2); if(a[0]==='auth'&&a[1]==='token'){console.log('fake-token')} else if(a[0]==='api'){const m=a.indexOf('--method'), method=m>=0?a[m+1]:'GET', path=a[m+2], i=a.indexOf('--input'), body=i>=0?JSON.parse(fs.readFileSync(a[i+1],'utf8')):undefined; if(method!=='GET') fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({method,path,body})+'\\n'); let out={}; if(path.endsWith('/git/ref/heads/main')) out={object:{sha:'1111111111111111111111111111111111111111'}}; else if(path.includes('/git/commits/')) out={tree:{sha:'2222222222222222222222222222222222222222'}}; else if(path.endsWith('/git/blobs')) out={sha:'3333333333333333333333333333333333333333'}; else if(path.endsWith('/git/trees')) out={sha:'4444444444444444444444444444444444444444'}; else if(path.endsWith('/git/commits')) out={sha:'5555555555555555555555555555555555555555'}; else if(path.endsWith('/pulls')) out={html_url:'https://example.test/pr/2',number:2}; console.log(JSON.stringify(out))} else process.exit(2)\n`); chmodSync(gh, 0o755)
+    const result = await publishNightlyBranch({ root, stateDir: state, date: '2026-12-24', files: ['LESSONS.md', 'tests/nightly-api-fallback.spec.ts'], repo: 'owner/repo', agentLogin: 'agent-bot', ghBin: gh, env: { ...process.env, HOME: dir } })
+    expect(result).toMatchObject({ ok: true, branch: 'nightly/2026-12-24-55555555', commit: '5555555555555555555555555555555555555555', prNumber: 2 })
+    const calls = readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { method: string; path: string; body?: { tree?: { path?: string }[]; head?: string } })
+    expect(calls.some(call => call.path.endsWith('/git/trees') && call.body?.tree?.map(entry => entry.path).includes('tests/nightly-api-fallback.spec.ts'))).toBe(true)
+    expect(calls.some(call => call.path.endsWith('/pulls') && call.body?.head === 'nightly/2026-12-24-55555555')).toBe(true)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

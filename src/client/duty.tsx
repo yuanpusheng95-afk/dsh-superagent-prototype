@@ -497,6 +497,12 @@ function DutyNightly() {
           <div className="d-run-head"><strong>{run.date ?? '—'}</strong><span className="d-pill" data-tone={run.ok ? 'ok' : 'error'}><i />{run.ok ? t('duty.nightlyOk') : t('duty.nightlyFailed')}</span><time>{when(run.startedAt, LANG(t))}</time></div>
           {run.trigger && <div className="d-run-meta"><span>{run.trigger}</span></div>}
           {run.stages.length > 0 && <div className="d-run-stages">{run.stages.map(stage => <span key={stage.name}>{stage.name} <code>{stage.exitCode ?? (stage.timedOut ? 'timeout' : '—')}</code></span>)}</div>}
+          {run.publication && <div className="d-run-publication" data-ok={run.publication.ok}>
+            <div className="d-run-publication-head"><Icon name={run.publication.ok ? 'check' : 'alert'} size={13} /><strong>{run.publication.ok ? t('duty.nightlyPublished') : t('duty.nightlyPublishFailed')}</strong>
+              {run.publication.ok && run.publication.prNumber && run.publication.prUrl && <a href={run.publication.prUrl} target="_blank" rel="noreferrer">{t('duty.openPr', { number: String(run.publication.prNumber) })}</a>}</div>
+            {run.publication.ok && run.publication.branch && <code>{run.publication.branch}</code>}
+            {!run.publication.ok && <><span>{t('duty.nightlyRetryHint')}</span>{run.publication.error && <code>{run.publication.error}</code>}</>}
+          </div>}
           {run.sessionId && <button type="button" className="d-btn d-btn-outline d-btn-sm" onClick={() => openNightly(run.sessionId!)}><Icon name="session" size={13} />{t('duty.openNightlySession')}</button>}
         </div>)}</div>}
       </section>

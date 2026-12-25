@@ -91,3 +91,15 @@ it('requires both the new test and the repository typecheck to pass during verif
       .resolves.toMatchObject({ ok: true, output: expect.stringContaining('typecheck passed') })
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+it('surfaces nightly publication failures and successful PR links in the run view', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-publication-view-'))
+  try {
+    const nightly = join(dir, 'nightly'); mkdirSync(nightly)
+    const base = { startedAt: '2026-12-25T03:17:00.000Z', finishedAt: '2026-12-25T03:18:00.000Z', ok: true, date: '2026-12-25', stages: [] }
+    writeFileSync(join(nightly, 'nightly-runs.jsonl'), JSON.stringify({ ...base, publication: { ok: false, error: 'git push timed out' } }) + '\n' + JSON.stringify({ ...base, startedAt: '2026-12-24T03:17:00.000Z', publication: { ok: true, prNumber: 42, prUrl: 'https://github.com/acme/widgets/pull/42', branch: 'nightly/2026-12-24-abcdef01' } }) + '\n')
+    const runs = readNightlyView(dir).runs
+    expect(runs[0]?.publication).toEqual({ ok: false, error: 'git push timed out' })
+    expect(runs[1]?.publication).toMatchObject({ ok: true, prNumber: 42, branch: 'nightly/2026-12-24-abcdef01' })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

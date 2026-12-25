@@ -20,9 +20,11 @@ export interface NightlyRun {
   db?: string
   trigger?: string
   sessionId?: string
+  publication?: NightlyPublicationView
   stages: NightlyStage[]
   source: 'history' | 'manifest'
 }
+export interface NightlyPublicationView { ok: boolean; branch?: string; commit?: string; prUrl?: string; prNumber?: number; error?: string }
 export interface NightlyReflection {
   lessons: { title?: string; text?: string; evidence?: string }[]
   ruleCandidates: { id?: string; title?: string; text?: string; rationale?: string; caseIds?: string[] }[]
@@ -78,11 +80,20 @@ function normalizeRun(value: unknown, source: NightlyRun['source']): NightlyRun 
       ...(typeof stage.timedOut === 'boolean' ? { timedOut: stage.timedOut } : {}),
     }] : []
   }) : []
+  const publicationRaw = raw.publication && typeof raw.publication === 'object' ? raw.publication as Record<string, unknown> : undefined
+  const publication: NightlyPublicationView | undefined = publicationRaw && typeof publicationRaw.ok === 'boolean' ? {
+    ok: publicationRaw.ok,
+    ...(typeof publicationRaw.branch === 'string' ? { branch: publicationRaw.branch } : {}),
+    ...(typeof publicationRaw.commit === 'string' ? { commit: publicationRaw.commit } : {}),
+    ...(typeof publicationRaw.prUrl === 'string' ? { prUrl: publicationRaw.prUrl } : {}),
+    ...(typeof publicationRaw.prNumber === 'number' ? { prNumber: publicationRaw.prNumber } : {}),
+    ...(typeof publicationRaw.error === 'string' ? { error: publicationRaw.error } : {}),
+  } : undefined
   return {
     startedAt: raw.startedAt, finishedAt: typeof raw.finishedAt === 'string' ? raw.finishedAt : null, ok: raw.ok,
     ...(typeof raw.date === 'string' ? { date: raw.date } : {}), ...(typeof raw.repo === 'string' ? { repo: raw.repo } : {}),
     ...(typeof raw.db === 'string' ? { db: raw.db } : {}), ...(typeof raw.trigger === 'string' ? { trigger: raw.trigger } : {}),
-    ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}), stages, source,
+    ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}), ...(publication ? { publication } : {}), stages, source,
   }
 }
 

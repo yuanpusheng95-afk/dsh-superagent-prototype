@@ -564,3 +564,13 @@
   .d-workspace .dt-settings-nav { position: static; flex-direction: row; flex-wrap: wrap; }
   .d-workspace .dt-settings-link { width: auto; flex: none; }
 }
+/* Nightly publication result: success is quiet, a failed nightly branch push is an explicit warning. */
+.d-run-publication { display: flex; flex-direction: column; gap: 5px; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--d-line); border-radius: 8px; background: var(--d-surface-2); color: var(--d-text-2); font-size: 11.5px; line-height: 17px; }
+.d-run-publication[data-ok='false'] { border-color: color-mix(in srgb, var(--d-amber) 34%, var(--d-line)); background: color-mix(in srgb, var(--d-amber) 8%, var(--d-surface)); color: var(--d-text-2); }
+.d-run-publication-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.d-run-publication-head svg { flex: none; color: var(--d-accent); }
+.d-run-publication[data-ok='false'] .d-run-publication-head svg, .d-run-publication[data-ok='false'] .d-run-publication-head strong { color: var(--d-amber); }
+.d-run-publication-head strong { color: var(--d-text); font-size: 11.5px; font-weight: 600; }
+.d-run-publication-head a { margin-left: auto; color: var(--d-accent); text-decoration: none; }
+.d-run-publication-head a:hover { text-decoration: underline; }
+.d-run-publication code { color: var(--d-text-3); font-family: var(--ds-font-family-code, Menlo, monospace); font-size: 10.5px; white-space: pre-wrap; overflow-wrap: anywhere; }

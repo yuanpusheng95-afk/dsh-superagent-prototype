@@ -1,6 +1,6 @@
 /** Publish only nightly-owned working-tree files to a dedicated branch and open a PR; never pushes main. */
 import { spawn } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
@@ -34,6 +34,41 @@ const checked = (result: RunResult, activity: string): string => {
   return result.stdout.trim()
 }
 
+async function githubApi(gh: string, repo: string, env: NodeJS.ProcessEnv, cwd: string, payloadDir: string,
+  method: string, path: string, payload?: unknown, counter = { value: 0 }): Promise<unknown> {
+  const args = ['api', '--method', method, `repos/${repo}${path}`]
+  if (payload !== undefined) {
+    const file = join(payloadDir, `api-${++counter.value}.json`); writeFileSync(file, JSON.stringify(payload)); args.push('--input', file)
+  }
+  const result = await run(gh, args, { cwd, env }); const text = checked(result, `GitHub API ${method} ${path}`)
+  try { return JSON.parse(text) } catch { throw new Error(`GitHub API ${method} ${path} returned non-JSON output`) }
+}
+
+/** GitHub Git Data API transport used when the local DSH process has no proxy route for a git smart-HTTP push. */
+async function publishViaGitHubApi(input: PublicationsGitInput, files: string[], env: NodeJS.ProcessEnv, temp: string): Promise<{ branch: string; commit: string }> {
+  const api = (method: string, path: string, payload?: unknown) => githubApi(input.gh, input.repo, input.apiEnv, input.root, temp, method, path, payload)
+  const main = await api('GET', '/git/ref/heads/main') as { object?: { sha?: string } }
+  const baseSha = main.object?.sha; if (!baseSha) throw new Error('GitHub main ref did not include a commit SHA')
+  const baseCommit = await api('GET', `/git/commits/${baseSha}`) as { tree?: { sha?: string } }
+  const baseTree = baseCommit.tree?.sha; if (!baseTree) throw new Error('GitHub main commit did not include a tree SHA')
+  const tree = []
+  for (const relative of files) {
+    const content = readFileSync(resolve(temp, relative)).toString('base64')
+    const blob = await api('POST', '/git/blobs', { content, encoding: 'base64' }) as { sha?: string }
+    if (!blob.sha) throw new Error(`GitHub blob creation returned no SHA for ${relative}`)
+    tree.push({ path: relative, mode: '100644', type: 'blob', sha: blob.sha })
+  }
+  const createdTree = await api('POST', '/git/trees', { base_tree: baseTree, tree }) as { sha?: string }
+  if (!createdTree.sha) throw new Error('GitHub tree creation returned no SHA')
+  const createdCommit = await api('POST', '/git/commits', { message: `nightly: record ${input.date} lessons and tests`, tree: createdTree.sha, parents: [baseSha] }) as { sha?: string }
+  if (!createdCommit.sha) throw new Error('GitHub commit creation returned no SHA')
+  const branch = nightlyBranchName(input.date, createdCommit.sha)
+  await api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: createdCommit.sha })
+  return { branch, commit: createdCommit.sha }
+}
+
+interface PublicationsGitInput { gh: string; repo: string; root: string; date: string; apiEnv: NodeJS.ProcessEnv }
+
 /**
  * Create a temporary detached worktree at HEAD, copy only the passed nightly-owned files, commit and push a new
  * nightly/<date>-<commit> branch, then open a PR. Never advances local or remote main.
@@ -60,20 +95,30 @@ export async function publishNightlyBranch(input: PublishNightlyInput): Promise<
     const status = checked(await run(git, ['-C', temp, 'status', '--porcelain'], { cwd: temp, env }), 'git status')
     if (!status) return { ok: true }
     checked(await run(git, ['-C', temp, '-c', 'user.name=dsh-superagent-nightly', '-c', 'user.email=nightly@users.noreply.github.com', 'commit', '-m', `nightly: record ${input.date} lessons and tests`], { cwd: temp, env }), 'git commit')
-    const commit = checked(await run(git, ['-C', temp, 'rev-parse', 'HEAD'], { cwd: temp, env }), 'git rev-parse HEAD')
-    const branch = nightlyBranchName(input.date, commit)
-    checked(await run(git, ['-C', temp, '-c', 'http.version=HTTP/1.1', '-c', 'credential.helper=', '-c', `credential.helper=!${gh} auth git-credential`,
-      'push', 'origin', `HEAD:refs/heads/${branch}`], { cwd: temp, env: { ...env, GH_CONFIG_DIR: ghConfig } }), 'git push nightly branch')
     const owner = input.repo.split('/')[0] ?? ''
     const ownerToken = await run(gh, ['auth', 'token', '--hostname', 'github.com', '--user', owner], { cwd: input.root, env: { ...env, GH_CONFIG_DIR: ghConfig } })
     const token = ownerToken.code === 0 ? ownerToken.stdout.trim() : ''
+    const apiEnv = { ...env, GH_CONFIG_DIR: ghConfig, ...(token ? { GH_TOKEN: token } : {}) }
+    let commit = checked(await run(git, ['-C', temp, 'rev-parse', 'HEAD'], { cwd: temp, env }), 'git rev-parse HEAD')
+    let branch = nightlyBranchName(input.date, commit)
+    const push = await run(git, ['-C', temp, '-c', 'http.version=HTTP/1.1', '-c', 'credential.helper=', '-c', `credential.helper=!${gh} auth git-credential`,
+      'push', 'origin', `HEAD:refs/heads/${branch}`], { cwd: temp, env: { ...env, GH_CONFIG_DIR: ghConfig } })
+    if (push.code !== 0 || push.error) {
+      const pushError = (push.error ?? push.stderr ?? push.stdout).trim().slice(-1500)
+      try {
+        const fallback = await publishViaGitHubApi({ gh, repo: input.repo, root: input.root, date: input.date, apiEnv }, files, env, temp)
+        commit = fallback.commit; branch = fallback.branch
+      } catch (error) {
+        throw new Error(`git push nightly branch failed: ${pushError}; GitHub API fallback failed: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
     const mention = input.agentLogin ? `@${input.agentLogin}` : ''
     const body = [`Nightly automation proposal for ${input.date}.`, '', 'Generated by the independent nightly DSH Session from nightly-only files: LESSONS.md and validated regression tests.', '',
       mention ? `${mention} Please route this PR through the normal host acceptance and superagent review before merge.` : 'Please route this through the normal host acceptance and superagent review before merge.', '',
       input.bodyNote ?? ''].filter(Boolean).join('\n')
     const payloadFile = join(temp, 'pr.json')
     writeFileSync(payloadFile, JSON.stringify({ title: `nightly: record ${input.date} lessons and tests`, head: branch, base: 'main', body }))
-    const pr = await run(gh, ['api', '--method', 'POST', `repos/${input.repo}/pulls`, '--input', payloadFile], { cwd: input.root, env: { ...env, GH_CONFIG_DIR: ghConfig, ...(token ? { GH_TOKEN: token } : {}) } })
+    const pr = await run(gh, ['api', '--method', 'POST', `repos/${input.repo}/pulls`, '--input', payloadFile], { cwd: input.root, env: apiEnv })
     if (pr.code !== 0) return { ok: false, branch, commit, error: `GitHub PR creation failed: ${(pr.stderr || pr.stdout).trim().slice(-1500)}` }
     let parsed: { html_url?: string; number?: number } = {}
     try { parsed = JSON.parse(pr.stdout) as typeof parsed } catch { /* keep branch even when output is not JSON */ }
