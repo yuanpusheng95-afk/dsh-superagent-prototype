@@ -239,6 +239,8 @@ From an allowed GitHub account, open an Issue or post a comment containing `@<ag
 
 A restart ends running Assignments and starts replacements with recovery notes. Team text and overridden prompt parts are retained; parts without overrides follow the new defaults. Review parts marked **Default updated** after upgrading.
 
+DeepSeek Harness imports the bundle from the built `lib/` files of the checkout. `git pull`, a DSH restart and re-enabling the bundle do not rebuild them, so run step 3 before restarting or reloading; otherwise the previous build stays loaded.
+
 A database migrated by a newer version cannot be opened by an older one. Rollback therefore requires the pre-upgrade backup. After upgrading DeepSeek Harness itself, restart the running instance so the panel loads matching artifacts.
 
 ### Agent presets
@@ -271,4 +273,5 @@ Setup problems appear on the overview with a link to the fix, in the panel's lan
 | `dsh-superagent configuration has keys it does not use` (log) | Remove the named keys; the message says where each value lives now |
 | The log says the plugin is incompatible with the running dsh | Install a DeepSeek Harness version within the `engines.dsh` range |
 | The panel shows "Failed to load plugins" after a DeepSeek Harness upgrade | Restart the running instance |
+| After updating the checkout and restarting DSH, a merged change still behaves like the previous build (for example a tool the change adds is still `unknown tool`) | DSH loads the bundle's built `lib/` files, not its sources. Run `pnpm install && pnpm build` in the checkout, then restart DSH or re-enable the bundle in the Plugin Manager |
 | Nothing happens after a mention | Check that the author is on the Source's allowed list, the Source is on, and processing is not paused. On GitHub, a mention added by editing an Issue's body is not received; mention the agent in a comment |
