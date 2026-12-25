@@ -11,6 +11,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import { existsSync, mkdirSync } from 'node:fs'
+import { realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { lockSync } from 'proper-lockfile'
 import { Engine, key, reasonText, type EngineForSettings, type ReceiveResult, type Ticket, type Trigger } from '../core/index.ts'
@@ -240,6 +241,24 @@ export class Runtime extends Service implements SourceHost {
   private closing(): boolean { return this.closingFlag }
   /** Hold evaluation, dispatch, and outbound delivery while paused or awaiting setup; sources still record incoming triggers. */
   private paused(): boolean { return !this.setup.configured() || this.store.settings().paused }
+  /**
+   * Removes the DSH Workspace registrations that older versions created for ticket worktrees: one Workspace per
+   * ticket directory. Deleting a registration keeps the directory, its files and the worker Session's log; the
+   * Session becomes ungrouped. Worker Sessions now start without a Workspace, so this finds nothing new.
+   */
+  private async releaseTicketWorkspaces(): Promise<void> {
+    const directories = new Set<string>()
+    for (const ticket of this.store.tickets.list()) {
+      const directory = ticket.execution?.directory
+      if (!directory) continue
+      directories.add(directory)
+      directories.add(await realpath(directory).catch(() => directory))
+    }
+    if (directories.size === 0) return
+    for (const workspace of this.ctx.workspaceRegistry.list()) {
+      if (directories.has(workspace.path)) await this.ctx.workspaceRegistry.delete(workspace.id)
+    }
+  }
   private async initialize(): Promise<void> {
     // Register management HTTP routes before setup completes so operators can fix setup problems in the UI.
     this.disposers.push(registerHttp(this.ctx, this.httpHost()))
@@ -249,6 +268,9 @@ export class Runtime extends Service implements SourceHost {
     }
     this.sessions.install()
     this.executor.install()
+    await this.releaseTicketWorkspaces().catch(error => {
+      this.ctx.logger.warn('dsh-superagent could not release ticket Workspace registrations: %s', String(error))
+    })
     await this.sessions.ensure(this.masterId, this.machine.stateDir, 'dsh-superagent orchestrator', 'orchestrator')
     for (const id of this.settings.syncable()) await this.settings.sync(id).catch(() => { /* sync() records its failure in health. */ })
     // If stop() was called while awaiting setup, session creation, or policy sync, do not start background loops.

@@ -75,6 +75,8 @@ async function receive(trigger: Trigger, target = runtime) {
   return result
 }
 let services: Record<string, unknown>
+/** DSH's Workspace registry: the orchestrator's Workspace lookup, registrations list, and deletion of old ticket Workspaces. */
+let workspaces: { create: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> }
 /** DSH's job registry the Runtime's Executor reads its workers' shell jobs from. */
 let jobs: ReturnType<typeof jobRegistry>
 /** What worker commands of the startup checks print, by argv; an Error makes the command fail with its message. */
@@ -203,7 +205,8 @@ beforeEach(async () => {
     inspect: vi.fn(async () => ({ events: [] })),
   }
   jobs = jobRegistry()
-  services = { agents, llm: { resolveCallConfig: vi.fn(async value => value) }, sessionController: controller, sessionPersistence: { flush: vi.fn(async () => {}), open: vi.fn(async () => ({ read: async () => ({ events: [] }), [Symbol.asyncDispose]: async () => {} })) }, workspaceRegistry: { create: async (cwd: string) => ({ id: cwd }) }, permissionPresets: { set: () => {} }, subprocess, webServer: { host: '127.0.0.1', port: 3082, register: (route: { handler: HttpHandler }) => { http = route.handler; return () => {} } }, jobs: jobs.service }
+  workspaces = { create: vi.fn(async (cwd: string) => ({ id: cwd })), list: vi.fn(() => [] as { id: string; path: string }[]), delete: vi.fn(async () => true) }
+  services = { agents, llm: { resolveCallConfig: vi.fn(async value => value) }, sessionController: controller, sessionPersistence: { flush: vi.fn(async () => {}), open: vi.fn(async () => ({ read: async () => ({ events: [] }), [Symbol.asyncDispose]: async () => {} })) }, workspaceRegistry: workspaces, permissionPresets: { set: () => {} }, subprocess, webServer: { host: '127.0.0.1', port: 3082, register: (route: { handler: HttpHandler }) => { http = route.handler; return () => {} } }, jobs: jobs.service }
   for (const [name, service] of Object.entries(services)) ctx.reflect.provide(name, service)
   for (const cli of [AGENT(), OTHER(), BOT()]) writeFileSync(cli, '#!/bin/sh\n', { mode: 0o755 })
   const store = new Store(join(directory, 'orchestrator.sqlite')); seed(store); store.close()
@@ -1677,6 +1680,29 @@ it('creates an Executor Session under the bundle\'s worker preset, and the main 
   const created = controller.create.mock.calls.map(([options]) => options as { sessionId: string; agentPreset: string })
   expect(created.find(options => options.sessionId === sessionId)).toMatchObject({ agentPreset: 'dsh-superagent-worker' })
   expect(created.find(options => options.sessionId === runtime.masterId)).toMatchObject({ agentPreset: 'dsh-superagent-router' })
+})
+
+it('starts a worker Session with its ticket directory as cwd and no DSH Workspace, so a ticket worktree adds no sidebar Workspace', async () => {
+  const { ticket, sessionId } = await acceptedTicket()
+  const worker = controller.create.mock.calls.map(([options]) => options as Record<string, unknown>)
+    .find(options => options.sessionId === sessionId)!
+  expect(worker).toMatchObject({ cwd: ticket.execution!.directory, agentPreset: 'dsh-superagent-worker' })
+  expect(worker).not.toHaveProperty('workspaceId')
+  expect(workspaces.create).not.toHaveBeenCalledWith(ticket.execution!.directory)
+  // The main Session keeps its own Workspace (the state directory it runs in).
+  expect(workspaces.create).toHaveBeenCalledWith(directory)
+})
+
+it('releases the Workspace registrations older versions made for ticket worktrees on startup, and keeps other Workspaces', async () => {
+  const { ticket } = await acceptedTicket()
+  workspaces.list.mockReturnValue([
+    { id: 'ticket-workspace', path: ticket.execution!.directory },
+    { id: 'other-workspace', path: '/some/other/project' },
+  ])
+  const next = await restart()
+  await next.ready
+  expect(workspaces.delete).toHaveBeenCalledWith('ticket-workspace')
+  expect(workspaces.delete).not.toHaveBeenCalledWith('other-workspace')
 })
 
 it('selects its own preset again for a main Session or worker a person switched before its first turn, and not after it', async () => {
