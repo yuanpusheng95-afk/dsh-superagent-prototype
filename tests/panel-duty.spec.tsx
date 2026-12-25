@@ -155,3 +155,14 @@ it('filters the Work list by lifecycle group without losing the ended ticket', a
   await click(ended!)
   expect(all('.d-ticket-title').map(item => item.textContent)).toEqual(['旧工单'])
 })
+
+it('shows nightly publication failure in the trigger history instead of hiding it behind a green run', async () => {
+  const run = server.nightly.runs[0]!
+  server.nightly.runs[0] = { ...run, publication: { ok: false, error: 'git push timed out' } }
+  try {
+    at({ page: 'nightly' })
+    await mount()
+    expect(text()).toContain(zh['duty.nightlyPublishFailed'])
+    expect(text()).toContain('git push timed out')
+  } finally { server.nightly.runs[0] = run }
+})
