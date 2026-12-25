@@ -25,7 +25,7 @@ The schema supports `*`, `**` and `?` globs. The current Coding lane asset is `d
 | --- | --- | --- | --- | --- |
 | `repo-check` | active | ready, merge | always | Environment Pack gate |
 | `red-check` | active | ready, merge | changed test files | Environment Pack gate |
-| `break-check` | active | ready, merge | changed `src/` files | Environment Pack gate |
+| `break-check` | active | ready, merge | changed `src/` or `packages/*/src/` files | Environment Pack gate |
 | `web-ui-smoke` | active gate | ready, release | `packages/dsh-superagent-client/src/**` or `src/app/http.ts` | `ui-smoke-gate.mjs` → ego-browser recipe against isolated DSH Web |
 | `desktop-smoke` | planned | release, nightly | package, Cordis patch, runtime/session changes | current packaged DSH Desktop app via Computer Use (no second instance) |
 | `live-github-smoke` | planned | nightly | optional | dedicated test-repository flow |
