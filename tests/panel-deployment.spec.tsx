@@ -2,9 +2,9 @@
 // The Deployment settings and the Plugin Manager page.
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { PluginConfig } from '../src/client/deployment.tsx'
+import { PluginConfig } from '../packages/dsh-superagent-client/src/deployment.tsx'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { zh } from '../src/client/locales.ts'
+import { zh } from '../packages/dsh-superagent-client/src/locales.ts'
 import { usePanel, mount, remount, settle, all, find, tab, click, type, text, field, at, translator } from './fixtures/panel.tsx'
 import { server, problemOf, fakeForm } from './fixtures/panel-server.ts'
 

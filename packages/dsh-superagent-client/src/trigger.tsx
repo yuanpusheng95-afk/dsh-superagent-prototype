@@ -1,6 +1,6 @@
 /** Trigger status view listing Threads filtered by subscription and evaluation activity. */
 import { useState } from 'react'
-import { THREAD_FILTERS, type ThreadFilter } from '../app/api.ts'
+import { THREAD_FILTERS, type ThreadFilter } from '../../../src/app/api.ts'
 import { usePoll } from './api.ts'
 import { Pill } from './controls.tsx'
 import { usePanel } from './provider.tsx'

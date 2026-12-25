@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The Environment settings group: active pack, cases, candidate replay/approval, and rollback controls.
 import { expect, it } from 'vitest'
-import { zh } from '../src/client/locales.ts'
+import { zh } from '../packages/dsh-superagent-client/src/locales.ts'
 import { usePanel, mount, all, click, settle, text, at, tab } from './fixtures/panel.tsx'
 import { server } from './fixtures/panel-server.ts'
 

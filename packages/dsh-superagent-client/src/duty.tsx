@@ -1,7 +1,7 @@
 /** Duty Desk: the attention-first daily surface over the existing Source → Eval → Ticket → Assignment model. */
 import { useState, type ReactNode } from 'react'
-import type { ApiResponse } from '../app/api.ts'
-import type { AcceptanceEvidence, EnvironmentCase } from '../environment/model.ts'
+import type { ApiResponse } from '../../../src/app/api.ts'
+import type { AcceptanceEvidence, EnvironmentCase } from '../../../src/environment/model.ts'
 import type { Problem, SourceStatusRow, TicketPageView, TicketRow } from './api.ts'
 import { usePoll } from './api.ts'
 import { Icon, type IconName, type TagTone } from './controls.tsx'

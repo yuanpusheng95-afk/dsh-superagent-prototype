@@ -1,7 +1,7 @@
 /** Coding Environment settings: active pack, human-reviewable cases, governed candidates and immutable history. */
 import { useState, type ReactNode } from 'react'
-import type { ApiResponse } from '../app/api.ts'
-import type { EnvironmentCandidate, EnvironmentCase, GateDefinition, ReplayCaseResult } from '../environment/model.ts'
+import type { ApiResponse } from '../../../src/app/api.ts'
+import type { EnvironmentCandidate, EnvironmentCase, GateDefinition, ReplayCaseResult } from '../../../src/environment/model.ts'
 import { Button, Icon, Input, SegmentedControl, Tag, type IconName, type TagTone } from './controls.tsx'
 import { usePoll } from './api.ts'
 import { usePanel } from './provider.tsx'

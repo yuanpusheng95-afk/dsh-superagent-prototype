@@ -385,30 +385,30 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/sources/feishu-read.ts` | The `feishu/` reads of a Trigger's message, its root, parent and topic, and `feishuThreadContext`, which gives them to assessments with their images |
 | `src/sources/admission-context.ts` | The bounded window an assessment starts from: the first pages of a Trigger's Thread, read through its kind, and the messages around the Trigger |
 | `src/sources/feishu-image.ts` | Reads a Feishu message's image as an attachment for the assessing Session |
-| `src/client/index.tsx` | The client plugin entry: the sidebar entry, the main panel and the page in DeepSeek Harness's Plugin Manager |
-| `src/client/app.tsx` | The panel: header, search, glossary, tabs and the page of the current route |
-| `src/client/provider.tsx` | What every page reads from its host: copy, calls, navigation, notices, the state poll, and `restart`, which reads the state quickly while dsh-superagent restarts |
-| `src/client/api.ts` | Calls and polls of the management API, typed by `src/app/api.ts`, and the Decision filters of the Eval status |
-| `src/client/route.ts` | The tabs, the settings groups, the typed routes that `parseRoute` reads, and the route memory with the settings group opened last |
-| `src/client/overview.tsx` | The overview |
-| `src/client/source.tsx`, `trigger.tsx`, `eval.tsx`, `execution.tsx` | One file per stage: its status, and its settings where it has some |
-| `src/client/thread.tsx`, `ticket.tsx` | The record pages: a Thread with its timeline, and a Ticket with its authorization, Inputs and Assignments |
-| `src/client/settings.tsx` | The Settings tab: the group navigation and the group on screen |
-| `src/client/environment.tsx` | The Environment settings group: active pack and gates, cases, candidates with replay/approve/reject controls, and pack rollback |
-| `src/client/duty.tsx` | The Briefing (Duty Desk route): the quiet daily home, decision brief, ticket dossier, work and source views, embedded Settings, and gate-candidate review over the real API |
-| `src/client/settings-kit.tsx` | The building blocks of settings blocks: the settings the stage groups share, `useBlockDraft`, the fields, among them a Source kind's, and the history of saves |
-| `src/client/prompts.tsx` | The Prompts settings: the page owns the view it read and its editor the draft, and the Edit, Full prompt and History tabs render from them; a built-in part's editor shows a changed default and keeps or drops the override |
-| `src/client/prompt-config.ts` | The prompt configuration by section, by the team sections, skill names, built-in parts (`part/<key>`, with `withOverride`) and part headings the prompt views give, and the line diff of the full prompt, as pure functions |
-| `src/client/deployment.tsx` | The Deployment settings, also shown in DeepSeek Harness's Plugin Manager |
-| `src/client/draft.tsx` | Settings drafts: `draftReducer`, their states and their merge with a newer saved revision, `saveBarText`, the save bar's line, and the save bar |
-| `src/client/controls.tsx` | Local copies of DeepSeek Harness's controls, which follow its markup, keyboard behaviour and design tokens, since the bundle does not import `@deepseek-ai/dsh-client-ui-primitives`; they read no context |
-| `src/client/widgets.tsx` | The small components the pages share, which read the panel's context: sections, page heads, load states, times, links, confirmed actions, the setup check and Markdown |
-| `src/client/rows.tsx` | The rows the pages share: a Ticket, a Thread and a Decision, a Thread's chip, and the folding of runs of automated messages |
-| `src/client/markdown.ts` | The Markdown subset of reports and questions, and the bare addresses in messages, as blocks and inline parts |
-| `src/client/text.ts` | Copy by key and the wording of domain values, reasons, senders and times |
-| `src/client/marks.ts` | The marks of the states the views classify: a Ticket's or a Thread's stage, a Source's state and a Decision's outcome, each as a dot, an icon, a tone and a label |
-| `src/client/locales.ts` | All copy in both languages, and the glossary of [001 Domain model](001-domain.md) |
-| `src/client/client.css`, `duty.css`, `css.d.ts` | The panel's stylesheets, loaded as text; the Duty Desk styles map its own variables onto DeepSeek Harness tokens |
+| `packages/dsh-superagent-client/src/index.tsx` | The client plugin entry: the sidebar entry, the main panel and the page in DeepSeek Harness's Plugin Manager |
+| `packages/dsh-superagent-client/src/app.tsx` | The panel: header, search, glossary, tabs and the page of the current route |
+| `packages/dsh-superagent-client/src/provider.tsx` | What every page reads from its host: copy, calls, navigation, notices, the state poll, and `restart`, which reads the state quickly while dsh-superagent restarts |
+| `packages/dsh-superagent-client/src/api.ts` | Calls and polls of the management API, typed by `src/app/api.ts`, and the Decision filters of the Eval status |
+| `packages/dsh-superagent-client/src/route.ts` | The tabs, the settings groups, the typed routes that `parseRoute` reads, and the route memory with the settings group opened last |
+| `packages/dsh-superagent-client/src/overview.tsx` | The overview |
+| `packages/dsh-superagent-client/src/source.tsx`, `trigger.tsx`, `eval.tsx`, `execution.tsx` | One file per stage: its status, and its settings where it has some |
+| `packages/dsh-superagent-client/src/thread.tsx`, `ticket.tsx` | The record pages: a Thread with its timeline, and a Ticket with its authorization, Inputs and Assignments |
+| `packages/dsh-superagent-client/src/settings.tsx` | The Settings tab: the group navigation and the group on screen |
+| `packages/dsh-superagent-client/src/environment.tsx` | The Environment settings group: active pack and gates, cases, candidates with replay/approve/reject controls, and pack rollback |
+| `packages/dsh-superagent-client/src/duty.tsx` | The Briefing (Duty Desk route): the quiet daily home, decision brief, ticket dossier, work and source views, embedded Settings, and gate-candidate review over the real API |
+| `packages/dsh-superagent-client/src/settings-kit.tsx` | The building blocks of settings blocks: the settings the stage groups share, `useBlockDraft`, the fields, among them a Source kind's, and the history of saves |
+| `packages/dsh-superagent-client/src/prompts.tsx` | The Prompts settings: the page owns the view it read and its editor the draft, and the Edit, Full prompt and History tabs render from them; a built-in part's editor shows a changed default and keeps or drops the override |
+| `packages/dsh-superagent-client/src/prompt-config.ts` | The prompt configuration by section, by the team sections, skill names, built-in parts (`part/<key>`, with `withOverride`) and part headings the prompt views give, and the line diff of the full prompt, as pure functions |
+| `packages/dsh-superagent-client/src/deployment.tsx` | The Deployment settings, also shown in DeepSeek Harness's Plugin Manager |
+| `packages/dsh-superagent-client/src/draft.tsx` | Settings drafts: `draftReducer`, their states and their merge with a newer saved revision, `saveBarText`, the save bar's line, and the save bar |
+| `packages/dsh-superagent-client/src/controls.tsx` | Local copies of DeepSeek Harness's controls, which follow its markup, keyboard behaviour and design tokens, since the bundle does not import `@deepseek-ai/dsh-client-ui-primitives`; they read no context |
+| `packages/dsh-superagent-client/src/widgets.tsx` | The small components the pages share, which read the panel's context: sections, page heads, load states, times, links, confirmed actions, the setup check and Markdown |
+| `packages/dsh-superagent-client/src/rows.tsx` | The rows the pages share: a Ticket, a Thread and a Decision, a Thread's chip, and the folding of runs of automated messages |
+| `packages/dsh-superagent-client/src/markdown.ts` | The Markdown subset of reports and questions, and the bare addresses in messages, as blocks and inline parts |
+| `packages/dsh-superagent-client/src/text.ts` | Copy by key and the wording of domain values, reasons, senders and times |
+| `packages/dsh-superagent-client/src/marks.ts` | The marks of the states the views classify: a Ticket's or a Thread's stage, a Source's state and a Decision's outcome, each as a dot, an icon, a tone and a label |
+| `packages/dsh-superagent-client/src/locales.ts` | All copy in both languages, and the glossary of [001 Domain model](001-domain.md) |
+| `packages/dsh-superagent-client/src/client.css`, `duty.css`, `css.d.ts` | The panel's stylesheets, loaded as text; the Duty Desk styles map its own variables onto DeepSeek Harness tokens |
 
 `src/sources/github.ts` and `src/sources/feishu.ts` are also the entries of the two Source plugins, built by `tsdown.config.ts` and exported in `package.json` as `./github-watch` and `./feishu-watch`. The optional Nightly and GitHub PR watcher components are standalone bundle packages under `packages/dsh-superagent-nightly` and `packages/dsh-superagent-github-pr-watch`; each has its own `package.json`, `cordis.patch.yml`, and `index.js`, injects the shared `orchestrator` service, and is installed independently of the main bundle. The worker and router presets are also a configuration-only bundle package, `packages/dsh-superagent-presets`, installed alongside the main bundle. The bundle's `cordis.patch.yml` inserts the three plugins, with Feishu disabled.
 

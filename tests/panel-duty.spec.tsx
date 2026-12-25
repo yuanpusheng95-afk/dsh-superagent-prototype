@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The Briefing (Duty Desk route): real overview → decision brief, ticket dossier, work, sources, standards, and the real main Session.
 import { expect, it } from 'vitest'
-import { zh } from '../src/client/locales.ts'
+import { zh } from '../packages/dsh-superagent-client/src/locales.ts'
 import { at, all, click, find, mount, settle, text, usePanel } from './fixtures/panel.tsx'
 import { server } from './fixtures/panel-server.ts'
 

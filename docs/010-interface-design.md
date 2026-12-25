@@ -105,7 +105,7 @@ Host acceptance evidence is a folded detail on the Ticket page. It renders as ev
 
 ### Briefing (Duty Desk route): the daily surface
 
-The panel now opens on a **简报 / Briefing** (`src/client/duty.tsx`, internal route `duty`) rather than a settings page. It keeps the dsh-superagent domain model unchanged and changes what is shown first:
+The panel now opens on a **简报 / Briefing** (`packages/dsh-superagent-client/src/duty.tsx`, internal route `duty`) rather than a settings page. It keeps the dsh-superagent domain model unchanged and changes what is shown first:
 
 - **简报 / Briefing** — a deterministic briefing computed from `GET overview`: 24-hour request flow, open Tickets, Source health, Environment summary and at most one decision brief for the highest-priority Ticket waiting on a person. When more than one Ticket needs a person, the remaining waiting Tickets appear below the brief with their source, status, reason and a way into the Ticket dossier. Its "Supervisor note" is derived from real host acceptance records; it is not a fabricated AI quote. When nothing waits, the page stays quiet.
 - **工单档案 / Ticket dossier** — the real Ticket detail with request preview, host acceptance evidence and gate receipts, deliverable links, Worker Session shortcut, retry/stop controls, and an execution trail built from Assignments, Reports and acceptance records.

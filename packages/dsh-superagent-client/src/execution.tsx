@@ -1,7 +1,7 @@
 /** Execution status view (active Tickets and pause control) and Execution settings group (Executor capacity and workspace environment). */
 import { useRef, useState } from 'react'
-import { TICKET_FILTERS, type TicketFilter } from '../app/api.ts'
-import { LIMITS } from '../limits.ts'
+import { TICKET_FILTERS, type TicketFilter } from '../../../src/app/api.ts'
+import { LIMITS } from '../../../src/limits.ts'
 import { usePoll, type SettingsView, type SourceView, type StateView } from './api.ts'
 import { Button, DisclosureRow, Icon, InfoTip, Input, Pill } from './controls.tsx'
 import { SaveBar } from './draft.tsx'

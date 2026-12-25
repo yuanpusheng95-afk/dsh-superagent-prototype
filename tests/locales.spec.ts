@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { EffectKind } from '../src/app/effects.ts'
-import { en, zh, type DshSuperagentKey } from '../src/client/locales.ts'
-import { reasonLabel, type T } from '../src/client/text.ts'
+import { en, zh, type DshSuperagentKey } from '../packages/dsh-superagent-client/src/locales.ts'
+import { reasonLabel, type T } from '../packages/dsh-superagent-client/src/text.ts'
 import { REASONS, USER_ERRORS } from '../src/core/index.ts'
 
 const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort()

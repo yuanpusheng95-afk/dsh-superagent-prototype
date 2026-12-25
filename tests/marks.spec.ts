@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { zh } from '../src/client/locales.ts'
-import { decisionMark, reportDot, sourceMark, threadMark, ticketMark } from '../src/client/marks.ts'
+import { zh } from '../packages/dsh-superagent-client/src/locales.ts'
+import { decisionMark, reportDot, sourceMark, threadMark, ticketMark } from '../packages/dsh-superagent-client/src/marks.ts'
 import { translator } from './fixtures/panel.tsx'
 
 const t = translator(zh)

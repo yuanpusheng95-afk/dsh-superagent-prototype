@@ -1,9 +1,9 @@
 /** Same-origin client and polling hook for the orchestrator management API. */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Api, ApiRequest, ApiResponse } from '../app/api.ts'
-import { USER_ERRORS, type UserErrorCode } from '../core/errors.ts'
-import type { TicketStage } from '../core/stage.ts'
-import type { SetupProblem } from '../setup.ts'
+import type { Api, ApiRequest, ApiResponse } from '../../../src/app/api.ts'
+import { USER_ERRORS, type UserErrorCode } from '../../../src/core/errors.ts'
+import type { TicketStage } from '../../../src/core/stage.ts'
+import type { SetupProblem } from '../../../src/setup.ts'
 
 /** Host rejection identified by a structured user error code and interpolation values. */
 export interface UserFailure { code: UserErrorCode; values: Record<string, string> }

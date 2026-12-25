@@ -1,10 +1,10 @@
 /** Localization, reason formatting, message marker cleanup, and relative timestamp helpers. */
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import type { DshSuperagentKey } from './locales.ts'
-import type { Localized } from '../sources/kind.ts'
-import type { SetupProblem } from '../setup.ts'
-import type { Health } from '../sources/host.ts'
-import { reasonText, type Reason } from '../core/reasons.ts'
+import type { Localized } from '../../../src/sources/kind.ts'
+import type { SetupProblem } from '../../../src/setup.ts'
+import type { Health } from '../../../src/sources/host.ts'
+import { reasonText, type Reason } from '../../../src/core/reasons.ts'
 
 export type T = Translate<DshSuperagentKey>
 export const errorText = (failure: unknown): string => failure instanceof Error ? failure.message : String(failure)

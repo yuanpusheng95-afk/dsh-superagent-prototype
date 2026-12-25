@@ -1,9 +1,9 @@
 /**
  * Bilingual UI dictionaries (`[zh, en]`) and glossary groupings, following the domain terms in `docs/001-domain.md`.
  */
-import { USER_ERRORS } from '../core/errors.ts'
-import { SETUP_PROBLEMS } from '../setup.ts'
-import { HEALTH_TEXT } from '../sources/host.ts'
+import { USER_ERRORS } from '../../../src/core/errors.ts'
+import { SETUP_PROBLEMS } from '../../../src/setup.ts'
+import { HEALTH_TEXT } from '../../../src/sources/host.ts'
 
 const TEXT = {
   // Shared
