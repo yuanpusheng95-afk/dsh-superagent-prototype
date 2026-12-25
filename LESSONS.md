@@ -35,3 +35,11 @@ Seen: 1 day. Evidence: PR #37 对同一变更连续提交 6 次 ready 声明，�
 ### 完整的验证范围才能形成可合并状态
 
 Seen: 1 day. Evidence: PR #37 最终同时通过 repo-check、red-check、break-check 和 web-ui-smoke，并获得 superagent approve；说明实现、回归证据与 UI 门禁都通过后，才适合进入合并审查。
+
+## 2026-12-25
+
+### PR #42 合并顺利：所有门禁均已验证，并获 superagent 批准
+
+Seen: 1 day. Evidence: Nightly digest 窗口 2026-12-23T19:17:00Z → 2026-12-24T19:17:00Z：合并 PR #42，head 99d12ae6da15，host gates verified: repo-check, red-check, break-check, web-ui-smoke；superagent review: approve；rework and thin-evidence signals: none。对应案例 000840aca7ad4160fa48d01d20e6206c（Verified: Show all waiting Tickets in Briefing）。
+
+PR #42（Show all waiting Tickets in the Briefing）在 head 99d12ae6da15 上完成了 repo-check、red-check、break-check 和 web-ui-smoke 的全部门禁验证，并获得 superagent approve，窗口内没有返工（rework）、门禁或后续跟进信号。现有打包的活跃规则和门禁足以促成一次干净的合并，因此本期 nightly digest 证据不支持新增规则、门禁或测试候选。
