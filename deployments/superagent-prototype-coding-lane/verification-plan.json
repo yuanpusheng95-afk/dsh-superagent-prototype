@@ -41,7 +41,7 @@
       "name": "Isolated DSH Web UI smoke",
       "kind": "browser-e2e",
       "phases": ["ready", "release"],
-      "anyChangedPaths": ["src/client/**", "src/app/http.ts"],
+      "anyChangedPaths": ["packages/dsh-superagent-client/src/**", "src/app/http.ts"],
       "gateId": "web-ui-smoke",
       "recipe": "ego-browser/dsh-web-smoke",
       "required": true,

@@ -12,7 +12,7 @@ it('keeps the deployment verification plan valid and distinct by layer id', () =
 it('selects layers by phase and changed path globs without dropping planned policy', () => {
   const ready = selectVerificationLayers(plan, { phase: 'ready', changedPaths: ['docs/011-copy-automerge-pilot.md'] })
   expect(ready.map(layer => layer.id)).toEqual(['repo-check'])
-  const ui = selectVerificationLayers(plan, { phase: 'ready', changedPaths: ['src/client/duty.tsx'] })
+  const ui = selectVerificationLayers(plan, { phase: 'ready', changedPaths: ['packages/dsh-superagent-client/src/duty.tsx'] })
   expect(ui.map(layer => layer.id)).toEqual(['repo-check', 'web-ui-smoke'])
   expect(ui.find(layer => layer.id === 'web-ui-smoke')).toMatchObject({ status: 'active', gateId: 'web-ui-smoke' })
   expect(plannedRequiredLayers(ui)).toEqual([])

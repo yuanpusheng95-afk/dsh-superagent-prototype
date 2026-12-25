@@ -19,7 +19,7 @@ import { feishuLink } from '../src/sources/feishu-channel.ts'
 import { feishuChannel, feishuTriggerId } from '../src/sources/feishu-trigger.ts'
 import { githubLink } from '../src/sources/github-channel.ts'
 import { githubChannel } from '../src/sources/github-trigger.ts'
-import { followupOwners, type ChannelRef } from '../src/core/index.ts'
+import { followupOwners, type ChannelRef, type ReportState, type Ticket } from '../src/core/index.ts'
 
 let directory: string
 let store: Store
@@ -154,6 +154,23 @@ it('does not show a follow-up that reached a ticket as waiting for an Eval, thou
 const load = { running: 0, queued: 0 }
 const problems = (host: ReturnType<typeof views>, health: Parameters<typeof overview>[1] = {}) =>
   overview(host, health, 'v1', load).problems
+
+it('lists only Tickets waiting on a person as needing you, not a Ticket awaiting superagent review', () => {
+  const host = views()
+  const ticket = (id: string, report: ReportState): Ticket => ({ id, title: id, decisionId: 'd', channels: [], undelivered: [], createdAt: at, updatedAt: at,
+    mandate: { strength: 'explicit', policyVersion: 'v', basis: { via: 'listed' }, actor: { source: 'feishu', id: 'ou_alice' }, scope: '' },
+    origin: { triggerId: `e-${id}`, triggerIds: [`e-${id}`] }, inputs: [],
+    assignments: [{ id: `a-${id}`, state: 'running', createdAt: at, report: { state: report, summary: `${id} says`, at } }] })
+  store.tickets.save(ticket('review', 'ready'))
+  store.tickets.save(ticket('blocked', 'blocked'))
+  store.tickets.save(ticket('failed', 'failed'))
+  // A ready Ticket is waiting for the superagent's review, not for a person.
+  store.tickets.save({ ...ticket('answer', 'waiting'), attention: { id: 'q', question: 'Which colour?' } })
+  store.tickets.save(ticket('working', 'progress'))
+  const view = overview(host, {}, 'v1', load)
+  expect(view.person.map(item => item.id).sort()).toEqual(['answer', 'blocked', 'failed'])
+  expect(view.executor.idle).toBe(0)
+})
 
 it('lists an Eval past its deadline, and as dsh-superagent\'s own errors only parts no Source or Policy sync reports', () => {
   const host = views()

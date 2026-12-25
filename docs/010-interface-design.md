@@ -107,9 +107,9 @@ Host acceptance evidence is a folded detail on the Ticket page. It renders as ev
 
 The panel now opens on a **简报 / Briefing** (`packages/dsh-superagent-client/src/duty.tsx`, internal route `duty`) rather than a settings page. It keeps the dsh-superagent domain model unchanged and changes what is shown first:
 
-- **简报 / Briefing** — a deterministic briefing computed from `GET overview`: 24-hour request flow, open Tickets, Source health, Environment summary and at most one decision brief for the highest-priority Ticket waiting on a person. When more than one Ticket needs a person, the remaining waiting Tickets appear below the brief with their source, status, reason and a way into the Ticket dossier. Its "Supervisor note" is derived from real host acceptance records; it is not a fabricated AI quote. When nothing waits, the page stays quiet.
+- **简报 / Briefing** — a deterministic briefing computed from `GET overview`: 24-hour request flow, open Tickets, Source health, Environment summary and at most one decision brief for the highest-priority Ticket waiting on a person. A Ticket whose Worker reported `ready` is waiting for the superagent's review and merge, not for a person, so it is not counted as needing you and no decision brief is made for it. When more than one Ticket needs a person, the remaining waiting Tickets appear below the brief with their source, status, reason and a way into the Ticket dossier. Its "Supervisor note" is derived from real host acceptance records; it is not a fabricated AI quote. When nothing waits, the page stays quiet.
 - **工单档案 / Ticket dossier** — the real Ticket detail with request preview, host acceptance evidence and gate receipts, deliverable links, Worker Session shortcut, retry/stop controls, and an execution trail built from Assignments, Reports and acceptance records.
-- **工作 / Work** — the open and ended Tickets grouped by whose attention they need.
+- **工作 / Work** — the open and ended Tickets grouped by whose attention they need, with a separate group for Tickets awaiting superagent review.
 - **来源 / Sources** — real Source lifecycle, health and 24-hour counts, with links to the existing Source settings.
 - **标准与复盘 / Standards & learning** — pending Environment candidates with their real case or replay evidence and existing replay/approve/reject endpoints. The full Environment editor, cases, history and proposals remain available as the secondary management surface.
 
@@ -135,7 +135,7 @@ The next UI pass moves the daily use surface away from a landing-page hero into 
 - the main workspace has a quiet context bar and a bounded reading column (max 1120px); typography is native sans, using DSH label, border, surface and brand tokens rather than a serif display face or decorative gradient;
 - the Briefing adds a four-cell KPI strip (needs you, running, queued, 24h requests), keeps its evidence-first decision brief and runtime status, and uses smaller display type with calmer spacing so decisions stay above the fold;
 - the Nightly page is a real two-column workspace: a summary strip (runs, reports, latest result, records directory), a trigger history panel and a report panel with structured report rows and test-proposal cards; its layout is driven by `d-nightly-*` classes instead of inline styles;
-- Work has lifecycle filter chips with counts (all / needs you / working / waiting / ended), so ended tickets no longer crowd the active view; the dossier and source rows use quiet bordered surfaces and clearer evidence groups;
+- Work has lifecycle filter chips with counts (all / needs you / superagent review / working / waiting / ended), so ended tickets no longer crowd the active view; the dossier and source rows use quiet bordered surfaces and clearer evidence groups;
 - Preferences renders the existing settings controls inside a two-column sidebar-and-content shell (sticky category nav on wide screens, wrapping chips on narrow screens), with bordered form sections reusing the same tokens;
 - the sidebar collapses into a horizontal scrollable navigation strip at container width ≤ 820px; the brief and Nightly columns stack at the same breakpoint.
 

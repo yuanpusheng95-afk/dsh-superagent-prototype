@@ -1,9 +1,9 @@
 /** Ticket stage classification and retry eligibility (docs/003). */
 import { latestAssignment, waitsForPerson, type Ticket } from './model.ts'
 
-/** High-level execution stage of a ticket: waiting on a person, actively working or queued, idle between turns, or ended. */
-export type TicketStage = { stage: 'person'; action: 'delivery' | 'answer' | 'review' | 'blocked' | 'failed' }
-  | { stage: 'working'; action?: 'queued' } | { stage: 'idle' } | { stage: 'ended' }
+/** High-level execution stage of a ticket: waiting on a person, waiting for the superagent's review, working or queued, idle, or ended. */
+export type TicketStage = { stage: 'person'; action: 'delivery' | 'answer' | 'blocked' | 'failed' }
+  | { stage: 'review' } | { stage: 'working'; action?: 'queued' } | { stage: 'idle' } | { stage: 'ended' }
 
 /** Classifies a ticket's stage; the rules follow the table in docs/003 in order, where the first matching row wins. */
 export function ticketStage(ticket: Ticket): TicketStage {
@@ -12,7 +12,8 @@ export function ticketStage(ticket: Ticket): TicketStage {
   if (ticket.attention) return { stage: 'person', action: 'answer' }
   const assignment = latestAssignment(ticket)
   const report = assignment?.report?.state
-  if (report === 'ready') return { stage: 'person', action: 'review' }
+  // A ready report hands the ticket to the superagent's review and merge, not to a person.
+  if (report === 'ready') return { stage: 'review' }
   // A human follow-up after a blocked or failed report returns the ticket to the executor.
   if ((report === 'blocked' || report === 'failed') && waitsForPerson(ticket)) return { stage: 'person', action: report }
   if (!assignment || assignment.state === 'pending') return { stage: 'working', action: 'queued' }

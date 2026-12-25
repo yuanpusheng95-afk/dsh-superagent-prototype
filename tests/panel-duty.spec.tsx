@@ -3,7 +3,7 @@
 import { expect, it } from 'vitest'
 import { zh } from '../packages/dsh-superagent-client/src/locales.ts'
 import { at, all, click, find, mount, settle, text, usePanel } from './fixtures/panel.tsx'
-import { server } from './fixtures/panel-server.ts'
+import { server, ticketSummary } from './fixtures/panel-server.ts'
 
 usePanel()
 const at_duty = () => at({ page: 'duty' })
@@ -50,6 +50,22 @@ it('keeps the first waiting Ticket as the brief and lists every other waiting Ti
   await click(rows[0]!)
   expect(document.querySelector('.d-h1')?.textContent).toBe('截图工具')
   expect(document.querySelector('.d-view-eyebrow')?.textContent).toContain('Policy abcdef12')
+})
+
+it('does not count a Ticket awaiting superagent review as needing you and lists it in its own Work group', async () => {
+  server.tickets.open = [...server.tickets.open, ticketSummary({ id: 't5', title: '优化工作区', updatedAt: '2026-09-24T00:00:00Z' }, { stage: 'review' })]
+  at_duty()
+  await mount()
+  expect(document.querySelector('.d-display')?.textContent).toContain('现在有 2 件需要你。')
+  expect(document.querySelector('.d-kpi strong')?.textContent).toBe('2')
+  expect(document.querySelector('.d-brief-title')?.textContent).toBe('修复回归')
+  expect(all('.d-queue-row').map(row => row.querySelector('.d-queue-title')?.textContent)).toEqual(['截图工具'])
+  await click(zh['duty.nav.work'])
+  const group = all('.d-work-group').find(item => item.querySelector('.d-work-group-title')?.textContent === zh['duty.groupReview'])
+  expect(group).toBeTruthy()
+  expect(group?.textContent).toContain('优化工作区')
+  expect(group?.textContent).toContain(zh['stage.review'])
+  expect(all('.d-filter-chip').find(item => item.textContent?.startsWith(zh['duty.groupReview']))?.textContent).toContain('1')
 })
 
 it('leaves the calm brief unchanged when nothing waits for a person', async () => {
