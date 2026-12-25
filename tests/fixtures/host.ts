@@ -31,6 +31,7 @@ export function feishu(id: string, text: string, overrides: Record<string, unkno
 type RegisteredTool = { name: string; execute: (args: unknown, execution: { signal: AbortSignal }) => Promise<unknown> }
 type FakeAgent = {
   id: string; status: string; inbox: { nextTurn: UserMessage[]; nextStep: UserMessage[] }
+  whenIdle?: () => Promise<void>
   cancel: Mock; inject: Mock<(message: UserMessage) => void>; steer: Mock<(message: UserMessage) => void>; followup: Mock<(message: UserMessage) => void>
 }
 /** A text message, as DSH's job tools and subagents send their notices. */
@@ -86,19 +87,31 @@ export function jobRegistry(owner: (sessionId: string) => FakeAgent | undefined 
 }
 
 /**
- * DSH's subagents as the Executor uses them. `spawn` starts a child of a Session, an agent while it lives, which a drain of
- * the Session's descendants refuses from then on; `settle` ends one, whose end wakes its idle parent or steers a running one
- * before a wait for the parent's children returns. Releasing or interrupting a child settles it; a drain of descendants
- * injects their ends. The catalog lists every child a Session had.
+ * DSH's subagents as the Executor uses them (0.3.0-rc.4: waitForTreeWork, listDescendants, interrupt; a drain refuses the
+ * Session's subagents from then on). `spawn` starts a child of a Session, a live Agent until it ends; `settle` ends one,
+ * whose end wakes its idle parent or steers a running one. An interrupted child's turn stops, and its Activation ends once
+ * the Agent is idle without pending input. The catalog lists every child a Session had, nested ones included.
  */
 export function subagentRuntime(agents: Map<string, FakeAgent>) {
   const children = new Map<string, { parent: string; live: boolean; settled: PromiseWithResolvers<void> }>()
   const closed = new Set<string>()
+  /** How many parent links lead from `id` up to `rootId`, or undefined when `id` is not below it; direct children are 1. */
+  const depthUnder = (id: string, rootId: string): number | undefined => {
+    let depth = 1
+    for (let parent = children.get(id)?.parent; parent !== undefined; parent = children.get(parent)?.parent) {
+      if (parent === rootId) return depth
+      depth++
+    }
+    return undefined
+  }
+  const liveUnder = (rootId: string) => [...children].flatMap(([id, child]) => child.live && depthUnder(id, rootId) !== undefined ? [id] : [])
   const settle = (id: string, wake = true) => {
     const child = children.get(id)
     if (!child?.live) return
     child.live = false
+    const agent = agents.get(id)
     agents.delete(id)
+    if (agent) agent.status = 'idle'
     const parent = agents.get(child.parent), ended = notice(`settled-${id}`, `Subagent ${id} settled`)
     if (!wake) parent?.inject(ended)
     else if (parent?.status === 'idle') parent.followup(ended)
@@ -106,26 +119,74 @@ export function subagentRuntime(agents: Map<string, FakeAgent>) {
     child.settled.resolve()
   }
   const service = {
-    waitForChildren: vi.fn(async (parent: { id: string }) => {
-      const live = [...children.values()].filter(child => child.parent === parent.id && child.live)
-      await Promise.all(live.map(child => child.settled.promise))
-      return live.length > 0
+    waitForTreeWork: vi.fn(async (root: { id: string }) => {
+      let observed = false
+      for (;;) {
+        const live = liveUnder(root.id)
+        observed ||= live.some(id => agents.get(id)?.status !== 'idle')
+        await Promise.all(live.map(id => agents.get(id)?.whenIdle?.()))
+        const waits: Promise<unknown>[] = []
+        for (const id of live) {
+          const agent = agents.get(id)
+          if (!agent) continue
+          if (agent.status !== 'idle') { waits.push(agent.whenIdle?.() ?? Promise.resolve()); continue }
+          if (agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0) continue
+          waits.push(children.get(id)!.settled.promise)
+        }
+        if (waits.length) { observed = true; await Promise.all(waits); continue }
+        if (liveUnder(root.id).length !== live.length) continue
+        return observed
+      }
     }),
-    listChildren: vi.fn(async (id: string) => [...children].filter(([, child]) => child.parent === id).map(([childId]) => ({ id: childId }))),
-    drainChildren: vi.fn(async (_parent: { id: string }, ids: readonly string[]) => { for (const id of ids) settle(id) }),
+    listDescendants: vi.fn(async (rootId: string) => [...children].flatMap(([id, child]) => {
+      const depth = depthUnder(id, rootId)
+      return depth === undefined ? [] : [{ kind: 'child' as const, id, parentId: child.parent, depth, activity: child.live ? 'running' : 'inactive' }]
+    })),
+    interrupt: vi.fn((id: string) => {
+      const child = children.get(id), agent = agents.get(id)
+      if (!child?.live || !agent) return
+      // DSH cancels the child's turn, keeping its inbox; the Activation ends once the Agent is idle without pending input.
+      agent.cancel({ kind: 'user' }, { keepInbox: true })
+      void agent.whenIdle?.().then(() => {
+        const current = agents.get(id)
+        if (current && current.inbox.nextTurn.length === 0 && current.inbox.nextStep.length === 0) settle(id)
+      })
+    }),
     drainDescendants: vi.fn(async (parents: readonly { id: string }[]) => {
       for (const parent of parents) {
         closed.add(parent.id)
-        for (const [id, child] of children) if (child.parent === parent.id) settle(id, false)
+        for (const id of liveUnder(parent.id)) settle(id, false)
       }
     }),
-    interrupt: vi.fn((id: string) => { settle(id) }),
   }
   const spawn = (parent: string) => {
     if (closed.has(parent)) throw new Error('DRAINING: the Session admits no new subagents')
     const id = `child-${children.size + 1}`
+    const inbox = {
+      nextTurn: [] as unknown[], nextStep: [] as unknown[],
+      clear: vi.fn(() => { inbox.nextTurn.length = 0; inbox.nextStep.length = 0 }),
+      remove: vi.fn((messageId: string) => [inbox.nextTurn, inbox.nextStep].some(list => {
+        const at = list.findIndex(message => (message as { id?: string }).id === messageId)
+        if (at >= 0) list.splice(at, 1)
+        return at >= 0
+      })),
+    }
+    let status = 'running'
+    const waiting: (() => void)[] = []
+    const agent = {
+      id, inbox, session: { header: { parentSession: parent }, snapshotEvents: () => [] },
+      get status() { return status },
+      set status(next: string) { status = next; if (next === 'idle') for (const wake of waiting.splice(0)) wake() },
+      whenIdle: () => status === 'idle' ? Promise.resolve() : new Promise<void>(resolve => { waiting.push(resolve) }),
+      cancel: vi.fn((_cause: unknown, options?: { keepInbox?: boolean }) => {
+        if (!options?.keepInbox) { inbox.nextTurn.length = 0; inbox.nextStep.length = 0 }
+        if (status === 'idle') return
+        queueMicrotask(() => { agent.status = 'idle' })
+      }),
+      followup: vi.fn(), steer: vi.fn(), inject: vi.fn(),
+    } as unknown as FakeAgent
+    agents.set(id, agent)
     children.set(id, { parent, live: true, settled: Promise.withResolvers<void>() })
-    agents.set(id, { id, status: 'running', session: { header: { parentSession: parent } } } as never)
     return id
   }
   return { service, settle, spawn, live: (id: string) => !!children.get(id)?.live }
