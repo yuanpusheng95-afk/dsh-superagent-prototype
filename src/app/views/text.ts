@@ -32,5 +32,9 @@ export function readable(text: string): string {
   try { return [...match[1] ? [match[1]] : [], ...jsonLines(JSON.parse(match[2]!))].join('\n') }
   catch (error) { void error /* Text that only looks like JSON is shown as written. */; return text }
 }
-export function preview(text: string, length = 160): string { return plain(readable(text)).slice(0, length) }
+/** Single-line plain-text preview; a cut text ends in an ellipsis so omission stays visible. */
+export function preview(text: string, length = 160): string {
+  const value = plain(readable(text))
+  return value.length > length ? `${value.slice(0, length - 1)}…` : value
+}
 export const attribute = (value: unknown): string | undefined => typeof value === 'string' && value ? value : undefined
