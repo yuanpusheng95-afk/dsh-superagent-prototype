@@ -30,7 +30,7 @@ export interface MainToolsHost {
   readonly settings: Pick<Settings, 'view' | 'block' | 'save' | 'pause' | 'sync'>
   readonly assessor: Pick<MasterAssessor, 'context' | 'read' | 'decide'>
   readonly resources: ResourceHost
-  readonly commands: Pick<Commands, 'api' | 'deployment'>
+  readonly commands: Pick<Commands, 'api' | 'deployment' | 'createIssue'>
   readonly acceptance: Pick<EnvironmentPack, 'latestAcceptance' | 'effectiveGates'>
   /** Host-owned execution of the deployment's mechanical merge CLI; no shell escape or timeout prompt involved. */
   readonly mergePull: (input: { prNumber: number; head: string; cwd?: string }) => Promise<MechanicalMergeResult>
@@ -97,6 +97,23 @@ export function reviewTool(host: MainToolsHost, agent: Agent): Tool {
       }
       return { recorded: true, verdict: args.verdict, review_id: review.id,
         next: 'Call orchestrator_merge_pr with this ticket_id and head now. That host tool performs the mechanical merge; only report merged when it returns merged:true.' }
+    },
+  })
+}
+
+/** Turns a direct requirement typed into the supervisor chat into a normal, owner-authored GitHub request. */
+export function createIssueTool(host: MainToolsHost): Tool {
+  return tool({
+    name: 'orchestrator_create_issue',
+    description: 'File a direct chat work request as an owner-authored GitHub Issue for the normal Source/Worker flow. Do not implement it or ask the user to file it.',
+    schema: z.object({ title: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(8000) }).strict(),
+    execute: async args => {
+      const login = host.commands.deployment.github.login
+      const mention = `@${login}`
+      const body = args.body.includes(mention) ? args.body : `${args.body}\n\n${mention}`
+      const issue = await host.commands.createIssue(args.title, body)
+      return { created: true, issue: { number: issue.number, url: issue.url },
+        next: 'The GitHub Source will pick up the Issue on its next poll and route it through the normal Ticket/Worker/host-gate/review flow. Tell the user it was filed and is queued.' }
     },
   })
 }
@@ -247,6 +264,7 @@ export function mainTools(host: MainToolsHost, agent: Agent): Tool[] {
       false, (resource, offset, limit, signal) => readResource(resources, resource, offset, limit, undefined, signal)),
     reviewTool(host, agent),
     mergeTool(host),
+    createIssueTool(host),
     routeTool(host),
     tool({
       name: 'orchestrator_ticket_retry',

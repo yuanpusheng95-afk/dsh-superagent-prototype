@@ -1,6 +1,7 @@
 /** Subprocess wrapper for running gh, lark-cli, and git commands under the deployment's configured accounts. */
 import { execFile } from 'node:child_process'
-import { basename } from 'node:path'
+import { homedir } from 'node:os'
+import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import type { Deployment } from '../deployment.ts'
@@ -65,10 +66,10 @@ export class Commands {
   get deployment(): Deployment { return this.resolved() }
   get repository(): string { return this.deployment.repository }
   withSignal(signal?: AbortSignal): Commands { return signal ? new Commands(this.resolved, this.environment, AbortSignal.any([this.signal, signal])) : this }
-  async run(program: string, args: string[], cwd?: string): Promise<string> {
+  async run(program: string, args: string[], cwd?: string, extraEnv: Record<string, string | undefined> = {}): Promise<string> {
     try {
       const { stdout } = await exec(program, args, { cwd, signal: this.signal, timeout: TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024,
-        env: { ...process.env, ...this.environment, GH_PROMPT_DISABLED: '1', LARKSUITE_CLI_NO_UPDATE_NOTIFIER: '1', LARKSUITE_CLI_NO_SKILLS_NOTIFIER: '1' } })
+        env: { ...process.env, ...this.environment, ...extraEnv, GH_PROMPT_DISABLED: '1', LARKSUITE_CLI_NO_UPDATE_NOTIFIER: '1', LARKSUITE_CLI_NO_SKILLS_NOTIFIER: '1' } })
       return stdout
     } catch (error) { throw commandError(error, program) }
   }
@@ -95,6 +96,22 @@ export class Commands {
     const outside = /^\/|^[a-z]+:|(^|\/)\.\.?(\/|\?|$)/i.test(path)
     if (outside) throw new Error('GitHub calls are restricted to the configured repository')
     return path ? `repos/${this.repository}/${path}` : `repos/${this.repository}`
+  }
+  /**
+   * Create a GitHub Issue in the configured repository as its owner. Only the main Session's direct-request tool calls
+   * this: it records a chat request in the user's own GitHub identity so the normal Source admission and audit path apply.
+   * It never edits code or bypasses the Worker/gate/review pipeline.
+   */
+  async createIssue(title: string, body: string): Promise<{ number: number; url: string }> {
+    const owner = this.repository.split('/')[0] ?? ''
+    const ownerConfig = process.env.CODING_LANE_GH_CONFIG || join(process.env.HOME || homedir(), '.config', 'gh')
+    const gh = '/usr/local/bin/gh'
+    const token = (await this.run(gh, ['auth', 'token', '--hostname', 'github.com', '--user', owner], undefined, { GH_CONFIG_DIR: ownerConfig })).trim()
+    if (!token) throw new Error(`No GitHub owner token is available for ${owner}`)
+    const output = await this.run(this.deployment.github.cli,
+      ['api', '--method', 'POST', `repos/${this.repository}/issues`, '-f', `title=${title}`, '-f', `body=${body}`], undefined, { GH_TOKEN: token })
+    const result = z.object({ number: z.number().int().positive(), html_url: z.string().url() }).parse(JSON.parse(output))
+    return { number: result.number, url: result.html_url }
   }
   /**
    * Runs the Feishu bot's `lark-cli` and returns the JSON `data` payload.

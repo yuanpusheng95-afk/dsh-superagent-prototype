@@ -140,3 +140,6 @@ The next UI pass moves the daily use surface away from a landing-page hero into 
 - the sidebar collapses into a horizontal scrollable navigation strip at container width ≤ 820px; the brief and Nightly columns stack at the same breakpoint.
 
 The existing routes, API calls, accessible names and evidence fields are unchanged. Legacy settings and evidence views still use the shared `dt-*` primitives inside the same workspace shell.
+## Direct supervisor requests
+
+The orchestrator has a host-owned `orchestrator_create_issue` tool for a person who states a work request directly in the supervisor chat. The host records the request as an owner-authored GitHub Issue mentioning the deployment agent, then the normal GitHub Source / Ticket / Worker / host-gate / superagent-review flow takes over. The orchestrator still cannot edit code or run shell commands, so direct chat is an entry point rather than a bypass of isolation. If the user has already provided the agent mention, it is not duplicated.
