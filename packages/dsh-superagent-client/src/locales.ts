@@ -1092,6 +1092,8 @@ const TEXT = {
   'duty.caseUnavailable': ['关联案例不在当前列表中。', 'A linked case is not in the current list.'],
   'duty.approvePublish': ['批准并发布 r{revision}', 'Approve & publish r{revision}'],
   'duty.rejectedNote': ['在简报中拒绝', 'Rejected from Briefing'],
+  // DSH Workspace sidebar: the collapsible Worker Session subgroup.
+  'workers.title': ['Worker 会话', 'Worker sessions'],
 } as const satisfies Record<string, readonly [string, string]>
 export type DshSuperagentKey = keyof typeof TEXT
 const language = (index: 0 | 1) => Object.fromEntries(Object.entries(TEXT).map(([key, pair]) => [key, pair[index]])) as Record<DshSuperagentKey, string>

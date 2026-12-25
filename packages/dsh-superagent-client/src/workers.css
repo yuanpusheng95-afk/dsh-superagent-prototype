@@ -1,0 +1,16 @@
+/* Worker Session subgroup inside an expanded DSH Workspace group; colors and radii follow DSH tokens. */
+.dsw-workers { margin-top: 2px; display: flex; flex-direction: column; min-width: 0; }
+.dsw-workers-toggle { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.dsw-workers-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.dsw-workers-chevron { flex: none; width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s ease; }
+.dsw-workers-toggle[aria-expanded='true'] .dsw-workers-chevron { transform: rotate(90deg); }
+.dsw-workers-label { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dsw-workers-count { flex: none; margin-left: auto; padding: 1px 7px; border-radius: 999px; background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary); font-size: 10.5px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; }
+.dsw-workers-list { margin: 3px 0 0 5px; padding-left: 9px; border-left: 0.5px solid var(--dsw-alias-border-l3); display: flex; flex-direction: column; gap: 1px; }
+.dsw-worker-row { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; height: 31px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.dsw-worker-row:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.dsw-worker-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-label-caption); }
+.dsw-worker-dot[data-running] { background: var(--dsw-alias-state-success-primary); }
+.dsw-worker-title { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dsw-worker-time { flex: none; color: var(--dsw-alias-label-tertiary); font-size: 10.5px; }
+@media (prefers-reduced-motion: reduce) { .dsw-workers-chevron { transition: none; } }
