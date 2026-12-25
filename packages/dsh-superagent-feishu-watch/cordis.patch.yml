@@ -1,4 +1,0 @@
-- insert:
-    - id: dsh-superagent-feishu
-      name: dsh-superagent-feishu-watch
-      disabled: true

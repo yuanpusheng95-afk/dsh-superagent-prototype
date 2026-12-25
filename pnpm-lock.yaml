@@ -8,6 +8,27 @@ importers:
 
   .:
     dependencies:
+      dsh-superagent-client:
+        specifier: file:packages/dsh-superagent-client
+        version: file:packages/dsh-superagent-client
+      dsh-superagent-feishu-watch:
+        specifier: file:packages/dsh-superagent-feishu-watch
+        version: file:packages/dsh-superagent-feishu-watch
+      dsh-superagent-github-pr-watch:
+        specifier: file:packages/dsh-superagent-github-pr-watch
+        version: file:packages/dsh-superagent-github-pr-watch
+      dsh-superagent-github-watch:
+        specifier: file:packages/dsh-superagent-github-watch
+        version: file:packages/dsh-superagent-github-watch
+      dsh-superagent-merge:
+        specifier: file:packages/dsh-superagent-merge
+        version: file:packages/dsh-superagent-merge
+      dsh-superagent-nightly:
+        specifier: file:packages/dsh-superagent-nightly
+        version: file:packages/dsh-superagent-nightly
+      dsh-superagent-review:
+        specifier: file:packages/dsh-superagent-review
+        version: file:packages/dsh-superagent-review
       proper-lockfile:
         specifier: 4.1.2
         version: 4.1.2
@@ -1199,6 +1220,34 @@ packages:
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
+
+  dsh-superagent-client@file:packages/dsh-superagent-client:
+    resolution: {directory: packages/dsh-superagent-client, type: directory}
+    engines: {dsh: ^0.3.0-rc.4}
+
+  dsh-superagent-feishu-watch@file:packages/dsh-superagent-feishu-watch:
+    resolution: {directory: packages/dsh-superagent-feishu-watch, type: directory}
+    engines: {dsh: ^0.3.0-rc.4}
+
+  dsh-superagent-github-pr-watch@file:packages/dsh-superagent-github-pr-watch:
+    resolution: {directory: packages/dsh-superagent-github-pr-watch, type: directory}
+    engines: {dsh: ^0.3.0-rc.4}
+
+  dsh-superagent-github-watch@file:packages/dsh-superagent-github-watch:
+    resolution: {directory: packages/dsh-superagent-github-watch, type: directory}
+    engines: {dsh: ^0.3.0-rc.4}
+
+  dsh-superagent-merge@file:packages/dsh-superagent-merge:
+    resolution: {directory: packages/dsh-superagent-merge, type: directory}
+    engines: {dsh: ^0.3.0-rc.4}
+
+  dsh-superagent-nightly@file:packages/dsh-superagent-nightly:
+    resolution: {directory: packages/dsh-superagent-nightly, type: directory}
+    engines: {dsh: ^0.3.0-rc.4}
+
+  dsh-superagent-review@file:packages/dsh-superagent-review:
+    resolution: {directory: packages/dsh-superagent-review, type: directory}
+    engines: {dsh: ^0.3.0-rc.4}
 
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
@@ -2880,6 +2929,20 @@ snapshots:
   destroy@1.2.0: {}
 
   detect-libc@2.1.2: {}
+
+  dsh-superagent-client@file:packages/dsh-superagent-client: {}
+
+  dsh-superagent-feishu-watch@file:packages/dsh-superagent-feishu-watch: {}
+
+  dsh-superagent-github-pr-watch@file:packages/dsh-superagent-github-pr-watch: {}
+
+  dsh-superagent-github-watch@file:packages/dsh-superagent-github-watch: {}
+
+  dsh-superagent-merge@file:packages/dsh-superagent-merge: {}
+
+  dsh-superagent-nightly@file:packages/dsh-superagent-nightly: {}
+
+  dsh-superagent-review@file:packages/dsh-superagent-review: {}
 
   dts-resolver@3.0.0: {}
 
