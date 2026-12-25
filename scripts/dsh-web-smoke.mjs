@@ -205,14 +205,22 @@ async function main() {
     packageJson.dsh ??= {}
     packageJson.dsh.profile ??= {}
     packageJson.dsh.profile.bundles ??= []
-    if (!packageJson.dsh.profile.bundles.includes('dsh-superagent')) packageJson.dsh.profile.bundles.push('dsh-superagent')
+    // The presets, web panel, Nightly and PR watcher ship as standalone bundles beside the host plugin; install them all.
+    const bundles = Object.fromEntries(['client', 'presets', 'nightly', 'github-pr-watch'].map(name => [`dsh-superagent-${name}`,
+      join(ROOT, 'packages', `dsh-superagent-${name}`)]))
+    bundles['dsh-superagent'] = ROOT
     packageJson.dependencies ??= {}
-    packageJson.dependencies['dsh-superagent'] = `link:${ROOT}`
+    for (const [name, dir] of Object.entries(bundles)) {
+      if (!packageJson.dsh.profile.bundles.includes(name)) packageJson.dsh.profile.bundles.push(name)
+      packageJson.dependencies[name] = `link:${dir}`
+    }
     writeFileSync(packagePath, JSON.stringify(packageJson, null, 2) + '\n')
     const nodeModules = join(profile, 'node_modules')
     mkdirSync(nodeModules, { recursive: true })
-    const pluginLink = join(nodeModules, 'dsh-superagent')
-    if (!existsSync(pluginLink)) symlinkSync(ROOT, pluginLink, 'dir')
+    for (const [name, dir] of Object.entries(bundles)) {
+      const pluginLink = join(nodeModules, name)
+      if (!existsSync(pluginLink)) symlinkSync(dir, pluginLink, 'dir')
+    }
     const patchPath = join(profile, 'cordis.patch.yml')
     let patch = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : '[]\n'
     if (!patch.includes('\n- id: dsh-superagent\n')) patch += `\n- id: dsh-superagent\n  config:\n    stateDir: ${stateDir}\n  disabled: false\n- id: dsh-superagent-github\n  disabled: true\n- id: dsh-superagent-feishu\n  disabled: true\n`
