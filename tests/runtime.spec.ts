@@ -1443,6 +1443,49 @@ it('tells the conversation that the PR merged when work a restart recovered ends
   expect(agents.get(sessionId)!.cancel).not.toHaveBeenCalled()
 })
 
+it('ends a ticket a merged pull request left waiting when the host restarts', async () => {
+  const { ticket, sessionId } = await acceptedTicket()
+  await runTool(sessionId, 'orchestrator_report', { state: 'progress', summary: 'pr open', pr_number: 42 })
+  // The host restarts while the worker is mid-work: a recovered Assignment starts with a recovery note.
+  const before = runtime.store.tickets.get(ticket.id)!
+  runtime.engine.assignmentInterrupted(ticket.id, runningAssignment(before)!.id)
+  await runtime.idle()
+  // The pull request merged before that restart; the close defers to the recovered work and nothing is said yet.
+  const merged = { number: 42, state: 'closed', merged: true, merged_at: before.assignments[0]!.createdAt, html_url: 'https://github.com/acme/widgets/pull/42',
+    user: { login: 'agent-bot' }, head: { sha: 'abc', ref: 'agent/x', repo: { full_name: 'acme/widgets' } } }
+  await observePull(runtime.context(githubKind), merged)
+  expect(runtime.store.tickets.get(ticket.id)).not.toHaveProperty('ended')
+  // An earlier version stored the worker's waiting report after that close without ending the ticket: it stayed idle.
+  const stuck = runtime.store.tickets.get(ticket.id)!, last = stuck.assignments.at(-1)!, at = new Date(Date.now() + 1000).toISOString()
+  runtime.store.tickets.save({ ...stuck, updatedAt: at,
+    assignments: stuck.assignments.map(item => item.id === last.id ? { ...item, report: { state: 'waiting' as const, summary: 'PR #42 merged', at } } : item) })
+  // A host restart checks the tickets done with their closed Threads and ends this one as merged.
+  const next = await restart()
+  await next.ready
+  expect(next.store.tickets.get(ticket.id)!.ended).toMatchObject({ by: 'executor', outcome: 'merged' })
+})
+
+it('ends a ticket whose pull request merged during a restart when the recovered worker reports waiting', async () => {
+  const { ticket, sessionId } = await acceptedTicket()
+  await runTool(sessionId, 'orchestrator_report', { state: 'progress', summary: 'pr open', pr_number: 42 })
+  // The host restarted while the worker was mid-work: a recovered Assignment starts with a recovery note.
+  const before = runtime.store.tickets.get(ticket.id)!
+  runtime.engine.assignmentInterrupted(ticket.id, runningAssignment(before)!.id)
+  await runtime.idle()
+  // The pull request merged before the restart; the close defers to the recovered work.
+  const merged = { number: 42, state: 'closed', merged: true, merged_at: before.assignments[0]!.createdAt, html_url: 'https://github.com/acme/widgets/pull/42',
+    user: { login: 'agent-bot' }, head: { sha: 'abc', ref: 'agent/x', repo: { full_name: 'acme/widgets' } } }
+  await observePull(runtime.context(githubKind), merged)
+  expect(runtime.store.tickets.get(ticket.id)).not.toHaveProperty('ended')
+  // The worker finds the pull request merged and ends its turn with the Executor's waiting report: the ticket ends merged
+  // instead of staying idle, and its own turn is not cancelled.
+  const agent = agents.get(sessionId)! as { status: string }
+  agent.status = 'idle'
+  ;(runtime as unknown as { ctx: Context }).ctx.emit('agent/status', { agent, status: 'idle' } as never)
+  await vi.waitFor(() => expect(runtime.store.tickets.get(ticket.id)!.ended).toMatchObject({ by: 'executor', outcome: 'merged' }))
+  expect(agents.get(sessionId)!.cancel).not.toHaveBeenCalled()
+})
+
 it('restarts a worker that was mid-work when the host stopped with the recovery note, and records no end of its turn', async () => {
   const { ticket, sessionId } = await acceptedTicket()
   await runTool(sessionId, 'orchestrator_report', { state: 'progress', summary: 'halfway' })

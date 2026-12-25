@@ -92,7 +92,7 @@ export class Assignments extends EnginePart {
   }
   /**
    * Records a worker status report on an open ticket's current assignment, updating `attention`, `answers`, held automated
-   * inputs, and ending the ticket when `dropped` or when `ready` and not waiting on followed threads (`followsDone`).
+   * inputs, and ending the ticket when `dropped` or when `ready` or `waiting` and done with followed threads (`followsDone`).
    * @throws UserError for an unknown or ended ticket, an ended assignment, a question combined with a ready result or answer,
    * or a question/answer referencing a non-human or unreached trigger.
    */
@@ -125,10 +125,15 @@ export class Assignments extends EnginePart {
     if (report.answers) this.takeUp(ticketId, report.answers)
     if (report.state === 'blocked' || report.state === 'failed') ticket.undelivered = ticket.undelivered.filter(id => !automatic(ticket.inputs.find(input => input.id === id)))
     this.repo.tickets.save(ticket)
-    // A ticket that follows Threads ends with them: a ready report ends it only once followsDone holds, with that outcome.
-    const ready = !ticket.follows?.length ? 'completed' : this.tickets.followsDone(ticket)?.outcome
+    // A ticket that follows Threads ends with them: a ready or waiting report ends it only once followsDone holds, with
+    // that outcome. Its worker reported waiting after its turn ended, so the ticket ends instead of waiting for a Trigger.
+    const closed = this.tickets.followsDone(ticket)?.outcome
+    const ready = !ticket.follows?.length ? 'completed' : closed
     // A dropped report after a close the ticket deferred ends it as the close did, which its final notice tells.
-    const outcome = report.state === 'dropped' ? this.tickets.followsDone(ticket)?.outcome ?? 'dropped' : report.state === 'ready' ? ready : undefined
+    const outcome = report.state === 'dropped' ? closed ?? 'dropped'
+      : report.state === 'ready' ? ready
+      : report.state === 'waiting' ? closed
+      : undefined
     if (outcome) this.tickets.end(ticketId, 'executor', outcome, at)
     return this.require(ticketId)
   }

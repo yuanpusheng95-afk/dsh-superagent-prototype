@@ -63,6 +63,14 @@ export class Engine {
     // Normalize source timestamps (such as GitHub whole seconds) to canonical ISO form.
     this.repo.atomic(() => { this.tickets.threadClosed(thread, outcome, isoTime(at)) })
   }
+  /**
+   * Ends each open ticket that is done with the Threads it follows and whose work is not unfinished: a close reported
+   * while resumed work ran ends the ticket once that work reports `ready` or `waiting`, and the host settles such a
+   * ticket after a restart (see `Tickets.settleClosed`).
+   */
+  settleClosed(): void {
+    this.repo.atomic(() => { this.tickets.settleClosed() })
+  }
 
   // The clock
 
@@ -232,7 +240,7 @@ export class Engine {
    * cleared (`null` or a `ready` report), and a replaced attention question whose reply has not been sent yet is withdrawn
    * from the outbox. A `blocked` or `failed` report holds back automated inputs until a human message arrives. A `dropped`
    * report ends the ticket, and a `ready` report ends it: `completed` without followed Threads, else with the `followsDone`
-   * outcome once `followsDone` holds.
+   * outcome once `followsDone` holds. A `waiting` report ends it with the `followsDone` outcome once `followsDone` holds.
    * @throws UserError for an unknown or ended ticket, an ended assignment, a question that comes with a ready result or an
    * answer, or a question or answer that names a message that is not a person's or did not reach the ticket.
    */
