@@ -24,6 +24,10 @@ export interface SourceHost {
   readonly sources: SourceRegistry
   /** Returns the context for one Source kind; its `report` writes only the health entries declared by the kind. */
   context(kind: { kind: string; health: readonly string[] }): SourceContext
+  /** Starts the GitHub Source component and returns its unregister/stop disposer. */
+  startGithubSource?(): Promise<() => void>
+  /** Starts the Feishu Source component and returns its unregister/stop disposer. */
+  startFeishuSource?(): Promise<() => void>
   /** Starts the optional Nightly automation component; the returned disposer stops its timer. */
   startNightly?(): Promise<() => void>
   /** Starts the optional GitHub PR watcher component; the returned disposer stops its loop. */

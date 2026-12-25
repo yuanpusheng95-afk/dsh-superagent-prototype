@@ -64,7 +64,8 @@ import { HealthBoard } from '../infra/health.ts'
 import { Outbox } from './outbox.ts'
 import { Passes } from './passes.ts'
 import { Setup } from './setup.ts'
-import { feishuSettings } from '../sources/feishu.ts'
+import { feishuKind, feishuSettings, startFeishuWatch } from '../sources/feishu.ts'
+import { githubKind, startGithubWatch } from '../sources/github.ts'
 import { health, type Health, type SourceContext, type SourceHost } from '../sources/host.ts'
 import { Sessions } from './sessions.ts'
 import { runMechanicalMerge } from './merge-cli.ts'
@@ -279,6 +280,26 @@ export class Runtime extends Service implements SourceHost {
     this.passes.start()
     this.effects.start()
     this.runtimeHealth.set({ state: 'ready', detail: 'Orchestrator is ready', at: now() })
+  }
+
+  /** Start the GitHub Source watch loop for the standalone dsh-superagent-github-watch package. */
+  async startGithubSource(): Promise<() => void> {
+    await this.ready
+    if (this.closing()) return () => {}
+    const unregister = this.sources.register(githubKind)
+    const controller = new AbortController()
+    const running = startGithubWatch(this, controller.signal)
+    return () => { controller.abort(); unregister(); void running }
+  }
+
+  /** Start the Feishu Source watch loop for the standalone dsh-superagent-feishu-watch package. */
+  async startFeishuSource(): Promise<() => void> {
+    await this.ready
+    if (this.closing()) return () => {}
+    const unregister = this.sources.register(feishuKind)
+    const controller = new AbortController()
+    const running = startFeishuWatch(this, controller.signal)
+    return () => { controller.abort(); unregister(); void running }
   }
 
   /** Start the Nightly scheduler as its own Cordis component; it shares this Runtime's store, commands and setup. */

@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-superagent-github
+      name: dsh-superagent-github-watch

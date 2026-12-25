@@ -6,7 +6,7 @@ import { feishuLink, sendFeishu } from './feishu-channel.ts'
 import { feishuThreadContext } from './feishu-read.ts'
 import { refreshChatNames, runFeishu } from './feishu-loops.ts'
 import { SOURCE, feishuTriggerId } from './feishu-trigger.ts'
-import { sourceContext } from './host.ts'
+import { sourceContext, type SourceHost } from './host.ts'
 import type { Localized, SourceKind } from './kind.ts'
 import type { SourceRegistry } from './registry.ts'
 
@@ -129,11 +129,15 @@ export const feishuSettings = (sources: SourceRegistry): FeishuConfig => sources
 
 export const name = 'dsh-superagent-feishu'
 export const inject = ['orchestrator']
+/** Poll a registered Feishu Source; shared by the legacy Cordis entry and the Runtime's feishu-watch package API. */
+export function startFeishuWatch(host: SourceHost, signal: AbortSignal): Promise<void> {
+  return runFeishu(sourceContext(host, feishuKind), signal).then(() => undefined)
+}
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.orchestrator.sources.register(feishuKind), 'feishu: source kind')
   ctx.effect(() => {
     const controller = new AbortController()
-    const running = runFeishu(sourceContext(ctx.orchestrator, feishuKind), controller.signal)
+    const running = startFeishuWatch(ctx.orchestrator, controller.signal)
     return async () => { controller.abort(); await running }
   })
 }
