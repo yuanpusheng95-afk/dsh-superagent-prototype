@@ -72,7 +72,7 @@ export class Tickets extends EnginePart {
   }
   /**
    * Record that a Thread open tickets follow closed, and end each one done with its Threads (see `followsDone`), unless its
-   * work has not finished (see `unfinished`); such work ends the ticket once it reports ready.
+   * work has not finished (see `unfinished`); such work ends the ticket once it reports `ready` or `waiting`.
    */
   threadClosed(thread: ThreadRef, outcome: 'merged' | 'closed', at: string): void {
     const closed = threadKey(thread)
@@ -82,11 +82,25 @@ export class Tickets extends EnginePart {
       follow.closed = { at, outcome }
       this.repo.tickets.save(ticket)
       const done = this.followsDone(ticket)
-      if (!done || this.unfinished(ticket, at)) continue
-      // Work resumed after the close and finished ends now.
-      const resumed = Date.parse(latestAssignment(ticket)?.createdAt ?? '') > Date.parse(at)
-      this.end(ticket.id, 'executor', done.outcome, resumed ? this.now() : done.at)
+      if (done) this.settle(ticket, done, at)
     }
+  }
+  /**
+   * Ends each open ticket done with the Threads it follows whose work is not unfinished, such as one left open by a close
+   * reported while resumed work ran that has since reported `ready` or `waiting`. The host calls this after a restart.
+   */
+  settleClosed(): void {
+    for (const ticket of this.repo.tickets.open()) {
+      const done = this.followsDone(ticket)
+      if (done) this.settle(ticket, done, done.at)
+    }
+  }
+  /** Ends an open ticket done with its Threads at a close at `at`, unless work resumed since then is unfinished. */
+  private settle(ticket: Ticket, done: NonNullable<Follow['closed']>, at: string): void {
+    if (this.unfinished(ticket, at)) return
+    // Work resumed after the close and finished ends now.
+    const resumed = Date.parse(latestAssignment(ticket)?.createdAt ?? '') > Date.parse(at)
+    this.end(ticket.id, 'executor', done.outcome, resumed ? this.now() : done.at)
   }
   /**
    * How a ticket that follows Threads is done with them: once no Thread it opened (`own`) is still open, or, when it opened none,
@@ -379,8 +393,8 @@ export class Tickets extends EnginePart {
   /**
    * Whether a ticket's work has not finished at a close at `at`: its worker took up a person's message the ticket decides and
    * has not reported other than progress, or ended a turn, since its Session took that message into a step, or work resumed
-   * after the close, whose Assignment started after it, has no ready report or Input arrived after that report; a Policy
-   * change asks for no work.
+   * after the close, whose Assignment started after it, has not reported `ready` or `waiting` or got an Input after that
+   * report; a Policy change asks for no work.
    */
   private unfinished(ticket: Ticket, at: string): boolean {
     const until = readUntil(ticket, false)
@@ -390,7 +404,8 @@ export class Tickets extends EnginePart {
     if (taken || !(Date.parse(latest?.createdAt ?? '') > Date.parse(at))) return taken
     const report = latest?.report
     const later = ticket.inputs.some(input => input.kind !== 'policy-changed' && Date.parse(input.at) > Date.parse(report?.at ?? ''))
-    return report?.state !== 'ready' || ticket.undelivered.length > 0 || later
+    const finished = report?.state === 'ready' || report?.state === 'waiting'
+    return !finished || ticket.undelivered.length > 0 || later
   }
   /** Add a pending Assignment; a failed delivery to the one before it no longer concerns the ticket. */
   private newAssignment(ticket: Ticket): Assignment {

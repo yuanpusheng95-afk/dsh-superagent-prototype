@@ -278,6 +278,8 @@ export class Runtime extends Service implements SourceHost {
     for (const id of this.settings.syncable()) await this.settings.sync(id).catch(() => { /* sync() records its failure in health. */ })
     // If stop() was called while awaiting setup, session creation, or policy sync, do not start background loops.
     if (this.closing()) return
+    // A close reported while resumed work ran deferred ending its Ticket; settle what finished before interrupted assignments start again.
+    this.engine.settleClosed()
     this.executor.resume()
     this.passes.start()
     this.effects.start()

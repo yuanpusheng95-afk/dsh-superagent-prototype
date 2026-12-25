@@ -1152,6 +1152,34 @@ describe('ticket commands', () => {
     h.engine.report(other, { state: 'ready', summary: 'done' })
     expect(h.repo.tickets.get(other)).toMatchObject({ ended: { outcome: 'closed' } })
   })
+  it('ends a ticket whose pull request merged while recovered work ran once its worker reports waiting', () => {
+    const h = harness()
+    const ticketId = accepted(h).ticketId!
+    h.engine.bindThread(ticketId, { source: 'gh', id: 'pr-9' }, true)
+    h.engine.report(ticketId, { state: 'ready', summary: 'PR ready' })
+    // The host restarts while the worker is busy with a message that reached it after its report: a recovered Assignment starts.
+    h.tick(1); h.engine.receive(trigger('2')); h.settle()
+    h.engine.assignmentInterrupted(ticketId, runningAssignment(h.repo.tickets.get(ticketId)!)!.id); h.settle()
+    // The pull request merged before that restart, so the close defers to the recovered work its Assignment started after.
+    h.tick(1); h.engine.threadClosed({ source: 'gh', id: 'pr-9' }, 'merged', '2026-09-23T00:00:00.500Z')
+    expect(h.repo.tickets.get(ticketId)!.ended).toBeUndefined()
+    // The worker finds the pull request merged and ends its turn without another report: the ticket ends as merged, not idle.
+    h.engine.report(ticketId, { state: 'waiting', summary: 'PR #9 merged; nothing left to do.' })
+    expect(h.repo.tickets.get(ticketId)!.ended).toMatchObject({ by: 'executor', outcome: 'merged' })
+  })
+  it('ends a ticket whose pull request closes after its recovered work already reported waiting', () => {
+    const h = harness()
+    const ticketId = accepted(h).ticketId!
+    h.engine.bindThread(ticketId, { source: 'gh', id: 'pr-9' }, true)
+    h.engine.report(ticketId, { state: 'ready', summary: 'PR ready' })
+    h.tick(1); h.engine.receive(trigger('2')); h.settle()
+    h.engine.assignmentInterrupted(ticketId, runningAssignment(h.repo.tickets.get(ticketId)!)!.id); h.settle()
+    // The recovered worker still waits while the pull request has not been observed merged.
+    h.tick(1); h.engine.report(ticketId, { state: 'waiting', summary: 'Waiting for review.' })
+    expect(h.repo.tickets.get(ticketId)!.ended).toBeUndefined()
+    h.tick(1); h.engine.threadClosed({ source: 'gh', id: 'pr-9' }, 'merged', '2026-09-23T00:00:00.500Z')
+    expect(h.repo.tickets.get(ticketId)!.ended).toMatchObject({ by: 'executor', outcome: 'merged' })
+  })
 
   it('retries a ticket that reported failed with a new Assignment, and asks only a waiting worker for its status', () => {
     const h = harness()
