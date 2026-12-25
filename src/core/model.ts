@@ -253,6 +253,8 @@ export type TicketInput =
   /** A human's message on one of its Threads resumed the ended ticket under its unchanged Mandate. */
   | { id: string; kind: 'resumed'; triggerId: string; at: string }
   | { id: string; kind: 'text'; text: string; at: string }
+  /** The ticket owner's answer, given in the main Session's direct chat, to the ticket's open attention question. */
+  | { id: string; kind: 'answer'; question: string; text: string; at: string }
   /** A fact the main Session gave the ticket from other work: context, which asks for nothing and grants nothing. */
   | { id: string; kind: 'note'; text: string; at: string }
 
@@ -342,6 +344,8 @@ export function readUntil(ticket: Pick<Ticket, 'assignments'>, progress = true):
   const report = ticket.assignments.findLast(assignment => assignment.report && (progress || assignment.report.state !== 'progress'))?.report
   return [report?.at ?? '', ...ticket.assignments.map(assignment => assignment.idleAt ?? '')].reduce((a, b) => a > b ? a : b)
 }
+/** Whether an Input is a person's own message: a non-context human Trigger or the ticket owner's direct-chat answer. */
+export const humanInput = (input: TicketInput): boolean => input.kind === 'answer' || (input.kind === 'trigger' && !!input.human && !input.context)
 /**
  * Whether a ticket waits for a person: its latest Assignment reported blocked or failed, and no person's message reached it
  * since. A later report that is neither, a person's message, or a retry, which starts a new Assignment, lifts it.
@@ -349,5 +353,5 @@ export function readUntil(ticket: Pick<Ticket, 'assignments'>, progress = true):
 export function waitsForPerson(ticket: Ticket): boolean {
   const report = latestAssignment(ticket)?.report
   if (report?.state !== 'blocked' && report?.state !== 'failed') return false
-  return !ticket.inputs.some(input => input.kind === 'trigger' && input.human && !input.context && input.at > report.at)
+  return !ticket.inputs.some(input => humanInput(input) && input.at > report.at)
 }

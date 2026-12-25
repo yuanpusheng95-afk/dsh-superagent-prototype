@@ -154,6 +154,21 @@ export class Tickets extends EnginePart {
     return true
   }
   /**
+   * Record the ticket owner's answer, written in the main Session's direct chat, to the ticket's open attention question as a
+   * human Input: clears the attention and its unsent question message, and wakes the worker with the answer.
+   * @throws UserError when the ticket is unknown or ended, or has no attention question matching `question`.
+   */
+  answer(ticketId: string, question: string, text: string): Ticket {
+    const ticket = this.require(ticketId)
+    if (!liveTicket(ticket)) throw new UserError('ticketEnded')
+    const attention = ticket.attention
+    if (!attention || attention.question !== question) throw new UserError('notAttention')
+    delete ticket.attention
+    this.replies.withdrawAttention(attention.id)
+    this.addInput(ticket, { id: key('input', ticketId, 'answer', attention.id), kind: 'answer', question: attention.question, text, at: this.now() })
+    return this.require(ticketId)
+  }
+  /**
    * Stops a ticket on behalf of a human, ending any active assignments.
    * @throws UserError when the ticket is unknown.
    */
