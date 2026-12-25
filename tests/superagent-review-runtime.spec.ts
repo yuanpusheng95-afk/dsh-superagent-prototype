@@ -31,3 +31,28 @@ it('records request_changes in the real runtime and leaves a Worker note that ca
   expect(updated.inputs.some(input => input.kind === 'note' && input.text?.includes('src/feature.ts:7'))).toBe(true)
   expect(h.runtime.store.get(`review-record:${ticket.id}`)).toMatchObject([{ head, verdict: 'request_changes', sessionId: h.runtime.masterId }])
 })
+
+it('adds and removes the governance tools on the already-decorated main Session when their components enable or disable them after startup', async () => {
+  // The standalone review and merge components start after the Runtime is ready, once the main Session was decorated.
+  const plain = await startRuntime(undefined, { governanceTools: false })
+  try {
+    const sessionTools = plain.tools.get(plain.runtime.masterId)!
+    const names = () => new Set(sessionTools.keys())
+    const route = sessionTools.get('orchestrator_route')
+    expect(names().has('orchestrator_review')).toBe(false)
+    expect(names().has('orchestrator_merge_pr')).toBe(false)
+    const stopReview = plain.runtime.startReviewTool()
+    expect(names().has('orchestrator_review')).toBe(true)
+    expect(names().has('orchestrator_merge_pr')).toBe(false)
+    expect(sessionTools.get('orchestrator_route')).toBe(route)
+    const stopMerge = plain.runtime.startMergeTool()
+    expect(names().has('orchestrator_merge_pr')).toBe(true)
+    expect(sessionTools.get('orchestrator_route')).toBe(route)
+    stopReview()
+    expect(names().has('orchestrator_review')).toBe(false)
+    expect(names().has('orchestrator_merge_pr')).toBe(true)
+    stopMerge()
+    expect(names().has('orchestrator_merge_pr')).toBe(false)
+    expect(sessionTools.get('orchestrator_route')).toBe(route)
+  } finally { await plain.stop() }
+})
