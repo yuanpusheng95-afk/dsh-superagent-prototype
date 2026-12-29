@@ -172,6 +172,7 @@ function BriefingHealthOverview({ health, effectiveness }: { health: RuntimeHeal
     <div className="d-section-head"><h2 className="d-section-title">{t('duty.healthTitle')}</h2>
       <span className="d-health-links"><span className="d-section-meta">{t('duty.healthMeta', { days: String(effectiveness.windowDays) })}</span>
         <button type="button" className="d-status-link" onClick={() => navigate({ page: 'work' })}>{t('duty.viewWork')}</button></span></div>
+    <p className="d-health-note">{t('duty.healthAcceptanceNote')}</p>
     <div className="d-health-grid">
       <article className="d-panel d-health-panel">
         <div className="d-panel-head"><h2>{t('duty.healthRuntimeTitle')}</h2>

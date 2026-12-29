@@ -1097,6 +1097,7 @@ const TEXT = {
   'duty.rejectedNote': ['在简报中拒绝', 'Rejected from Briefing'],
   'duty.healthTitle': ['运行健康与有效性', 'Runtime health & effectiveness'],
   'duty.healthMeta': ['真实记录 · 近 {days} 天', 'Real records · last {days} days'],
+  'duty.healthAcceptanceNote': ['独立验收已启用：UI 改动会先经过真实浏览器验收，再进入审查与合并。', 'Independent acceptance is enabled: UI changes run real-browser acceptance before review and merge.'],
   'duty.healthRuntimeTitle': ['运行健康', 'Runtime health'],
   'duty.healthIssueCount': ['{count} 个问题', '{count} issue(s)'],
   'duty.healthAllClear': ['一切正常', 'All clear'],

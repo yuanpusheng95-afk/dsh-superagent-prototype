@@ -49,3 +49,8 @@ it('clarifies the zh-CN recent releases label and leaves the English label uncha
   expect(zh['duty.recentReleases']).toBe('最近发布版本')
   expect(en['duty.recentReleases']).toBe('Recent releases')
 })
+
+it('localizes the Briefing independent acceptance note in both languages', () => {
+  expect(zh['duty.healthAcceptanceNote']).toBe('独立验收已启用：UI 改动会先经过真实浏览器验收，再进入审查与合并。')
+  expect(en['duty.healthAcceptanceNote']).toBe('Independent acceptance is enabled: UI changes run real-browser acceptance before review and merge.')
+})

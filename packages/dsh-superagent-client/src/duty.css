@@ -576,6 +576,7 @@
 /* Briefing runtime health & effectiveness: real persisted problems and recent quality-loop counts. */
 .d-workspace .d-health { display: flex; flex-direction: column; gap: 10px; }
 .d-health-links { display: inline-flex; align-items: center; gap: 12px; }
+.d-health-note { margin: 0; color: var(--d-text-3); font-size: 11.5px; line-height: 17px; overflow-wrap: anywhere; }
 .d-health-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 20px; align-items: stretch; }
 .d-health-panel, .d-effectiveness-panel { display: flex; flex-direction: column; min-width: 0; }
 .d-panel-head .d-count[data-tone='ok'] { color: var(--d-mint); }
