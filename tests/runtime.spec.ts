@@ -1758,7 +1758,7 @@ it('releases the Workspace registrations older versions made for ticket worktree
   expect(workspaces.delete).not.toHaveBeenCalledWith('other-workspace')
 })
 
-it('groups each existing Worker Session into the plugin\'s Worker Workspace, placed after the state-directory Workspace', async () => {
+it('groups each existing Worker Session into the plugin\'s Worker Workspace under the state directory', async () => {
   const { sessionId } = await acceptedTicket()
   expect(workspaces.create).toHaveBeenCalledWith(join(directory, 'workers'), 'Worker 会话')
   expect(attached).toContain(sessionId)
