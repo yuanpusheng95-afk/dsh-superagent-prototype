@@ -259,7 +259,8 @@ export class Runtime extends Service implements SourceHost {
     }
     if (directories.size === 0) return
     for (const workspace of this.ctx.workspaceRegistry.list()) {
-      if (directories.has(workspace.path)) await this.ctx.workspaceRegistry.delete(workspace.id)
+      const directory = this.ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
+      if (directories.has(directory)) await this.ctx.workspaceRegistry.delete(workspace.id)
     }
   }
   private async initialize(): Promise<void> {

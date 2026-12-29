@@ -76,7 +76,7 @@ async function receive(trigger: Trigger, target = runtime) {
 }
 let services: Record<string, unknown>
 /** DSH's Workspace registry: the orchestrator's Workspace lookup, registrations list, and deletion of old ticket Workspaces. */
-let workspaces: { create: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> }
+let workspaces: { create: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn>; environments: { mainDirectory: ReturnType<typeof vi.fn> } }
 /** DSH's job registry the Runtime's Executor reads its workers' shell jobs from. */
 let jobs: ReturnType<typeof jobRegistry>
 /** What worker commands of the startup checks print, by argv; an Error makes the command fail with its message. */
@@ -205,7 +205,7 @@ beforeEach(async () => {
     inspect: vi.fn(async () => ({ events: [] })),
   }
   jobs = jobRegistry()
-  workspaces = { create: vi.fn(async (cwd: string) => ({ id: cwd })), list: vi.fn(() => [] as { id: string; path: string }[]), delete: vi.fn(async () => true) }
+  workspaces = { create: vi.fn(async (cwd: string) => ({ id: cwd })), list: vi.fn(() => [] as { id: string; defaultEnvironmentId: string }[]), delete: vi.fn(async () => true), environments: { mainDirectory: vi.fn((id: string) => id) } }
   services = { agents, llm: { resolveCallConfig: vi.fn(async value => value) }, sessionController: controller, sessionPersistence: { flush: vi.fn(async () => {}), open: vi.fn(async () => ({ read: async () => ({ events: [] }), [Symbol.asyncDispose]: async () => {} })) }, workspaceRegistry: workspaces, permissionPresets: { set: () => {} }, subprocess, webServer: { host: '127.0.0.1', port: 3082, register: (route: { handler: HttpHandler }) => { http = route.handler; return () => {} } }, jobs: jobs.service }
   for (const [name, service] of Object.entries(services)) ctx.reflect.provide(name, service)
   for (const cli of [AGENT(), OTHER(), BOT()]) writeFileSync(cli, '#!/bin/sh\n', { mode: 0o755 })
@@ -1739,9 +1739,10 @@ it('starts a worker Session with its ticket directory as cwd and no DSH Workspac
 it('releases the Workspace registrations older versions made for ticket worktrees on startup, and keeps other Workspaces', async () => {
   const { ticket } = await acceptedTicket()
   workspaces.list.mockReturnValue([
-    { id: 'ticket-workspace', path: ticket.execution!.directory },
-    { id: 'other-workspace', path: '/some/other/project' },
+    { id: 'ticket-workspace', defaultEnvironmentId: ticket.execution!.directory },
+    { id: 'other-workspace', defaultEnvironmentId: '/some/other/project' },
   ])
+  workspaces.environments.mainDirectory.mockImplementation((id: string) => id)
   const next = await restart()
   await next.ready
   expect(workspaces.delete).toHaveBeenCalledWith('ticket-workspace')
