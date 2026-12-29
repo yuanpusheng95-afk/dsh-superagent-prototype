@@ -1758,17 +1758,27 @@ it('releases the Workspace registrations older versions made for ticket worktree
   expect(workspaces.delete).not.toHaveBeenCalledWith('other-workspace')
 })
 
-it('groups each existing Worker Session into the plugin\'s Worker Workspace under the state directory', async () => {
-  const { sessionId } = await acceptedTicket()
+it('leaves Worker Sessions ungrouped until the Worker Workspace component starts and stops attaching when it stops', async () => {
+  const first = await acceptedTicket()
+  expect(workspaces.create).not.toHaveBeenCalledWith(join(directory, 'workers'), 'Worker 会话')
+  expect(attached).toEqual([])
+  const stop = await runtime.startWorkerWorkspace()
   expect(workspaces.create).toHaveBeenCalledWith(join(directory, 'workers'), 'Worker 会话')
-  expect(attached).toContain(sessionId)
+  expect(attached).toContain(first.sessionId)
+  const active = await acceptedTicket(feishu('2', '@bot 修第二个'))
+  expect(attached).toContain(active.sessionId)
+  stop()
+  const stopped = await acceptedTicket(feishu('3', '@bot 修第三个'))
+  expect(attached).not.toContain(stopped.sessionId)
 })
 
-it('attaches the Worker Sessions of stored Tickets to the Worker Workspace again on startup', async () => {
+it('attaches the Worker Sessions of stored Tickets when the Worker Workspace component starts after a restart', async () => {
   const { ticket, sessionId } = await acceptedTicket()
   attached = []
   const next = await restart()
   await next.ready
+  expect(attached).toEqual([])
+  await next.startWorkerWorkspace()
   expect(attached).toContain(sessionId)
   expect(next.store.tickets.get(ticket.id)).toBeDefined()
 })

@@ -56,7 +56,8 @@
     "dsh-superagent-client": "file:packages/dsh-superagent-client",
     "dsh-superagent-github-watch": "file:packages/dsh-superagent-github-watch",
     "dsh-superagent-feishu-watch": "file:packages/dsh-superagent-feishu-watch",
-    "dsh-superagent-merge": "file:packages/dsh-superagent-merge"
+    "dsh-superagent-merge": "file:packages/dsh-superagent-merge",
+    "dsh-superagent-worker-workspace": "file:packages/dsh-superagent-worker-workspace"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.3.0",

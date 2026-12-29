@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Worker 会话分组",
+    "description": "将 Worker 会话分组到项目 Workspace 下的专用 DSH Workspace，同时保持各工单工作树隔离。"
+  }
+}

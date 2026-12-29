@@ -48,6 +48,30 @@ it('creates the Worker Workspace under the state directory and places it right a
   expect(registry.insertBefore).toHaveBeenCalledWith('worker-group', 'sp-crm')
 })
 
+it('shares one lookup and creation when concurrent ensure calls overlap', async () => {
+  const root = stateDir()
+  const pending = Promise.withResolvers<ReturnType<typeof workspace>>()
+  const registry = {
+    list: vi.fn(() => []),
+    environments: { mainDirectory: vi.fn() },
+    resolveByPath: vi.fn(async () => undefined),
+    create: vi.fn(() => pending.promise),
+    insertBefore: vi.fn(async () => []),
+    resolveBySession: vi.fn(),
+  }
+  const group = new WorkerWorkspace({ workspaceRegistry: registry } as unknown as Context, root)
+
+  const first = group.ensure()
+  const second = group.ensure()
+  await vi.waitFor(() => expect(registry.create).toHaveBeenCalled())
+  expect(registry.create).toHaveBeenCalledTimes(1)
+  expect(registry.resolveByPath).toHaveBeenCalledTimes(1)
+  pending.resolve(workspace('worker-group'))
+  const [a, b] = await Promise.all([first, second])
+  expect(a).toBe(b)
+  expect(a).toMatchObject({ id: 'worker-group', title: 'worker-group' })
+})
+
 it('appends the Worker Workspace when the project Workspace is the last one', async () => {
   const root = stateDir()
   const project = workspace('project', realpathSync(root))
