@@ -101,7 +101,7 @@ Reviews without a body, such as approvals, also arrive as Triggers and can wake 
 
 A Ticket follows the pull request it started from once its Executor reports it. It also follows each pull request opened from its branch once reported by the Executor or found by the GitHub Source. Reopened pull requests are followed again.
 
-The Ticket is done when none of the pull requests it opened remain open. If it opened none, all pull requests it follows must be closed. It then ends with the outcome of the last relevant close and keeps its Subscriptions, allowing a later human comment to resume it.
+The Ticket is done when none of the pull requests it opened remain open. If it opened none, all pull requests it follows must be closed. It then ends with the outcome of the last relevant close and keeps its Subscriptions, allowing a later human comment to resume it. Automated merge-lane notices, such as the mirrored superagent approval review and the merged-result gate evidence posted from the owner account, are not human follow-ups: they never wake a Ticket or resume an ended one.
 
 A close does not end the Ticket while resumed, retried or recovered work is unfinished. It also waits if the Executor acknowledged or answered a follow-up it owns but has not since made a non-progress Report or ended a turn after reading that message. A later `ready` or `waiting` Report ends the Ticket once the same pull-request completion rule is satisfied; a recovered worker that finds its pull request already merged and ends its turn waiting does not leave the Ticket idle. After a restart the host ends such Tickets itself (see Restart).
 

@@ -341,6 +341,21 @@ describe('github source', () => {
     expect(commentTrigger({ id: 10, body: 'mail@agent-bot.example', user: { login: 'alice', type: 'User' } }, { number: 7, isPr: true }, 'conversation', 'agent-bot')).not.toHaveProperty('addressed')
     expect(commentTrigger({ id: 11, body: 'pushed', user: { login: 'Agent-Bot', type: 'User' } }, { number: 7, isPr: true }, 'conversation', 'agent-bot').human).toBe(false)
   })
+  it('treats automated merge-lane approval-mirror and gate-evidence bodies as automated, not a person\'s comments', () => {
+    const mirror = 'This is by an automated agent, not a human.\n\nMirror of DSH superagent review r1: approved reviewed head `abc`. Host acceptance a1 verified; merged-result repository gate passed in 2s.\n\n<!-- dsh-superagent-approval:r1 -->'
+    const gate = 'This is by an automated agent, not a human.\n\nSuperagent review r1 approved head `abc`. Host acceptance a1 verified. Merged-result repository gate passed in 2s.\n\n<!-- dsh-gate:abc -->'
+    const owner = { login: 'owner', type: 'User' }
+    const comment = (id: number, body: string, kind: 'conversation' | 'review' = 'conversation') => commentTrigger({ id, body, user: owner,
+      ...kind === 'review' ? { state: 'APPROVED', commit_id: 'abc', submitted_at: '2026-09-01T00:00:00Z' } : { created_at: '2026-09-01T00:00:00Z' } },
+    { number: 7, isPr: true }, kind, 'agent-bot')
+    expect(comment(12, mirror, 'review').human).toBe(false)
+    expect(comment(13, gate).human).toBe(false)
+    // An older gate notice carried no marker, but it still starts with the automated-agent line.
+    expect(comment(14, 'This is by an automated agent, not a human.\n\nEvidence gate passed for head `abc` in 2s.').human).toBe(false)
+    // A person's reply that quotes a notice is still a person's comment.
+    expect(comment(15, '> This is by an automated agent, not a human.\n\nThanks, merging now.').human).toBe(true)
+    expect(comment(16, 'Noted, I will re-run the gate.').human).toBe(true)
+  })
   it('reads the address of an Issue, a PR or a review comment of the repository, and nothing else', () => {
     expect(githubAddress('https://api.github.com/repos/acme/widgets/pulls/9', 'acme/widgets')).toEqual({ number: 9, pr: true })
     expect(githubAddress('https://api.github.com/repos/Acme/Widgets/issues/12', 'acme/widgets')).toEqual({ number: 12, pr: false })
@@ -925,6 +940,24 @@ describe('github source', () => {
       meta: expect.objectContaining({ isPr: true }) })])
     h.store.close()
   })
+  it('ignores automated merge-lane notices on a notified PR, while still reading a person\'s comment there', async () => {
+    const h = host()
+    h.store.set('github-since', '2026-09-08T00:00:00.000Z')
+    const mirror = 'This is by an automated agent, not a human.\n\nMirror of DSH superagent review r1: approved reviewed head `abc`. Host acceptance a1 verified; merged-result repository gate passed in 2s.\n\n<!-- dsh-superagent-approval:r1 -->'
+    const gate = 'This is by an automated agent, not a human.\n\nSuperagent review r1 approved head `abc`. Host acceptance a1 verified. Merged-result repository gate passed in 2s.\n\n<!-- dsh-gate:abc -->'
+    const owner = { login: 'owner', type: 'User' }
+    const review = { id: 21, body: mirror, user: owner, state: 'APPROVED', commit_id: 'abc', submitted_at: '2026-09-09T00:01:00Z' }
+    const evidence = { id: 22, body: gate, user: owner, created_at: '2026-09-09T00:02:00Z', updated_at: '2026-09-09T00:02:00Z',
+      html_url: 'https://github.com/acme/widgets/pull/12#issuecomment-22' }
+    const human = { id: 23, body: 'Please also check the header.', user: owner, created_at: '2026-09-09T00:03:00Z',
+      updated_at: '2026-09-09T00:03:00Z', html_url: 'https://github.com/acme/widgets/pull/12#issuecomment-23' }
+    github(h, { notifications: [notification(12, 'pulls')], 'issues/12': { ...issue(12), pull_request: { url: 'x' } },
+      'pulls/12': openPull(12), 'issues/12/comments': [evidence, human], 'pulls/12/reviews': [review] })
+    await pollRound(h)
+    expect(h.receive.mock.calls.map(([trigger]) => trigger.meta.commentId)).toEqual([23])
+    expect(h.receive.mock.calls[0]![0]).toMatchObject({ human: true, text: 'Please also check the header.' })
+    h.store.close()
+  })
   it('moves no read position when the Source is turned off during a read', async () => {
     const h = host()
     const comment: GithubComment = { id: 5, body: 'more', user: { login: 'alice', type: 'User' }, created_at: '2026-09-09T00:00:00Z',
@@ -1264,6 +1297,32 @@ describe('observing the GitHub repository', () => {
     await pollRound(h)
     expect(h.receive.mock.calls.map(([trigger]) => [trigger.meta.number, trigger.meta.isPr, trigger.meta.kind, trigger.human]))
       .toEqual([[7, false, 'conversation', true], [9, true, 'conversation', false], [9, true, 'inline', true]])
+    h.store.close()
+  })
+  it('ignores automated merge-lane notices in the repository comment streams, while reading a person\'s comment', async () => {
+    const h = host()
+    observe(h, { observeComments: true })
+    h.store.set('github-since', at(-24))
+    for (const stream of ['comments', 'review-comments']) {
+      h.store.set(`github-stream:${stream}`, { since: at(0), started: { comments: at(0) } })
+    }
+    const mirror = 'This is by an automated agent, not a human.\n\nMirror of DSH superagent review r1: approved reviewed head `abc`. Host acceptance a1 verified; merged-result repository gate passed in 2s.\n\n<!-- dsh-superagent-approval:r1 -->'
+    const gate = 'This is by an automated agent, not a human.\n\nSuperagent review r1 approved head `abc`. Host acceptance a1 verified. Merged-result repository gate passed in 2s.\n\n<!-- dsh-gate:abc -->'
+    const owner = { login: 'owner', type: 'User' }
+    const comment = (id: number, fields: Record<string, unknown>) => ({ id, user: owner, created_at: at(1), updated_at: at(1), ...fields })
+    repository(h, {
+      comments: [comment(1, { body: gate, issue_url: 'https://api.github.com/repos/acme/widgets/issues/9',
+        html_url: 'https://github.com/acme/widgets/issues/9#issuecomment-1' }),
+        comment(2, { body: mirror, issue_url: 'https://api.github.com/repos/acme/widgets/issues/9',
+          html_url: 'https://github.com/acme/widgets/pull/9#issuecomment-2' }),
+        comment(3, { body: 'Still broken on Safari', issue_url: 'https://api.github.com/repos/acme/widgets/issues/9',
+          html_url: 'https://github.com/acme/widgets/pull/9#issuecomment-3' })],
+      reviewComments: [comment(4, { body: mirror, pull_request_url: 'https://api.github.com/repos/acme/widgets/pulls/9',
+        path: 'src/a.ts', line: 4, html_url: 'https://github.com/acme/widgets/pull/9#discussion_r4' }),
+        comment(5, { body: 'What about this edge?', pull_request_url: 'https://api.github.com/repos/acme/widgets/pulls/9',
+          path: 'src/a.ts', line: 5, html_url: 'https://github.com/acme/widgets/pull/9#discussion_r5' })] })
+    await pollRound(h)
+    expect(h.receive.mock.calls.map(([trigger]) => trigger.meta.commentId)).toEqual([3, 5])
     h.store.close()
   })
   it('fails the round for a stream whose read fails, keeps its cursor, and still reads the other streams', async () => {
