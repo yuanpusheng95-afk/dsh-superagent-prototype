@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Briefing runtime health & effectiveness: real health items with routes plus persisted quality-loop counts.
 import { expect, it } from 'vitest'
+import { en, zh } from '../packages/dsh-superagent-client/src/locales.ts'
 import { at, all, click, mount, remount, usePanel } from './fixtures/panel.tsx'
 import { server } from './fixtures/panel-server.ts'
 
@@ -98,6 +99,7 @@ it('keeps a healthy runtime quiet and shows zero persisted counts without estima
   at({ page: 'duty' })
   await mount()
   expect(document.querySelector('.d-health')).not.toBeNull()
+  expect(document.querySelector('.d-health .d-health-note')?.textContent).toBe('独立验收已启用：UI 改动会先经过真实浏览器验收，再进入审查与合并。')
   expect(all('.d-health-row')).toHaveLength(0)
   expect(document.querySelector('.d-health-clear')?.textContent).toContain('当前没有运行问题。')
   expect(document.querySelector('.d-health-panel .d-count')?.textContent).toBe('一切正常')
@@ -107,4 +109,23 @@ it('keeps a healthy runtime quiet and shows zero persisted counts without estima
   expect(metrics).toContain('0 次返工')
   expect(metrics).toContain('0 条经验')
   expect(metrics).not.toContain('测试候选')
+})
+
+it('shows the independent acceptance note directly below the health section heading in both languages', async () => {
+  scenario()
+  at({ page: 'duty' })
+  await mount()
+  const section = document.querySelector('.d-health')!
+  const note = section.querySelector('.d-health-note')
+  expect(note?.tagName).toBe('P')
+  expect(note?.textContent).toBe('独立验收已启用：UI 改动会先经过真实浏览器验收，再进入审查与合并。')
+  expect(note?.textContent).toBe(zh['duty.healthAcceptanceNote'])
+  expect(note?.previousElementSibling).toBe(section.querySelector('.d-section-head'))
+  expect(note?.nextElementSibling).toBe(section.querySelector('.d-health-grid'))
+  await remount(en)
+  const english = document.querySelector('.d-health .d-health-note')
+  expect(english?.textContent).toBe('Independent acceptance is enabled: UI changes run real-browser acceptance before review and merge.')
+  expect(english?.textContent).toBe(en['duty.healthAcceptanceNote'])
+  expect(english?.previousElementSibling).toBe(document.querySelector('.d-health .d-section-head'))
+  expect(english?.nextElementSibling).toBe(document.querySelector('.d-health .d-health-grid'))
 })
