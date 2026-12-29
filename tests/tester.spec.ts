@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendTesterEvidence, latestTesterEvidence, parseTesterVerdict, testerRecords } from '../src/app/tester.ts'
+import { appendTesterEvidence, buildTesterPrompt, latestTesterEvidence, parseTesterVerdict, testerEvidencePasses, testerRecords } from '../src/app/tester.ts'
 import type { TesterEvidence } from '../src/app/tester.ts'
 
 describe('independent acceptance tester evidence', () => {
@@ -17,5 +17,25 @@ describe('independent acceptance tester evidence', () => {
     expect(testerRecords(store, 't1')).toHaveLength(2)
     expect(latestTesterEvidence(testerRecords(store, 't1'), 'a'.repeat(40))?.summary).toBe('new')
     expect(latestTesterEvidence(testerRecords(store, 't1'), 'b'.repeat(40))).toBeUndefined()
+  })
+  it('accepts a tester pass only when required real-browser UI evidence is complete for the same head', () => {
+    const head = 'a'.repeat(40)
+    const base = { ticketId: 't1', head, verdict: 'pass' as const, summary: 'ok', checks: [], failures: [], at: '2026-12-29T00:01:00Z' }
+    expect(testerEvidencePasses({ ...base, ui: { required: false, ran: false, ok: true, head } }, head)).toBe(true)
+    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: false, ok: true, head, runner: 'ego-browser' } }, head)).toBe(false)
+    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: true, ok: true, head: 'b'.repeat(40), runner: 'ego-browser' } }, head)).toBe(false)
+    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: true, ok: true, head, runner: 'ego-browser' } }, head)).toBe(true)
+    expect(testerEvidencePasses(base as never, head)).toBe(false)
+  })
+  it('includes the real UI smoke outcome and evidence path in a UI-change tester prompt', () => {
+    const head = 'a'.repeat(40)
+    const input = { ticketId: 't1', head, title: 'Fix Briefing', request: 'Make the Briefing readable', directory: '/tmp/t1' }
+    expect(buildTesterPrompt(input)).toContain('web-ui-smoke was not selected')
+    const prompt = buildTesterPrompt({ ...input, ui: { required: true, ran: true, ok: true, head, runner: 'ego-browser',
+      evidencePath: '/tmp/ui-result.json', summary: 'screens: 简报, 工作; flows: 工作✓', changedPaths: ['packages/dsh-superagent-client/src/duty.tsx'] } })
+    expect(prompt).toContain(`exact head ${head}: PASS`)
+    expect(prompt).toContain('/tmp/ui-result.json')
+    expect(prompt).toContain('The change affects the UI')
+    expect(prompt).toContain('never claim a UI check you did not perform')
   })
 })

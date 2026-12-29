@@ -1,0 +1,25 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import { webUiSmokeRequired } from '../src/app/tester-ui.ts'
+import { VerificationPlanSchema } from '../src/verification/plan.ts'
+import { isolatedProfileBundles } from '../scripts/dsh-web-smoke.mjs'
+
+const plan = VerificationPlanSchema.parse(JSON.parse(readFileSync(join(import.meta.dirname, '..', 'deployments',
+  'superagent-prototype-coding-lane', 'verification-plan.json'), 'utf8')))
+
+it('requires the real browser layer for client UI changes and skips docs or server-only changes', () => {
+  expect(webUiSmokeRequired(plan, ['packages/dsh-superagent-client/src/duty.tsx'])).toBe(true)
+  expect(webUiSmokeRequired(plan, ['src/app/http.ts'])).toBe(true)
+  expect(webUiSmokeRequired(plan, ['docs/007-architecture.md'])).toBe(false)
+  expect(webUiSmokeRequired(plan, ['src/app/runtime.ts'])).toBe(false)
+  expect(webUiSmokeRequired(plan, [])).toBe(false)
+})
+
+it('links the umbrella bundle and every packaged component into the isolated Web profile', () => {
+  const root = join(import.meta.dirname, '..')
+  const bundles = isolatedProfileBundles(root)
+  expect(Object.keys(bundles)).toEqual(expect.arrayContaining(['dsh-superagent', 'dsh-superagent-client', 'dsh-superagent-tester',
+    'dsh-superagent-review', 'dsh-superagent-merge', 'dsh-superagent-nightly']))
+  for (const [name, path] of Object.entries(bundles)) expect(existsSync(path), name).toBe(true)
+})

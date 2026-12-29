@@ -319,6 +319,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/core/index.ts` | The core's exports |
 | `src/app/runtime.ts` | The Runtime, the composition root, with its start and stop |
 | `src/app/tester.ts` | Independent acceptance tester: builds the request prompt, runs one isolated DSH Session, parses head-bound pass/fail evidence and stores it for review/merge gating |
+| `src/app/tester-ui.ts` | Real-browser UI acceptance for the independent tester: selects `web-ui-smoke` from the Verification Plan, runs the isolated DSH Web + ego-browser harness per head and retains result/screenshot evidence |
 | `src/app/setup.ts` | Setup, and `setupChanged`, whether a save changes a field setup reads |
 | `src/app/passes.ts` | Passes, the pass scheduler |
 | `src/app/outbox.ts` | The Outbox: the Engine's `Outbox` port, the receipts and the `reply` effects that send them |
@@ -470,6 +471,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/superagent-review-tool.spec.ts` | The main-session `orchestrator_review` tool: request_changes note delivery and head/host mismatch refusal |
 | `tests/superagent-direct-request.spec.ts` | The main-session `orchestrator_create_issue` tool: owner-authored direct chat request with a single agent mention |
 | `tests/tester.spec.ts` | Independent acceptance-tester evidence parsing, exact-head selection and append storage |
+| `tests/tester-ui.spec.ts` | Verification Plan selection of the real-browser acceptance layer for UI versus non-UI changes |
 | `tests/superagent-review-runtime.spec.ts` | Runtime integration: a request_changes verdict records evidence and leaves a resumable Worker note |
 | `tests/host-gate.spec.ts` | The merge-side host-acceptance evidence guard: exact PR, head, active gate set and commands |
 | `tests/merge-cli.spec.ts` | Host mechanical merge CLI execution: exit-status evidence, output capture and fail-closed missing CLI |

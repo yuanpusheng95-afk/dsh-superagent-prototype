@@ -2,7 +2,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Store } from './store.ts'
 import { KV } from '../kv.ts'
-import { WORKER_PRESET } from './sessions.ts'
+import { TESTER_PRESET } from './sessions.ts'
+import type { TesterUiEvidence } from './tester-ui.ts'
 
 export interface TesterEvidence {
   ticketId: string
@@ -14,6 +15,7 @@ export interface TesterEvidence {
   at: string
   sessionId?: string
   error?: string
+  ui?: TesterUiEvidence
 }
 export interface TesterInput {
   ticketId: string
@@ -23,6 +25,7 @@ export interface TesterInput {
   directory: string
   prNumber?: number
   timeoutMs?: number
+  ui?: TesterUiEvidence
 }
 type TesterStore = Pick<Store, 'get' | 'set' | 'atomic'>
 
@@ -31,6 +34,12 @@ export function testerRecords(store: TesterStore, ticketId: string): TesterEvide
 }
 export function latestTesterEvidence(records: readonly TesterEvidence[], head: string): TesterEvidence | undefined {
   return [...records].reverse().find(record => record.head === head)
+}
+/** A tester pass is usable only for its exact head and must include complete real-UI evidence when UI testing applied. */
+export function testerEvidencePasses(evidence: TesterEvidence | undefined, head: string): boolean {
+  if (!evidence || evidence.head !== head || evidence.verdict !== 'pass' || !evidence.ui?.ok) return false
+  if (evidence.ui.head !== head) return false
+  return !evidence.ui.required || (evidence.ui.ran && !!evidence.ui.runner)
 }
 export function appendTesterEvidence(store: TesterStore, evidence: TesterEvidence): void {
   store.atomic(() => { const records = testerRecords(store, evidence.ticketId); records.push(evidence); store.set(KV.tester.records(evidence.ticketId), records) })
@@ -53,6 +62,13 @@ export function parseTesterVerdict(raw: string): Pick<TesterEvidence, 'verdict' 
 }
 
 export function buildTesterPrompt(input: TesterInput): string {
+  const uiLines = input.ui?.required
+    ? [
+        `Real browser UI acceptance ran against an isolated DSH Web for exact head ${input.ui.head}: ${input.ui.ok ? 'PASS' : 'FAIL'} (runner: ${input.ui.runner ?? 'ego-browser'}; changed: ${(input.ui.changedPaths ?? []).join(', ')}).`,
+        `UI evidence: ${input.ui.evidencePath ?? '(no artifact path)'}${input.ui.summary ? ` — ${input.ui.summary}` : ''}`,
+        'The change affects the UI. Verify the specific requested UI behavior in the diff and tests; run additional focused checks where needed. Treat the real browser result as required evidence and never claim a UI check you did not perform.',
+      ]
+    : ['web-ui-smoke was not selected for this change set; still run focused tests or commands needed to exercise the requested behavior.']
   return [
     'You are the independent acceptance tester for one Superagent coding Ticket. Your job is to verify the original request, not to trust the Worker\'s own tests.',
     'Do not modify repository source or test files; do not commit, push, merge or edit the Ticket. You may run read-only inspections and tests. Temporary files must live under /tmp and be cleaned up before you finish.',
@@ -62,6 +78,7 @@ export function buildTesterPrompt(input: TesterInput): string {
     `Working directory: ${input.directory}`,
     '', 'Original request:', input.request.slice(0, 14000),
     '', 'The host acceptance gates already ran for this head (repo-check, red-check/break-check and web-ui-smoke when applicable), but those do not prove every requirement is covered. Independently verify:',
+    ...uiLines,
     '- check the diff and implementation against the original request;',
     '- run focused existing tests or commands needed to exercise the requested behavior;',
     '- look for unhandled edge cases, regressions, missing validation, and tests that only exercise mocks;',
@@ -93,7 +110,7 @@ export async function runTesterSession(ctx: Context, input: TesterInput): Promis
     rename(input: { sessionId: string; title: string }): Promise<unknown>
   } }).sessionController
   const sessionId = `tester-${input.ticketId.slice(0, 8)}-${Date.now().toString(36)}`
-  await controller.create({ sessionId, cwd: input.directory, agentPreset: WORKER_PRESET })
+  await controller.create({ sessionId, cwd: input.directory, agentPreset: TESTER_PRESET })
   const resolved = await controller.resolveAgent(sessionId)
   if (!resolved.agent) throw new Error(`tester Session could not be resolved: ${JSON.stringify(resolved.error ?? resolved)}`)
   const agent = resolved.agent

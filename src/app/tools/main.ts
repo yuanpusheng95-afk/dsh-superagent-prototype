@@ -15,7 +15,7 @@ import type { Store } from '../store.ts'
 import type { Commands } from '../../infra/commands.ts'
 import type { EnvironmentPack } from '../../environment/engine.ts'
 import { appendReview, latestReviewForHead, newReview, ReviewFindingSchema, reviewsForTicket, testScopeError } from '../../reviews.ts'
-import { latestTesterEvidence, testerRecords } from '../tester.ts'
+import { latestTesterEvidence, testerEvidencePasses, testerRecords } from '../tester.ts'
 import type { MechanicalMergeResult } from '../merge-cli.ts'
 import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
 
@@ -84,7 +84,7 @@ export function reviewTool(host: MainToolsHost, agent: Agent): Tool {
         if (host.testerEnabled?.()) {
           const tester = latestTesterEvidence(testerRecords(host.store, ticket.id), args.head)
           if (!tester) throw new UserError('reviewNeedsTesterEvidence')
-          if (tester.verdict !== 'pass') throw new UserError('reviewTesterRejected', { summary: tester.summary })
+          if (!testerEvidencePasses(tester, args.head)) throw new UserError('reviewTesterRejected', { summary: tester.ui?.error ?? tester.summary })
         }
         const files: string[] = []
         for (let page = 1; page <= 10; page++) {
@@ -139,7 +139,7 @@ export function mergeTool(host: MainToolsHost): Tool {
       if (!ticket || ticket.ended) throw new UserError('ticketEnded')
       const review = latestReviewForHead(reviewsForTicket(host.store, ticket.id), args.head)
       if (!review || review.verdict !== 'approve') throw new UserError('mergeNeedsApproval')
-      if (host.testerEnabled?.() && latestTesterEvidence(testerRecords(host.store, ticket.id), args.head)?.verdict !== 'pass') throw new UserError('mergeNeedsTesterPass')
+      if (host.testerEnabled?.() && !testerEvidencePasses(latestTesterEvidence(testerRecords(host.store, ticket.id), args.head), args.head)) throw new UserError('mergeNeedsTesterPass')
       if (!ticket.execution?.directory) throw new Error('Ticket has no execution directory for the mechanical merge')
       const result = await host.mergePull({ prNumber: review.prNumber, head: args.head, cwd: ticket.execution.directory })
       return { merged: result.merged, exit_code: result.exitCode, ...(result.signal ? { signal: result.signal } : {}),

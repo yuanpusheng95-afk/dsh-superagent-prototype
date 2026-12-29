@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Independent acceptance tester",
-    "description": "Runs a separate DSH Session against each ready head, verifies the original request, and records pass/fail evidence before review and merge."
+    "description": "Runs real isolated-browser UI acceptance when selected and a separate DSH Session against each ready head, then records head-bound pass/fail evidence before review and merge."
   }
 }

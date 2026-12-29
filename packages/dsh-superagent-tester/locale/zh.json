@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "独立验收测试",
-    "description": "每个就绪提交启动独立 DSH Session，按原始需求验收并记录绑定 head 的通过/失败证据，review 与 merge 必须看到该证据。"
+    "description": "UI 改动先执行隔离真实浏览器验收，再为每个就绪提交启动独立 DSH Session，按原始需求验收并记录绑定 head 的通过/失败证据，review 与 merge 必须看到该证据。"
   }
 }

@@ -132,7 +132,12 @@ it('requires passing independent tester evidence before approving or merging a r
   appendTesterEvidence(store as never, { ticketId: ticket.id, head, verdict: 'fail', summary: 'Requirement missing', checks: [], failures: ['missing case'], at: '2026-12-29T08:00:00Z' })
   await expect(review.execute({ ticket_id: ticket.id, head, verdict: 'approve', summary: 'Looks good.' }, new AbortController().signal))
     .rejects.toThrow('Independent acceptance tester rejected this head')
-  appendTesterEvidence(store as never, { ticketId: ticket.id, head, verdict: 'pass', summary: 'Requirement verified', checks: ['ran scenario'], failures: [], at: '2026-12-29T08:01:00Z' })
+  appendTesterEvidence(store as never, { ticketId: ticket.id, head, verdict: 'pass', summary: 'Requirement verified', checks: ['ran scenario'], failures: [], at: '2026-12-29T08:01:00Z',
+    ui: { required: true, ran: false, ok: true, head, runner: 'ego-browser' } })
+  await expect(review.execute({ ticket_id: ticket.id, head, verdict: 'approve', summary: 'Looks good.' }, new AbortController().signal))
+    .rejects.toThrow('Independent acceptance tester rejected this head')
+  appendTesterEvidence(store as never, { ticketId: ticket.id, head, verdict: 'pass', summary: 'Requirement verified with browser evidence', checks: ['ran scenario'], failures: [], at: '2026-12-29T08:02:00Z',
+    ui: { required: true, ran: true, ok: true, head, runner: 'ego-browser', evidencePath: '/tmp/ui-result.json', summary: 'flows: 工作✓' } })
   await expect(review.execute({ ticket_id: ticket.id, head, verdict: 'approve', summary: 'Looks good.' }, new AbortController().signal))
     .resolves.toMatchObject({ recorded: true, verdict: 'approve' })
 })

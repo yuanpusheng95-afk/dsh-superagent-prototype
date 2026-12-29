@@ -12,6 +12,7 @@ import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import { existsSync, mkdirSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { lockSync } from 'proper-lockfile'
 import { Engine, key, reasonText, type EngineForSettings, type ReceiveResult, type Ticket, type Trigger } from '../core/index.ts'
@@ -73,6 +74,7 @@ import { runMechanicalMerge } from './merge-cli.ts'
 import { NightlyScheduler, runNightlyWithDsh } from './nightly-scheduler.ts'
 import { GitHubPrWatcher } from './github-pr-watcher.ts'
 import { appendTesterEvidence, latestTesterEvidence, runTesterSession, testerRecords, type TesterEvidence } from './tester.ts'
+import { runTesterUiSmoke } from './tester-ui.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
 import type { ResourceHost } from './resources.ts'
@@ -326,18 +328,33 @@ export class Runtime extends Service implements SourceHost {
   private async runTesterTask(ticket: import('../core/index.ts').Ticket, input: { ticketId: string; head: string; prNumber?: number; directory?: string }): Promise<void> {
     const triggers = ticket.inputs.flatMap(item => item.kind === 'trigger' && item.triggerId ? [this.store.triggers.get(item.triggerId)?.text ?? ''] : []).filter(Boolean)
     const request = [ticket.title, ...triggers].join('\n\n')
+    const testerPath = [process.env.PATH, '/usr/local/bin', '/usr/bin', '/bin', join(homedir(), 'Library', 'pnpm'), join(homedir(), '.local', 'bin')]
+      .filter(Boolean).join(':')
+    const env = { ...Object.fromEntries(this.ticketEnvironment(ticket).map(variable => [variable.key, variable.value])), ...dshHostPaths(),
+      PATH: testerPath, ...(process.env.DSH_HOME ? { DSH_HOME: process.env.DSH_HOME } : {}) }
+    const ui = await runTesterUiSmoke({ ticketId: ticket.id, directory: input.directory!, head: input.head,
+      subprocess: this.ctx.subprocess, env, stateDir: this.machine.stateDir, signal: this.lifetime })
     let evidence: TesterEvidence
-    try {
-      const result = await runTesterSession(this.ctx, { ticketId: ticket.id, head: input.head, title: ticket.title, request, directory: input.directory!,
-        ...(input.prNumber ? { prNumber: input.prNumber } : {}) })
-      evidence = { ticketId: ticket.id, head: input.head, ...result.evidence }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      evidence = { ticketId: ticket.id, head: input.head, verdict: 'fail', summary: `Acceptance tester failed: ${message}`, checks: [], failures: [message], at: new Date().toISOString(), error: message }
+    if (!ui.ok) {
+      const message = ui.error ?? ui.summary ?? 'Real UI acceptance did not complete'
+      evidence = { ticketId: ticket.id, head: input.head, verdict: 'fail',
+        summary: ui.required ? 'Real browser UI acceptance failed for this head' : 'Acceptance tester could not determine UI test applicability',
+        checks: ui.required ? [`real browser UI smoke: ${ui.summary ?? 'failed'}`] : ['UI test applicability check'], failures: [message], at: new Date().toISOString(), error: message, ui }
+    } else {
+      try {
+        const result = await runTesterSession(this.ctx, { ticketId: ticket.id, head: input.head, title: ticket.title, request, directory: input.directory!,
+          ...(input.prNumber ? { prNumber: input.prNumber } : {}), ui })
+        evidence = { ticketId: ticket.id, head: input.head, ...result.evidence, ui }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        evidence = { ticketId: ticket.id, head: input.head, verdict: 'fail', summary: `Acceptance tester failed: ${message}`, checks: [], failures: [message], at: new Date().toISOString(), error: message, ui }
+      }
     }
     appendTesterEvidence(this.store, evidence)
     const passed = evidence.verdict === 'pass'
     const lines = [`Independent acceptance tester for ticket ${ticket.id} at head ${input.head}: ${passed ? 'PASS' : 'FAIL'}.`, evidence.summary,
+      ...(evidence.ui?.required ? [`- real browser UI (${evidence.ui.runner ?? 'ego-browser'}): ${evidence.ui.ok ? 'passed' : 'failed'}${evidence.ui.evidencePath ? ` — ${evidence.ui.evidencePath}` : ''}`]
+        : evidence.ui ? ['- real browser UI: not selected for this change set'] : []),
       ...evidence.checks.map(check => `- checked: ${check}`), ...evidence.failures.map(failure => `- failure: ${failure}`),
       passed ? 'You may now call orchestrator_review approve for this exact head (if your own review finds no blocker).' : 'Do not approve. Call orchestrator_review with verdict request_changes and these tester findings so the Worker can revise this head.']
     this.sessions.relay(`tester-result:${ticket.id}:${input.head}`, lines.join('\n'))

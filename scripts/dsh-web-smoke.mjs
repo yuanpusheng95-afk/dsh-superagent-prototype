@@ -151,6 +151,14 @@ function egoScript({ url, outDir, resultPath, seed }) {
   ].join('\n')
 }
 
+/** Root umbrella bundle plus every component dependency it inserts, resolved from this checkout's installed packages. */
+export function isolatedProfileBundles(root) {
+  const rootPackage = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+  const componentNames = Object.keys(rootPackage.dependencies ?? {}).filter(name => name.startsWith('dsh-superagent-'))
+  return { 'dsh-superagent': root,
+    ...Object.fromEntries(componentNames.map(name => [name, join(root, 'node_modules', name)])) }
+}
+
 async function main() {
   const args = process.argv.slice(2)
   const option = name => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined }
@@ -205,15 +213,14 @@ async function main() {
     packageJson.dsh ??= {}
     packageJson.dsh.profile ??= {}
     packageJson.dsh.profile.bundles ??= []
-    // The presets, web panel, Nightly and PR watcher ship as standalone bundles beside the host plugin; install them all.
-    const bundles = Object.fromEntries(['client', 'presets', 'nightly', 'github-pr-watch'].map(name => [`dsh-superagent-${name}`,
-      join(ROOT, 'packages', `dsh-superagent-${name}`)]))
-    bundles['dsh-superagent'] = ROOT
+    // The umbrella bundle inserts the component packages; link every root dependency in the isolated profile too,
+    // because the Loader resolves those component rows by package name from the profile's node_modules.
+    const bundles = isolatedProfileBundles(ROOT)
     packageJson.dependencies ??= {}
     for (const [name, dir] of Object.entries(bundles)) {
-      if (!packageJson.dsh.profile.bundles.includes(name)) packageJson.dsh.profile.bundles.push(name)
       packageJson.dependencies[name] = `link:${dir}`
     }
+    if (!packageJson.dsh.profile.bundles.includes('dsh-superagent')) packageJson.dsh.profile.bundles.push('dsh-superagent')
     writeFileSync(packagePath, JSON.stringify(packageJson, null, 2) + '\n')
     const nodeModules = join(profile, 'node_modules')
     mkdirSync(nodeModules, { recursive: true })
