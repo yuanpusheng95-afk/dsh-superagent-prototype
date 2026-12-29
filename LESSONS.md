@@ -43,3 +43,17 @@ Seen: 1 day. Evidence: PR #37 最终同时通过 repo-check、red-check、break-
 Seen: 1 day. Evidence: Nightly digest 窗口 2026-12-23T19:17:00Z → 2026-12-24T19:17:00Z：合并 PR #42，head 99d12ae6da15，host gates verified: repo-check, red-check, break-check, web-ui-smoke；superagent review: approve；rework and thin-evidence signals: none。对应案例 000840aca7ad4160fa48d01d20e6206c（Verified: Show all waiting Tickets in Briefing）。
 
 PR #42（Show all waiting Tickets in the Briefing）在 head 99d12ae6da15 上完成了 repo-check、red-check、break-check 和 web-ui-smoke 的全部门禁验证，并获得 superagent approve，窗口内没有返工（rework）、门禁或后续跟进信号。现有打包的活跃规则和门禁足以促成一次干净的合并，因此本期 nightly digest 证据不支持新增规则、门禁或测试候选。
+
+## 2026-12-30
+
+### CUA acceptance retries on PR #76 were environmental blockers
+
+Seen: 1 day. Evidence: Nightly digest rework signals for 2026-12-28→2026-12-29; PR #76 head bf3245a3d5c5; gate_verified cases c594ed00addb5e6f6c69ef50d21277fc, ad9a658c920b4e5a86ed7219731bd671, dc4cac2ec06dae057c340637a68e48c8, a8a1822e5b5dd885a98eb750fa8c38c1, a16ce8e28041aff3939da555f65915ea.
+
+PR #76 required three request_changes rounds before approval. The failures were an independent acceptance tester timeout at 300s, a second timeout at 600s, and a SESSION_LOCK failure because the macOS session was locked—not code or test regressions. Even as a documentation diff, it still depended on the independent CUA acceptance environment. Treat locked desktops and tester timeouts as missing infrastructure evidence, rerun after the environment is recovered, and do not edit product code to satisfy infrastructure failures.
+
+### All six merges had complete host-gate and review evidence
+
+Seen: 1 day. Evidence: Nightly digest merged-work table and follow-up note; cases fe6939027090d26a99b024cd67cdf4bb, e4dff514e4e46959750fbacb5ebae8dd, ed6e8b574dbc26304ead52859bf8939d, d49bf0d19ff7fcf85bf1a99a9b4d19a5, 0ccf0fe65bd9b6299ba1232d03434c49, c594ed00addb5e6f6c69ef50d21277fc.
+
+PRs #58, #67, #69, #71, #74, and #76 each had repo-check, red-check, break-check, and web-ui-smoke verified and superagent approval. PR #58 and PR #67 both touched src/app/runtime.ts and src/app/worker-workspace.ts but showed no rework signal. The window provides no code-failure evidence for new rules, gates, or tests.
