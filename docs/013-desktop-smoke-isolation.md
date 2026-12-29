@@ -13,7 +13,7 @@ The `desktop-smoke` Verification Plan layer is active for changes that touch `pa
    - `简报`, `工作`, `来源`, `标准与复盘`;
    - the current repository context;
    - the briefing summary. If the Environment Pack status is not visible on the Briefing, read the active revision from the local state database (`environment:pack-revision`) with bash rather than scrolling through the panel.
-5. Save a screenshot to `~/.dsh/state/superagent-prototype/tester-desktop/<ticket-prefix>/<head-prefix>/dsh-desktop-smoke.png` and write `dsh-desktop-smoke-result.json` beside it with `ok`, exact `head`, `runner: "cua"`, observed `app`/`windowId`, `repository`, `markers`, `environmentPack`, `restored: true` and `error`.
+5. Save the screenshot and `dsh-desktop-smoke-result.json` to the per-run `/tmp/dsh-superagent-tester-desktop/<ticket-prefix>/<head-prefix>/` staging paths supplied in the Tester prompt (`dsh-desktop-smoke.png` and `dsh-desktop-smoke-result.json`). The JSON needs `ok`, exact `head`, `runner: "cua"`, observed `app`/`windowId`, `repository`, `markers`, `environmentPack`, `restored: true` and `error`. After the tester finishes, the trusted Runtime validates the staging artifacts and copies them to `~/.dsh/state/superagent-prototype/tester-desktop/<ticket-prefix>/<head-prefix>/`; the `cua_run_code` sandbox cannot write directly under `~/.dsh/state`.
 6. Restore the original chat session/view and verify its content is visible before setting `restored: true`.
 7. Finish with the normal tester verdict JSON. The runtime rejects the test if `cua_run_code` was not called, if the result head mismatches, if a required AX marker is missing, if the screenshot is missing/empty, or if restoration is unconfirmed.
 

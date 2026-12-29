@@ -16,15 +16,17 @@ it('plans and validates a head-bound Computer Use desktop smoke with screenshot 
   try {
     const plan = planTesterDesktop(change(), { ticketId: 'ticket-abcdef012345', stateDir, repository: 'acme/widgets' })
     expect(plan).toMatchObject({ required: true, head, repository: 'acme/widgets' })
-    expect(plan.resultPath).toContain(join('tester-desktop', 'ticket-abcdef012', 'aaaaaaaaaaaa'))
+    expect(plan.resultPath).toContain(join('dsh-superagent-tester-desktop', 'ticket-abcdef012', 'aaaaaaaaaaaa'))
     expect(finalizeTesterDesktop(plan, 0)).toMatchObject({ required: true, ran: false, ok: false,
       error: expect.stringContaining('cua_run_code') })
     writeFileSync(plan.screenshotPath!, Buffer.from('browser-pixels'))
     const result = { ok: true, head, runner: 'cua', app: 'DeepSeek Harness', windowId: 'window-1', repository: 'acme/widgets',
       markers: ['简报', '工作', '来源', '标准与复盘', 'acme/widgets'], environmentPack: 'r11 active', restored: true, error: null }
     writeFileSync(plan.resultPath!, JSON.stringify(result))
-    expect(finalizeTesterDesktop(plan, 1)).toMatchObject({ required: true, ran: true, ok: true, runner: 'cua',
-      head, screenshot: plan.screenshotPath, environmentPack: 'r11 active' })
+    const finalized = finalizeTesterDesktop(plan, 1)
+    expect(finalized).toMatchObject({ required: true, ran: true, ok: true, runner: 'cua', head, environmentPack: 'r11 active' })
+    expect(finalized.evidencePath).toContain(join('tester-desktop', 'ticket-abcdef012', 'aaaaaaaaaaaa'))
+    expect(finalized.screenshot).toContain(join('tester-desktop', 'ticket-abcdef012', 'aaaaaaaaaaaa'))
     writeFileSync(plan.resultPath!, JSON.stringify({ ...result, head: 'c'.repeat(40) }))
     expect(finalizeTesterDesktop(plan, 1)).toMatchObject({ ok: false, error: expect.stringContaining('does not match') })
     writeFileSync(plan.resultPath!, JSON.stringify({ ...result, markers: ['简报', '工作'], restored: false }))
