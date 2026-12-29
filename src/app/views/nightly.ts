@@ -20,14 +20,18 @@ export interface NightlyRun {
   db?: string
   trigger?: string
   sessionId?: string
+  /** Why the run failed, as recorded in the manifest when the failure happened outside a stage. */
+  error?: string
   publication?: NightlyPublicationView
   stages: NightlyStage[]
   source: 'history' | 'manifest'
 }
 export interface NightlyPublicationView { ok: boolean; branch?: string; commit?: string; prUrl?: string; prNumber?: number; error?: string }
+export interface NightlyGateCandidate { id?: string; title?: string; command?: string; timeoutSeconds?: number; rationale?: string; caseIds?: string[] }
 export interface NightlyReflection {
   lessons: { title?: string; text?: string; evidence?: string }[]
   ruleCandidates: { id?: string; title?: string; text?: string; rationale?: string; caseIds?: string[] }[]
+  gateCandidates?: NightlyGateCandidate[]
   testCandidates?: NightlyTestCandidate[]
 }
 export interface NightlyTestCandidate {
@@ -93,7 +97,8 @@ function normalizeRun(value: unknown, source: NightlyRun['source']): NightlyRun 
     startedAt: raw.startedAt, finishedAt: typeof raw.finishedAt === 'string' ? raw.finishedAt : null, ok: raw.ok,
     ...(typeof raw.date === 'string' ? { date: raw.date } : {}), ...(typeof raw.repo === 'string' ? { repo: raw.repo } : {}),
     ...(typeof raw.db === 'string' ? { db: raw.db } : {}), ...(typeof raw.trigger === 'string' ? { trigger: raw.trigger } : {}),
-    ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}), ...(publication ? { publication } : {}), stages, source,
+    ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}), ...(typeof raw.error === 'string' ? { error: raw.error } : {}),
+    ...(publication ? { publication } : {}), stages, source,
   }
 }
 
@@ -131,6 +136,7 @@ export function readNightlyView(stateDir: string): NightlyView {
       reflection: raw ? {
         lessons: Array.isArray(raw.lessons) ? raw.lessons as NightlyReflection['lessons'] : [],
         ruleCandidates: Array.isArray(raw.ruleCandidates) ? raw.ruleCandidates as NightlyReflection['ruleCandidates'] : [],
+        ...(Array.isArray(raw.gateCandidates) ? { gateCandidates: raw.gateCandidates as NightlyGateCandidate[] } : {}),
         ...(Array.isArray(raw.testCandidates) ? { testCandidates: raw.testCandidates as NightlyTestCandidate[] } : {}),
       } : null,
       ...(testCandidates.length ? { testCandidates } : {}),

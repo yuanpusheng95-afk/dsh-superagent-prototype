@@ -447,6 +447,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/http.spec.ts` | The same-origin and loopback checks, the status of each kind of failure, the body limit, path parameters and queries |
 | `tests/settings.spec.ts` | Settings saves that race a model or account check, a Policy sync that a save outran, and the refusals of the pause, a sync and a block |
 | `tests/views.spec.ts` | What the management views derive from the Store, such as the Thread a dropped message belongs to |
+| `tests/briefing.spec.ts` | The Briefing's runtime health problems and seven-day effectiveness counts from persisted records, served through `GET overview` |
 | `tests/nightly-view.spec.ts` | Nightly page view: trigger history merge, manifest fallback and reflection report loading |
 | `tests/nightly-scheduler.spec.ts` | Nightly scheduler: local next-run time, missed-run catch-up, scheduled trigger and codex binary resolution |
 | `tests/nightly-publication.spec.ts` | Nightly publication branch naming from date and exact commit |
@@ -461,6 +462,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/coding-environment.spec.ts` | Host-enforced acceptance gates, ready-claim rejection and evidence, case snapshots, gate replay, governed approval and pack rollback |
 | `tests/panel-environment.spec.tsx` | The Environment settings group: active pack and cases, candidate replay and approval, and rollback history |
 | `tests/panel-duty.spec.tsx` | The Duty Desk over the fake management API: overview decision brief, ticket dossier evidence, work, sources, standards approval, and opening the real main Session |
+| `tests/panel-briefing-health.spec.tsx` | The Briefing's runtime health and effectiveness section: problem rows, persisted metric counts, the quiet healthy state, and routes to dossier, Sources, Nightly and Work |
 | `tests/copy-review-merge.spec.ts` | The deterministic copy-fix reviewer: exact Issue-template parsing and its one-literal-substitution verification |
 | `tests/reviews.spec.ts` | The superagent review record: head-bound schema and latest-review-for-head selection |
 | `tests/verification-plan.spec.ts` | Verification plan schema, phase/path selection, planned required layers and glob matching |
