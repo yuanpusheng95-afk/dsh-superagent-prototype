@@ -45,6 +45,16 @@ export interface PullRef { number: number; isPr: boolean; url?: string; prAuthor
  */
 export const isHumanLogin = (user: { login: string; type?: string }): boolean =>
   !/\[bot\]$/.test(user.login) && (!user.type || user.type === 'User')
+const AUTOMATED_AGENT_PREFIX = 'This is by an automated agent, not a human.'
+/**
+ * True for a body an automated agent wrote, such as this repository's merge lane posting the mirrored superagent
+ * approval review and merged-result gate evidence from the owner account. Those start with the required automated-agent
+ * line or end with the merge lane's HTML marker; a person's reply quoting one does not match.
+ */
+export const automatedNotice = (body: string | null | undefined): boolean => {
+  const text = (body ?? '').trim()
+  return text.startsWith(AUTOMATED_AGENT_PREFIX) || /(?:^|\n)<!-- dsh-(?:gate|superagent-approval):[^>]*-->\s*$/.test(text)
+}
 /** Formats an inline review comment's file:line and the trailing lines of its diff hunk, which GitHub ends at the commented line. */
 export function reviewPlace(comment: GithubComment): string {
   const line = comment.line ?? comment.original_line
@@ -59,14 +69,14 @@ function commentText(comment: GithubComment, kind: 'conversation' | 'inline' | '
 }
 export const mentions = (text: string, login: string): boolean =>
   new RegExp(`(?:^|[^a-zA-Z0-9_@])@${escapeRegExp(login)}(?![a-zA-Z0-9_-])`, 'i').test(text)
-const author = (user: { login: string; type?: string }, agent: string) =>
-  ({ actor: { source: SOURCE, id: user.login }, human: isHumanLogin(user) && !sameName(user.login, agent) })
+const author = (user: { login: string; type?: string }, agent: string, body?: string | null) =>
+  ({ actor: { source: SOURCE, id: user.login }, human: isHumanLogin(user) && !sameName(user.login, agent) && !automatedNotice(body) })
 /** Builds a trigger for a comment or review; text is empty for a bodyless comment or a `COMMENTED` review without a body. */
 export function commentTrigger(comment: GithubComment, ref: PullRef, kind: 'conversation' | 'inline' | 'review', agent: string): Trigger {
   const at = comment.updated_at ?? comment.submitted_at ?? comment.created_at ?? new Date().toISOString()
   const version = comment.updated_at ?? comment.submitted_at ?? ''
   const id = key('github-comment', comment.html_url ?? `github:${ref.number}`, String(comment.id), version)
-  return { id, source: SOURCE, threads: [{ source: SOURCE, id: String(ref.number) }], ...author(comment.user, agent), at,
+  return { id, source: SOURCE, threads: [{ source: SOURCE, id: String(ref.number) }], ...author(comment.user, agent, comment.body), at,
     text: commentText(comment, kind),
     ...(mentions(comment.body ?? '', agent) ? { addressed: 'mention' as const } : {}),
     channel: githubChannel(ref.number, comment.html_url ?? undefined),

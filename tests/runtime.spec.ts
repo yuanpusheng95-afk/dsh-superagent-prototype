@@ -1495,6 +1495,39 @@ it('ends a ticket whose pull request merged during a restart when the recovered 
   expect(agents.get(sessionId)!.cancel).not.toHaveBeenCalled()
 })
 
+it('repairs a stored automated merge notice on startup so it cannot wake a merged ticket', async () => {
+  const { ticket, sessionId } = await acceptedTicket()
+  await runTool(sessionId, 'orchestrator_report', { state: 'progress', summary: 'pr open', pr_number: 42 })
+  await runTool(sessionId, 'orchestrator_report', { state: 'ready', summary: 'PR ready' })
+  const merged = { number: 42, state: 'closed', merged: true, merged_at: new Date().toISOString(), html_url: 'https://github.com/acme/widgets/pull/42',
+    user: { login: 'agent-bot' }, head: { sha: 'abc', ref: 'agent/x', repo: { full_name: 'acme/widgets' } } }
+  await observePull(runtime.context(githubKind), merged)
+  const ended = runtime.store.tickets.get(ticket.id)!
+  expect(ended.ended).toMatchObject({ outcome: 'merged' })
+  // An earlier version stored the gate evidence as a person's pending follow-up from the owner account.
+  const at = new Date(Date.now() + 1000).toISOString()
+  const notice: Trigger = { id: key('github-comment', 'https://github.com/acme/widgets/pull/42#issuecomment-9', '9', at), source: 'github',
+    threads: [{ source: 'github', id: '42' }], actor: { source: 'github', id: 'owner' }, human: true, at,
+    text: 'This is by an automated agent, not a human.\n\nSuperagent review r1 approved head `abc`. Merged-result repository gate passed in 2s.\n\n<!-- dsh-gate:abc -->',
+    meta: { number: 42, isPr: true, kind: 'conversation' } }
+  const input = { id: key('input', ticket.id, 'trigger', notice.id), kind: 'trigger' as const, triggerId: notice.id, at, human: true as const }
+  runtime.store.atomic(() => {
+    runtime.store.triggers.save(notice)
+    runtime.store.tickets.save({ ...ended, inputs: [...ended.inputs, input], undelivered: [...ended.undelivered, input.id], updatedAt: at })
+  })
+  deliveries.mockClear()
+  const next = await restart()
+  await next.ready
+  await next.pump(); await next.idle()
+  const repaired = next.store.tickets.get(ticket.id)!
+  expect(repaired.ended).toMatchObject({ outcome: 'merged' })
+  expect(repaired.assignments).toHaveLength(ended.assignments.length)
+  expect(repaired.undelivered).toEqual([])
+  expect(repaired.inputs.find(item => item.id === input.id)).toEqual({ id: input.id, kind: 'trigger', triggerId: notice.id, at })
+  expect(next.store.triggers.get(notice.id)).toMatchObject({ human: false })
+  expect(deliveries.mock.calls.filter(([call]) => call.sessionId === sessionId)).toEqual([])
+})
+
 it('restarts a worker that was mid-work when the host stopped with the recovery note, and records no end of its turn', async () => {
   const { ticket, sessionId } = await acceptedTicket()
   await runTool(sessionId, 'orchestrator_report', { state: 'progress', summary: 'halfway' })

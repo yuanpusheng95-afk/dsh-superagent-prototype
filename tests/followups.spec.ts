@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { CHAT, feishu, startRuntime, type Host } from './fixtures/host.ts'
 import { repliedTo } from '../src/app/links.ts'
 import { inputMessage } from '../src/executor/dsh.ts'
+import { commentTrigger } from '../src/sources/github-trigger.ts'
 
 let h: Host | undefined
 afterEach(async () => { await h?.stop(); h = undefined })
@@ -185,6 +186,36 @@ it('takes the message a follow-up answers from its Source kind, whichever kind i
     reply)).toEqual(parent)
   expect(repliedTo({ store: h.runtime.store, sources: { repliesTo: () => undefined } }, reply)).toBeUndefined()
   expect(repliedTo(h.runtime, followup('3', 'yes', { parent_id: 'om_1' }))).toEqual(parent)
+})
+
+it('keeps a merged ticket ended when the merge lane\'s approval mirror and gate evidence arrive, while a person\'s follow-up still resumes it', async () => {
+  h = await startRuntime()
+  const { ticket, sessionId } = await h.acceptedTicket(feishu('1', '@bot 修一下回归'))
+  h.runtime.engine.bindThread(ticket.id, { source: 'github', id: '42' }, true)
+  await h.runTool(sessionId, 'orchestrator_report', { state: 'ready', summary: 'PR ready' })
+  const mergedAt = new Date().toISOString()
+  h.runtime.engine.threadClosed({ source: 'github', id: '42' }, 'merged', mergedAt)
+  expect(h.runtime.store.tickets.get(ticket.id)!.ended).toMatchObject({ by: 'executor', outcome: 'merged' })
+  const assignments = h.runtime.store.tickets.get(ticket.id)!.assignments.length
+  h.deliveries.mockClear()
+  const owner = { login: 'owner', type: 'User' }
+  const mirror = commentTrigger({ id: 21, body: 'This is by an automated agent, not a human.\n\nMirror of DSH superagent review r1: approved reviewed head `abc`. Host acceptance a1 verified; merged-result repository gate passed in 2s.\n\n<!-- dsh-superagent-approval:r1 -->', user: owner, state: 'APPROVED', commit_id: 'abc', submitted_at: '2026-09-09T00:01:00Z' }, { number: 42, isPr: true, prAuthor: 'agent-bot' }, 'review', 'agent-bot')
+  const gate = commentTrigger({ id: 22, body: 'This is by an automated agent, not a human.\n\nSuperagent review r1 approved head `abc`. Host acceptance a1 verified. Merged-result repository gate passed in 2s.\n\n<!-- dsh-gate:abc -->', user: owner, created_at: '2026-09-09T00:02:00Z' }, { number: 42, isPr: true, prAuthor: 'agent-bot' }, 'conversation', 'agent-bot')
+  h.runtime.receive(mirror); h.runtime.receive(gate)
+  await h.runtime.pump(); await h.runtime.idle()
+  const after = h.runtime.store.tickets.get(ticket.id)!
+  expect(after.ended).toMatchObject({ by: 'executor', outcome: 'merged' })
+  expect(after.assignments).toHaveLength(assignments)
+  expect(after.inputs.some(input => input.kind === 'trigger' && (input.triggerId === mirror.id || input.triggerId === gate.id))).toBe(false)
+  expect(h.deliveries.mock.calls.filter(([call]) => call.sessionId === sessionId)).toEqual([])
+  expect(h.candidates()).not.toContain(mirror.id)
+  expect(h.candidates()).not.toContain(gate.id)
+  // A person's comment on the merged PR still resumes the ticket.
+  const human = commentTrigger({ id: 23, body: 'One more small fix, please.', user: owner, html_url: 'https://github.com/acme/widgets/pull/42#issuecomment-23', created_at: '2026-09-09T00:03:00Z' }, { number: 42, isPr: true, prAuthor: 'agent-bot' }, 'conversation', 'agent-bot')
+  h.runtime.receive(human)
+  await h.runtime.pump(); await h.runtime.idle()
+  expect(h.runtime.store.tickets.get(ticket.id)!.ended).toBeUndefined()
+  expect(h.runtime.store.tickets.get(ticket.id)!.assignments).toHaveLength(assignments + 1)
 })
 
 it('tells the main Session of a follow-up to an ended ticket once the ticket resumes, and not when it cannot', async () => {

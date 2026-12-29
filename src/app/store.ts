@@ -3,9 +3,10 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { key, threadKey, type ChannelRef, type Decision, type OutboundMessage, type ReplyStatus, type Repositories, type Thread, type ThreadFact,
-  type ThreadFacts, type Ticket, type Trigger, type TriggerDisposition } from '../core/index.ts'
+  type ThreadFacts, type Ticket, type TicketInput, type Trigger, type TriggerDisposition } from '../core/index.ts'
 import { KV, type Family, type Key } from '../kv.ts'
 import { SettingsSchema, type Settings, type SettingsOrigin, type SettingsSave } from '../policy.ts'
+import { automatedNotice } from '../sources/github-trigger.ts'
 import { OLDEST_SCHEMA, SCHEMA_VERSION, migrateTo11, tooOld } from './migration.ts'
 import { Versions } from './versions.ts'
 import { storeReads } from './store-read.ts'
@@ -87,6 +88,7 @@ export class Store implements Repositories {
           `)
           this.addColumns()
           if (migrating) migrateTo11(this)
+          this.reconcileAutomatedNotices()
           if (version !== SCHEMA_VERSION) this.set(KV.store.schema, SCHEMA_VERSION)
         })
       } catch (error) {
@@ -97,6 +99,37 @@ export class Store implements Repositories {
     } catch (error) {
       this.db.close()
       throw error
+    }
+  }
+  /**
+   * Repairs records an earlier version stored when GitHub comments from this repository's merge lane (the mirrored
+   * superagent approval review and merged-result gate evidence, posted from the owner account) were taken as a person's
+   * follow-ups: those Triggers become automated, their Ticket Inputs lose the human mark, and pending delivery of them is
+   * dropped so they cannot wake or resume an already merged Ticket.
+   */
+  private reconcileAutomatedNotices(): void {
+    const automated = new Set<string>()
+    for (const row of this.db.prepare('SELECT value FROM trigger').all()) {
+      const trigger = JSON.parse(String(row.value)) as Trigger
+      if (!automatedNotice(trigger.text)) continue
+      automated.add(trigger.id)
+      if (trigger.human) this.triggers.save({ ...trigger, human: false })
+    }
+    if (!automated.size) return
+    for (const ticket of this.tickets.list()) {
+      let changed = false
+      const inputs: TicketInput[] = ticket.inputs.map(input => {
+        if (input.kind !== 'trigger' || !input.human || !automated.has(input.triggerId)) return input
+        changed = true
+        const { human: _human, ...automatic } = input
+        return automatic
+      })
+      const undelivered = ticket.undelivered.filter(id => {
+        const input = ticket.inputs.find(item => item.id === id)
+        return input?.kind !== 'trigger' || !automated.has(input.triggerId)
+      })
+      if (undelivered.length !== ticket.undelivered.length) changed = true
+      if (changed) this.tickets.save({ ...ticket, inputs, undelivered })
     }
   }
   /** Reconciles generated working-set columns and indexes when opening databases created by earlier versions. */
