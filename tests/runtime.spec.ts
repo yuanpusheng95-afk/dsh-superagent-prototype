@@ -75,8 +75,11 @@ async function receive(trigger: Trigger, target = runtime) {
   return result
 }
 let services: Record<string, unknown>
-/** DSH's Workspace registry: the orchestrator's Workspace lookup, registrations list, and deletion of old ticket Workspaces. */
-let workspaces: { create: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn>; environments: { mainDirectory: ReturnType<typeof vi.fn> } }
+/** Session ids attached to a Workspace created by the registry mock, in call order. */
+let attached: string[]
+/** DSH's Workspace registry: Workspace lookup, registrations list, deletion of old ticket Workspaces, and Worker Session accounting. */
+let workspaces: { create: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn>; environments: { mainDirectory: ReturnType<typeof vi.fn> }
+  resolveByPath: ReturnType<typeof vi.fn>; resolveBySession: ReturnType<typeof vi.fn>; insertBefore: ReturnType<typeof vi.fn> }
 /** DSH's job registry the Runtime's Executor reads its workers' shell jobs from. */
 let jobs: ReturnType<typeof jobRegistry>
 /** What worker commands of the startup checks print, by argv; an Error makes the command fail with its message. */
@@ -205,7 +208,13 @@ beforeEach(async () => {
     inspect: vi.fn(async () => ({ events: [] })),
   }
   jobs = jobRegistry()
-  workspaces = { create: vi.fn(async (cwd: string) => ({ id: cwd })), list: vi.fn(() => [] as { id: string; defaultEnvironmentId: string }[]), delete: vi.fn(async () => true), environments: { mainDirectory: vi.fn((id: string) => id) } }
+  attached = []
+  workspaces = {
+    create: vi.fn(async (cwd: string, title?: string) => ({ id: cwd, title, defaultEnvironmentId: cwd, attachSession: vi.fn(async (id: string) => { attached.push(id) }) })),
+    list: vi.fn(() => [] as { id: string; defaultEnvironmentId: string }[]), delete: vi.fn(async () => true),
+    environments: { mainDirectory: vi.fn((id: string) => id) },
+    resolveByPath: vi.fn(async () => undefined as unknown), resolveBySession: vi.fn(() => undefined as unknown), insertBefore: vi.fn(async () => [] as string[]),
+  }
   services = { agents, llm: { resolveCallConfig: vi.fn(async value => value) }, sessionController: controller, sessionPersistence: { flush: vi.fn(async () => {}), open: vi.fn(async () => ({ read: async () => ({ events: [] }), [Symbol.asyncDispose]: async () => {} })) }, workspaceRegistry: workspaces, permissionPresets: { set: () => {} }, subprocess, webServer: { host: '127.0.0.1', port: 3082, register: (route: { handler: HttpHandler }) => { http = route.handler; return () => {} } }, jobs: jobs.service }
   for (const [name, service] of Object.entries(services)) ctx.reflect.provide(name, service)
   for (const cli of [AGENT(), OTHER(), BOT()]) writeFileSync(cli, '#!/bin/sh\n', { mode: 0o755 })
@@ -1747,6 +1756,21 @@ it('releases the Workspace registrations older versions made for ticket worktree
   await next.ready
   expect(workspaces.delete).toHaveBeenCalledWith('ticket-workspace')
   expect(workspaces.delete).not.toHaveBeenCalledWith('other-workspace')
+})
+
+it('groups each existing Worker Session into the plugin\'s Worker Workspace, placed after the state-directory Workspace', async () => {
+  const { sessionId } = await acceptedTicket()
+  expect(workspaces.create).toHaveBeenCalledWith(join(directory, 'workers'), 'Worker 会话')
+  expect(attached).toContain(sessionId)
+})
+
+it('attaches the Worker Sessions of stored Tickets to the Worker Workspace again on startup', async () => {
+  const { ticket, sessionId } = await acceptedTicket()
+  attached = []
+  const next = await restart()
+  await next.ready
+  expect(attached).toContain(sessionId)
+  expect(next.store.tickets.get(ticket.id)).toBeDefined()
 })
 
 it('selects its own preset again for a main Session or worker a person switched before its first turn, and not after it', async () => {

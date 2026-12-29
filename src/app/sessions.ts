@@ -48,6 +48,8 @@ export interface SessionsHost {
   tools(agent: Agent, ticket?: Ticket): Tool[]
   /** Approved Coding Environment Pack constraints injected into a Worker's prompt; absent means no pack is installed. */
   environmentRules?(): string
+  /** Accounts a Worker Session to the DSH Workspace that groups Worker Sessions; absent leaves it ungrouped. */
+  assignWorkerWorkspace?(sessionId: string): Promise<void>
 }
 
 /**
@@ -166,8 +168,9 @@ export class Sessions {
     if ('error' in result && result.error.code === 'session/not-found') {
       // A Session keeps the preset it was created with, one of the bundle's own (cordis.patch.yml).
       if (role === 'worker') {
-        // A Worker Session belongs to its ticket directory, not to a DSH Workspace: creating it with a `cwd` keeps
-        // every ticket worktree from showing up as an independent Workspace in the DSH sidebar.
+        // A Worker Session runs in its own ticket directory and never registers one: creating it with a `cwd`
+        // keeps every ticket worktree out of the DSH Workspace list, while the Worker Workspace groups it below
+        // the project Workspace (see `WorkerWorkspace`).
         await ctx.sessionController.create({ sessionId: id as SessionId, cwd, agentPreset: WORKER_PRESET })
       } else {
         const workspace = await ctx.workspaceRegistry.create(cwd)
@@ -191,6 +194,11 @@ export class Sessions {
         }
       }
     } else ctx.permissionPresets.set(result.agent.session, 'danger-full-access')
+    if (role === 'worker') {
+      try { await this.host.assignWorkerWorkspace?.(id) } catch (error) {
+        ctx.logger.warn('dsh-superagent could not add Worker Session %s to the Worker Workspace: %s', id, String(error))
+      }
+    }
     await ctx.sessionController.rename({ sessionId: id as SessionId, title })
     return result.agent
   }
