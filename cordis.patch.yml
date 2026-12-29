@@ -21,7 +21,7 @@
     - id: dsh-superagent-merge
       name: dsh-superagent-merge
     # Independent acceptance tester: runs real-browser UI acceptance and Computer Use desktop acceptance when the
-    # Verification Plan selects those layers.
+    # Verification Plan selects those layers (`web-ui-smoke`, `desktop-smoke`).
     - id: dsh-superagent-tester
       name: dsh-superagent-tester
     - id: dsh-superagent-worker-workspace
@@ -134,8 +134,8 @@
             config:
               fetch: false
               searchTimeoutMs: 60000
-    # The independent acceptance tester's own agent preset (TESTER_PRESET in src/app/sessions.ts): read-only file tools so
-    # the tester cannot rewrite the change it judges, and a shell so it can still run tests and commands.
+    # The independent acceptance tester's own agent preset (TESTER_PRESET in src/app/sessions.ts): read-only file tools
+    # so the tester cannot rewrite the change it judges, while its shell can still run tests and commands.
     - id: dsh-superagent-tester-preset
       name: '@deepseek-ai/dsh-agent-preset'
       config:
