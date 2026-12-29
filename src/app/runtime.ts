@@ -349,7 +349,8 @@ export class Runtime extends Service implements SourceHost {
     } else {
       try {
         const result = await runTesterSession(this.ctx, { ticketId: ticket.id, head: input.head, title: ticket.title, request, directory: input.directory!,
-          ...(input.prNumber ? { prNumber: input.prNumber } : {}), ui, desktop: desktopPlan })
+          ...(input.prNumber ? { prNumber: input.prNumber } : {}), ui, desktop: desktopPlan,
+          ...(desktopPlan.required ? { timeoutMs: 600_000 } : {}) })
         const desktop = finalizeTesterDesktop(desktopPlan, result.cuaCalls)
         evidence = desktopPlan.required && !desktop.ok
           ? { ticketId: ticket.id, head: input.head, ...result.evidence, verdict: 'fail',

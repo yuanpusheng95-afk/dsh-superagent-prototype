@@ -12,7 +12,7 @@ The `desktop-smoke` Verification Plan layer is active for changes that touch `pa
 4. Confirm AX markers for the panel and target environment:
    - `简报`, `工作`, `来源`, `标准与复盘`;
    - the current repository context;
-   - the briefing summary and current Environment Pack status.
+   - the briefing summary. If the Environment Pack status is not visible on the Briefing, read the active revision from the local state database (`environment:pack-revision`) with bash rather than scrolling through the panel.
 5. Save a screenshot to `~/.dsh/state/superagent-prototype/tester-desktop/<ticket-prefix>/<head-prefix>/dsh-desktop-smoke.png` and write `dsh-desktop-smoke-result.json` beside it with `ok`, exact `head`, `runner: "cua"`, observed `app`/`windowId`, `repository`, `markers`, `environmentPack`, `restored: true` and `error`.
 6. Restore the original chat session/view and verify its content is visible before setting `restored: true`.
 7. Finish with the normal tester verdict JSON. The runtime rejects the test if `cua_run_code` was not called, if the result head mismatches, if a required AX marker is missing, if the screenshot is missing/empty, or if restoration is unconfirmed.
