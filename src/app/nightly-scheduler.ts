@@ -20,6 +20,8 @@ export interface NightlySchedulerOptions {
   setTimer?: (callback: () => void, delayMs: number) => () => void
   run?: (trigger: NightlyTrigger) => Promise<unknown>
   onError?: (error: unknown) => void
+  /** Wall-clock reconciliation interval while idle (default 60s); catches runs missed while the machine slept. */
+  reconcileMs?: number
 }
 
 export const DEFAULT_NIGHTLY_AT = '03:17'
@@ -72,12 +74,15 @@ export class NightlyScheduler {
   private readonly onError: (error: unknown) => void
   private readonly enabled: boolean
   private readonly stateDir: string
+  private readonly reconcileMs: number
+  private attemptedDate: string | undefined
   private started = false
   private running = false
   private cancelTimer?: () => void
 
   constructor(options: NightlySchedulerOptions) {
     this.stateDir = options.stateDir
+    this.reconcileMs = Math.max(1000, options.reconcileMs ?? 60_000)
     this.at = options.at ?? DEFAULT_NIGHTLY_AT
     parseNightlyAt(this.at)
     this.enabled = options.enabled !== false
@@ -113,13 +118,31 @@ export class NightlyScheduler {
 
   private scheduleNext(): void {
     this.cancelTimer?.()
-    const delay = Math.max(1000, nextNightlyAt(this.now(), this.at).getTime() - this.now().getTime())
-    this.cancelTimer = this.setTimer(() => { this.cancelTimer = undefined; void this.trigger('scheduled') }, delay)
+    const now = this.now()
+    const remaining = nextNightlyAt(now, this.at).getTime() - now.getTime()
+    const onTime = remaining <= this.reconcileMs
+    const delay = Math.max(1000, Math.min(remaining, this.reconcileMs))
+    this.cancelTimer = this.setTimer(() => { this.cancelTimer = undefined; this.reconcile(onTime) }, delay)
+  }
+
+  /** Wall-clock reconciliation after wake: run today if the schedule passed and no run/manual attempt exists. */
+  private reconcile(onTime: boolean): void {
+    if (!this.started) return
+    const now = this.now()
+    const { hour, minute } = parseNightlyAt(this.at)
+    const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, 0, 0)
+    const date = localDate(now)
+    if (now.getTime() >= target.getTime() && this.attemptedDate !== date && !nightlyRunDates(this.stateDir).has(date)) {
+      void this.trigger(onTime ? 'scheduled' : 'catch-up')
+      return
+    }
+    this.scheduleNext()
   }
 
   private async trigger(reason: NightlyTrigger['reason']): Promise<void> {
     if (!this.started || this.running) return
     this.running = true
+    this.attemptedDate = localDate(this.now())
     try { await this.run({ reason }) } catch (error) { this.onError(error) } finally {
       this.running = false
       if (this.started) this.scheduleNext()

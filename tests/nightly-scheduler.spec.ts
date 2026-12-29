@@ -47,13 +47,33 @@ it('runs at the scheduled timer without catching up when before 03:17', async ()
   try {
     const run = vi.fn(async () => undefined)
     const timers: { callback: () => void; delay: number }[] = []
-    const scheduler = new NightlyScheduler({ stateDir: dir, repo: 'acme/widgets', now: () => new Date(2026, 11, 24, 2, 0),
+    let now = new Date(2026, 11, 24, 3, 16, 30)
+    const scheduler = new NightlyScheduler({ stateDir: dir, repo: 'acme/widgets', now: () => now,
       setTimer: (callback, delay) => { timers.push({ callback, delay }); return () => {} }, run })
     scheduler.start()
     expect(run).not.toHaveBeenCalled()
     expect(timers).toHaveLength(1)
+    expect(timers[0]!.delay).toBeLessThanOrEqual(60_000)
+    now = new Date(2026, 11, 24, 3, 17)
     timers[0]!.callback()
     await vi.waitFor(() => expect(run).toHaveBeenCalledWith({ reason: 'scheduled' }))
+    scheduler.stop()
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('catches up the same day after a long macOS sleep pauses the Node timer', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-scheduler-'))
+  try {
+    const run = vi.fn(async () => undefined)
+    const timers: { callback: () => void; delay: number }[] = []
+    let now = new Date(2026, 11, 24, 3, 0)
+    const scheduler = new NightlyScheduler({ stateDir: dir, repo: 'acme/widgets', now: () => now,
+      setTimer: (callback, delay) => { timers.push({ callback, delay }); return () => {} }, run })
+    scheduler.start(); expect(run).not.toHaveBeenCalled()
+    // The machine slept through 03:17; the periodic reconcile wakes after 09:00 and must still run today's review.
+    now = new Date(2026, 11, 24, 9, 0)
+    timers[0]!.callback()
+    await vi.waitFor(() => expect(run).toHaveBeenCalledWith({ reason: 'catch-up' }))
     scheduler.stop()
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
