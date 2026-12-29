@@ -166,7 +166,8 @@ function routes(runtime: HttpHost): Routes {
   return {
     'GET state': () => stateView(runtime),
     'GET overview': () => overview(views(runtime), runtime.health, policyVersion(store.settings()),
-      executorLoad(store, runtime.executor.activeCount()), runtime.setupProblem ?? runtime.feishuProblem),
+      executorLoad(store, runtime.executor.activeCount()), runtime.setupProblem ?? runtime.feishuProblem,
+      { stateDir: runtime.machine.stateDir, setup: setupState(runtime) }),
     'GET nightly': () => readNightlyView(runtime.machine.stateDir),
     'POST nightly/run': () => ({ started: runtime.runNightlyNow() }),
     'POST nightly/test-proposals/apply': async ({ body }) => applyNightlyTestProposalWithVerification(runtime.machine.stateDir, packageRoot(),

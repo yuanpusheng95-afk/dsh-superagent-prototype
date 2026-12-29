@@ -573,3 +573,38 @@
 .d-run-publication-head a { margin-left: auto; color: var(--d-accent); text-decoration: none; }
 .d-run-publication-head a:hover { text-decoration: underline; }
 .d-run-publication code { color: var(--d-text-3); font-family: var(--ds-font-family-code, Menlo, monospace); font-size: 10.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Briefing runtime health & effectiveness: real persisted problems and recent quality-loop counts. */
+.d-workspace .d-health { display: flex; flex-direction: column; gap: 10px; }
+.d-health-links { display: inline-flex; align-items: center; gap: 12px; }
+.d-health-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 20px; align-items: stretch; }
+.d-health-panel, .d-effectiveness-panel { display: flex; flex-direction: column; min-width: 0; }
+.d-panel-head .d-count[data-tone='ok'] { color: var(--d-mint); }
+.d-panel-head .d-count[data-tone='alert'] { color: var(--d-amber); font-weight: 600; }
+.d-panel-head .d-count[data-tone='error'] { color: var(--d-red); font-weight: 600; }
+.d-health-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.d-health-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 11px 0; border-bottom: 1px solid var(--d-line); }
+.d-health-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+.d-health-mark { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; color: var(--d-red); background: var(--d-red-soft); }
+.d-health-row[data-tone='warning'] .d-health-mark { color: var(--d-amber); background: var(--d-amber-soft); }
+.d-health-body { min-width: 0; }
+.d-health-title { display: block; color: var(--d-text); font-size: 12.5px; line-height: 19px; font-weight: 600; overflow-wrap: anywhere; }
+.d-health-detail { display: block; margin-top: 2px; color: var(--d-text-3); font-size: 11.5px; line-height: 17px; overflow-wrap: anywhere; }
+.d-health-action { flex: none; align-self: center; }
+.d-health-clear { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0 2px; }
+.d-health-clear-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; color: var(--d-mint); background: var(--d-mint-soft); }
+.d-health-clear strong { display: block; color: var(--d-text); font-size: 12.5px; line-height: 19px; font-weight: 600; }
+.d-health-clear p { margin: 2px 0 0; color: var(--d-text-3); font-size: 11.5px; line-height: 17px; }
+.d-metrics { display: flex; flex-direction: column; margin: 2px 0 0; }
+.d-metric { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--d-line); }
+.d-metric dt { flex: none; color: var(--d-text-3); font-size: 11.5px; line-height: 18px; }
+.d-metric dd { margin: 0; color: var(--d-text-3); font-size: 11px; line-height: 18px; text-align: right; }
+.d-metric dd b { color: var(--d-text); font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.d-effectiveness-panel .d-metric-note { margin-top: auto; padding-top: 12px; }
+.d-metric-note { margin: 12px 0 0; color: var(--d-text-4); font-size: 10.5px; line-height: 16px; }
+@container (max-width: 760px) {
+  .d-health-grid { grid-template-columns: 1fr; }
+  .d-health-row { grid-template-columns: 22px minmax(0, 1fr); }
+  .d-health-action { grid-column: 2; justify-self: start; }
+  .d-metric { align-items: flex-start; flex-direction: column; gap: 2px; }
+  .d-metric dd { text-align: left; }
+}

@@ -110,6 +110,8 @@ export interface PanelServer {
   failing: Extract<Problem, { kind: 'outgoing' }>['outgoing'][]
   environment: ApiResponse<'GET environment'>
   nightly: ApiResponse<'GET nightly'>
+  runtimeHealth: ApiResponse<'GET overview'>['health']
+  effectiveness: ApiResponse<'GET overview'>['effectiveness']
 }
 export let server: PanelServer
 
@@ -201,6 +203,7 @@ const overviewView = (): ApiResponse<'GET overview'> => {
     flow: { received: 12, filtered: 2, triggers: 10, judged: 5, accepted: 1, evaluating: 0,
       dropped: server.dropped.filter(item => item.dropped.at >= dayAgo()).length },
     policyVersion: 'abcdef1234567890',
+    health: server.runtimeHealth, effectiveness: server.effectiveness,
   }
 }
 export const acceptDecision = (): NonNullable<TicketPageView['decision']> => ({ id: 'd1', kind: 'accept', outcome: 'accept',
@@ -250,7 +253,11 @@ function initial(): PanelServer {
     en: 'Feishu message' } }
   const defaults = { revision: 0, previousRevision: null, savedAt: '', source: 'defaults' }
   return {
-    health: {}, down: false, pending: 0, opened: [], requests: [], misuse: [], queued: new Set(), dropped: [], failing: [],
+    health: {}, runtimeHealth: [],
+    effectiveness: { windowDays: 7, tickets: { opened: 2, merged: 1, openNow: 2 }, assignments: { total: 3, rework: 1 },
+      gates: { verified: 1, rejected: 0, passed: 4, failed: 0 }, reviews: { approved: 1, changesRequested: 0 },
+      nightly: { reports: 1, lessons: 1, ruleCandidates: 1, gateCandidates: 0, testCandidates: 0 } },
+    down: false, pending: 0, opened: [], requests: [], misuse: [], queued: new Set(), dropped: [], failing: [],
     setup: { machine: MACHINE, problem: null, feishuProblem: null,
       accounts: { repository: 'acme/widgets', agent: 'agent-bot', feishu: { appId: 'cli_bot', brand: 'feishu', botId: 'ou_bot',
         name: 'Widgets Bot' } } },

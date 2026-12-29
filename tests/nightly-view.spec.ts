@@ -92,6 +92,21 @@ it('requires both the new test and the repository typecheck to pass during verif
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+it('keeps manifest errors and gate candidates readable for the Briefing', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-briefing-'))
+  try {
+    const nightly = join(dir, 'nightly'); mkdirSync(nightly)
+    writeFileSync(join(nightly, 'nightly-runs.jsonl'),
+      JSON.stringify({ startedAt: '2026-12-28T03:17:00.000Z', finishedAt: null, ok: false, date: '2026-12-28', error: 'nightly review failed', stages: [] }) + '\n')
+    writeFileSync(join(nightly, 'nightly-2026-12-27.md'), '# digest')
+    writeFileSync(join(nightly, 'nightly-reflect-2026-12-27.json'),
+      JSON.stringify({ lessons: [], ruleCandidates: [], gateCandidates: [{ id: 'lint', title: 'Lint gate', command: 'pnpm lint', timeoutSeconds: 30 }] }))
+    const view = readNightlyView(dir)
+    expect(view.runs[0]?.error).toBe('nightly review failed')
+    expect(view.reports[0]?.reflection?.gateCandidates).toEqual([{ id: 'lint', title: 'Lint gate', command: 'pnpm lint', timeoutSeconds: 30 }])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 it('surfaces nightly publication failures and successful PR links in the run view', () => {
   const dir = mkdtempSync(join(tmpdir(), 'nightly-publication-view-'))
   try {

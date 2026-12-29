@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react'
 import type { ApiResponse } from '../../../src/app/api.ts'
 import type { AcceptanceEvidence, EnvironmentCase } from '../../../src/environment/model.ts'
-import type { Problem, SourceStatusRow, TicketPageView, TicketRow } from './api.ts'
+import type { EffectivenessView, Problem, RuntimeHealthItem, SourceStatusRow, TicketPageView, TicketRow } from './api.ts'
 import { usePoll } from './api.ts'
 import { Icon, type IconName, type TagTone } from './controls.tsx'
 import type { DeploymentForm } from './deployment.tsx'
@@ -135,6 +135,74 @@ function problemText(t: T, problem: Problem): string {
     case 'outgoing': return `${t('problemReply', { source: valueLabel(t, 'source', problem.outgoing.channel.source), attempts: problem.outgoing.attempts })}${problem.outgoing.error ? ` · ${problem.outgoing.error}` : ''}`
   }
 }
+function healthRow(t: T, item: RuntimeHealthItem): { title: string; detail: string; icon: IconName } {
+  switch (item.kind) {
+    case 'ticket-stalled': return { title: item.ticket.title, icon: item.action === 'failed' ? 'alert' : item.action === 'blocked' ? 'blocked' : 'inbox',
+      detail: `${t(`duty.healthStalled.${item.action}`)}${item.detail ? ` · ${item.detail}` : ''}` }
+    case 'ticket-review': return { title: item.ticket.title, detail: t('duty.healthReview'), icon: 'review' }
+    case 'gate-rejected': {
+      const reason = item.reason && !(item.reason === 'gates-failed' && item.gates.failed > 0)
+        ? valueLabel(t, 'duty.acceptanceReason', item.reason) : ''
+      return { title: item.ticket.title, icon: 'shield', detail: `${t('duty.healthGateRejected', { failed: String(item.gates.failed),
+        total: String(item.gates.total) })}${reason ? ` · ${reason}` : ''}` }
+    }
+    case 'source-error': return { title: localized(t, item.source.title), icon: 'alert',
+      detail: item.source.problem ? setupText(t, item.source.problem)
+        : item.source.health.map(part => healthText(t, part)).filter(Boolean).join(' · ') || t('duty.healthSourceError') }
+    case 'nightly-failed': return { title: t('duty.healthNightlyFailed', { date: item.run.date || when(item.run.startedAt, LANG(t)) }),
+      detail: item.run.error || t('duty.healthNightlyFailedDetail'), icon: 'alert' }
+    case 'nightly-unpublished': return { title: t('duty.healthNightlyUnpublished', { date: item.run.date || when(item.run.startedAt, LANG(t)) }),
+      detail: item.run.error || t('duty.healthNightlyUnpublishedDetail'), icon: 'alert' }
+  }
+}
+function healthAction(t: T, item: RuntimeHealthItem): { label: string; route: DutyRoute } {
+  switch (item.kind) {
+    case 'ticket-stalled': case 'ticket-review': case 'gate-rejected':
+      return { label: t('duty.healthOpenTicket'), route: { page: 'dossier', id: item.ticket.id } }
+    case 'source-error': return { label: t('duty.healthOpenSources'), route: { page: 'sources' } }
+    case 'nightly-failed': case 'nightly-unpublished': return { label: t('duty.healthOpenNightly'), route: { page: 'nightly' } }
+  }
+}
+/** Runtime health and recent effectiveness: persisted problems with direct routes, plus counts that never estimate unrecorded data. */
+function BriefingHealthOverview({ health, effectiveness }: { health: RuntimeHealthItem[]; effectiveness: EffectivenessView }) {
+  const { t, navigate } = usePanel()
+  const nightlyCandidates = effectiveness.nightly.ruleCandidates + effectiveness.nightly.gateCandidates
+  const worst = health.some(item => item.tone === 'error') ? 'error' : health.length ? 'alert' : 'ok'
+  return <section className="d-health" aria-label={t('duty.healthTitle')}>
+    <div className="d-section-head"><h2 className="d-section-title">{t('duty.healthTitle')}</h2>
+      <span className="d-health-links"><span className="d-section-meta">{t('duty.healthMeta', { days: String(effectiveness.windowDays) })}</span>
+        <button type="button" className="d-status-link" onClick={() => navigate({ page: 'work' })}>{t('duty.viewWork')}</button></span></div>
+    <div className="d-health-grid">
+      <article className="d-panel d-health-panel">
+        <div className="d-panel-head"><h2>{t('duty.healthRuntimeTitle')}</h2>
+          <span className="d-count" data-tone={worst}>{health.length
+            ? t('duty.healthIssueCount', { count: String(health.length) }) : t('duty.healthAllClear')}</span></div>
+        {health.length === 0
+          ? <div className="d-health-clear"><span className="d-health-clear-mark"><Icon name="check" size={12} /></span>
+            <div><strong>{t('duty.healthClearTitle')}</strong><p>{t('duty.healthClearHint')}</p></div></div>
+          : <ul className="d-health-list">{health.map((item, index) => { const row = healthRow(t, item), action = healthAction(t, item)
+            return <li className="d-health-row" data-tone={item.tone} data-kind={item.kind} key={`${item.kind}-${index}`}>
+              <span className="d-health-mark"><Icon name={row.icon} size={12} /></span>
+              <span className="d-health-body"><strong className="d-health-title">{row.title}</strong><span className="d-health-detail">{row.detail}</span></span>
+              <button type="button" className="d-btn d-btn-outline d-btn-sm d-health-action" onClick={() => navigate(action.route)}>{action.label}<Icon name="chevron-right" size={12} /></button>
+            </li> })}</ul>}
+      </article>
+      <article className="d-panel d-effectiveness-panel">
+        <div className="d-panel-head"><h2>{t('duty.effectivenessTitle')}</h2>
+          <span className="d-count">{t('duty.effectivenessWindow', { days: String(effectiveness.windowDays) })}</span></div>
+        <dl className="d-metrics">
+          <div className="d-metric"><dt>{t('duty.metricTickets')}</dt><dd><b>{effectiveness.tickets.opened}</b> {t('duty.metricOpened')} · <b>{effectiveness.tickets.merged}</b> {t('duty.metricMerged')} · <b>{effectiveness.tickets.openNow}</b> {t('duty.metricOpenNow')}</dd></div>
+          <div className="d-metric"><dt>{t('duty.metricAssignments')}</dt><dd><b>{effectiveness.assignments.total}</b> {t('duty.metricAssignmentsUnit')} · <b>{effectiveness.assignments.rework}</b> {t('duty.metricRework')}</dd></div>
+          <div className="d-metric"><dt>{t('duty.metricAcceptance')}</dt><dd><b>{effectiveness.gates.verified}</b> {t('duty.metricVerified')} · <b>{effectiveness.gates.rejected}</b> {t('duty.metricRejected')}</dd></div>
+          <div className="d-metric"><dt>{t('duty.metricGates')}</dt><dd><b>{effectiveness.gates.passed}</b> {t('duty.metricGatePassed')} · <b>{effectiveness.gates.failed}</b> {t('duty.metricGateFailed')}</dd></div>
+          <div className="d-metric"><dt>{t('duty.metricReviews')}</dt><dd><b>{effectiveness.reviews.approved}</b> {t('duty.metricApproved')} · <b>{effectiveness.reviews.changesRequested}</b> {t('duty.metricChangesRequested')}</dd></div>
+          <div className="d-metric"><dt>{t('duty.metricNightly')}</dt><dd><b>{effectiveness.nightly.lessons}</b> {t('duty.metricLessons')} · <b>{nightlyCandidates}</b> {t('duty.metricCandidates')}{effectiveness.nightly.testCandidates > 0 ? ` · ${effectiveness.nightly.testCandidates} ${t('duty.metricTestCandidates')}` : ''}</dd></div>
+        </dl>
+        <p className="d-metric-note">{t('duty.effectivenessNote')}</p>
+      </article>
+    </div>
+  </section>
+}
 
 function DutyHome() {
   const { t, call, navigate, openSession, notify } = usePanel()
@@ -231,6 +299,7 @@ function DutyHome() {
         </button> })}
       </div>
     </section>}
+    <BriefingHealthOverview health={data.health} effectiveness={data.effectiveness} />
     <div className="d-lower"><section><div className="d-section-head"><h2 className="d-section-title">{t('duty.activityTitle')}</h2><span className="d-section-meta">{t('duty.activityMeta')}</span></div>
       <div className="d-activity-list"><div className="d-act-row"><span className="d-act-time">24h</span><span className="d-act-marker" data-tone="mint"><Icon name="spark" size={12} /></span>
         <span className="d-act-body"><span className="d-act-title">{t('duty.flowRowTitle', { received: String(flow.received), accepted: String(flow.accepted) })}</span>
