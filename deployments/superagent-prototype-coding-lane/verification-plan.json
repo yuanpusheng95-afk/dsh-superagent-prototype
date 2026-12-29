@@ -1,7 +1,7 @@
 {
   "version": 1,
   "profile": "dsh-superagent-coding-lane",
-  "description": "Verification contract for the local DSH Coding lane. Active host-command layers reference Environment Pack gates; E2E layers are declared policy and remain planned until their isolated runners exist.",
+  "description": "Verification contract for the local DSH Coding lane. Active host-command layers reference Environment Pack gates; the independent tester runs the active browser and Computer Use desktop recipes and binds their evidence to the exact head.",
   "layers": [
     {
       "id": "repo-check",
@@ -52,11 +52,11 @@
       "id": "desktop-smoke",
       "name": "Current DeepSeek Harness desktop Computer Use smoke",
       "kind": "desktop-e2e",
-      "phases": ["release", "nightly"],
+      "phases": ["ready", "release", "nightly"],
       "anyChangedPaths": ["package.json", "cordis.patch.yml", "src/app/runtime.ts", "src/app/sessions.ts"],
       "recipe": "dsh-cua-current-desktop",
       "required": true,
-      "status": "planned",
+      "status": "active",
       "evidence": ["screenshots", "axMarkers", "briefingMarkers", "environmentPackStatus"]
     },
     {

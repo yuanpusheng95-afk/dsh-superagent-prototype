@@ -4,6 +4,7 @@ import type { Store } from './store.ts'
 import { KV } from '../kv.ts'
 import { TESTER_PRESET } from './sessions.ts'
 import type { TesterUiEvidence } from './tester-ui.ts'
+import { DESKTOP_SMOKE_MARKERS, type TesterDesktopEvidence, type TesterDesktopPlan } from './tester-desktop.ts'
 
 export interface TesterEvidence {
   ticketId: string
@@ -16,6 +17,7 @@ export interface TesterEvidence {
   sessionId?: string
   error?: string
   ui?: TesterUiEvidence
+  desktop?: TesterDesktopEvidence
 }
 export interface TesterInput {
   ticketId: string
@@ -26,6 +28,7 @@ export interface TesterInput {
   prNumber?: number
   timeoutMs?: number
   ui?: TesterUiEvidence
+  desktop?: TesterDesktopPlan
 }
 type TesterStore = Pick<Store, 'get' | 'set' | 'atomic'>
 
@@ -39,7 +42,11 @@ export function latestTesterEvidence(records: readonly TesterEvidence[], head: s
 export function testerEvidencePasses(evidence: TesterEvidence | undefined, head: string): boolean {
   if (!evidence || evidence.head !== head || evidence.verdict !== 'pass' || !evidence.ui?.ok) return false
   if (evidence.ui.head !== head) return false
-  return !evidence.ui.required || (evidence.ui.ran && !!evidence.ui.runner)
+  if (!evidence.desktop?.ok || evidence.desktop.head !== head) return false
+  const uiComplete = !evidence.ui.required || (evidence.ui.ran && !!evidence.ui.runner)
+  const desktopComplete = !evidence.desktop.required || (evidence.desktop.ran && evidence.desktop.runner === 'cua'
+    && !!evidence.desktop.evidencePath && !!evidence.desktop.screenshot)
+  return uiComplete && desktopComplete
 }
 export function appendTesterEvidence(store: TesterStore, evidence: TesterEvidence): void {
   store.atomic(() => { const records = testerRecords(store, evidence.ticketId); records.push(evidence); store.set(KV.tester.records(evidence.ticketId), records) })
@@ -69,6 +76,17 @@ export function buildTesterPrompt(input: TesterInput): string {
         'The change affects the UI. Verify the specific requested UI behavior in the diff and tests; run additional focused checks where needed. Treat the real browser result as required evidence and never claim a UI check you did not perform.',
       ]
     : ['web-ui-smoke was not selected for this change set; still run focused tests or commands needed to exercise the requested behavior.']
+  const desktop = input.desktop
+  const desktopLines = desktop?.required
+    ? [
+        'Desktop Computer Use acceptance is required for this change (desktop-smoke verification layer).',
+        'Use the cua_run_code tool to test the currently running packaged DeepSeek Harness desktop app. Do not start a second DSH Desktop instance, copy the app bundle, or change the live profile. Before calling cua_run_code, call skill with name "computer-use" to load its mandatory rules.',
+        'Read and follow docs/013-desktop-smoke-isolation.md for the current-instance smoke procedure. Keep it read-only and minimally disruptive: use cua.getCapabilities(), listApps(), getApp() and getWindows(); choose the on-screen DeepSeek Harness main window; read its accessibility tree and screenshot before acting. Invoke the Superagent sidebar entry with the least disruptive background action, verify the four tab markers, the repository context, the Briefing summary and the current Environment Pack status, then restore the original app view/conversation and confirm the restoration.',
+        `You MUST invoke cua_run_code and actually perform the desktop smoke. Save the window screenshot to ${desktop.screenshotPath} (for example by copying window.getScreenshot().path with node:fs/promises) and write the evidence JSON to ${desktop.resultPath}.`,
+        `Evidence JSON shape (use the observed values): ${JSON.stringify({ ok: true, head: desktop.head, runner: 'cua', app: 'DeepSeek Harness', windowId: '<observed windowId>', repository: desktop.repository ?? '<repository>', markers: [...DESKTOP_SMOKE_MARKERS, desktop.repository ?? '<repository>'], environmentPack: '<observed Environment Pack status>', restored: true, error: null }, null, 2)}`,
+        'Do not write ok:true or restored:true unless the Computer Use checks really succeeded and the original app view is visible again. If no on-screen DeepSeek Harness main window exists or Computer Use access is unavailable, fail honestly. The runtime independently verifies that cua_run_code was called and that the screenshot/result exist for this exact head.',
+      ]
+    : ['desktop-smoke was not selected for this change set; native app Computer Use acceptance is not required.']
   return [
     'You are the independent acceptance tester for one Superagent coding Ticket. Your job is to verify the original request, not to trust the Worker\'s own tests.',
     'Do not modify repository source or test files; do not commit, push, merge or edit the Ticket. You may run read-only inspections and tests. Temporary files must live under /tmp and be cleaned up before you finish.',
@@ -79,13 +97,14 @@ export function buildTesterPrompt(input: TesterInput): string {
     '', 'Original request:', input.request.slice(0, 14000),
     '', 'The host acceptance gates already ran for this head (repo-check, red-check/break-check and web-ui-smoke when applicable), but those do not prove every requirement is covered. Independently verify:',
     ...uiLines,
+    ...desktopLines,
     '- check the diff and implementation against the original request;',
     '- run focused existing tests or commands needed to exercise the requested behavior;',
     '- look for unhandled edge cases, regressions, missing validation, and tests that only exercise mocks;',
     '- do not make acceptance dependent on undocumented future work.',
     '', 'Finish with exactly one JSON object, no prose outside it:',
     '{"verdict":"pass","summary":"concise evidence-backed conclusion","checks":["what you checked"],"failures":["specific unmet requirement or risk; use [] on pass"]}',
-    'Use "fail" if any original requirement is unmet, a relevant test fails, or there is a material verification gap. Use "pass" only when the head is independently acceptable.'
+    'Use "fail" if any original requirement is unmet, a relevant test or required Computer Use check fails, or there is a material verification gap. Use "pass" only when the head is independently acceptable.'
   ].join('\n')
 }
 
@@ -102,7 +121,7 @@ function lastAssistantText(events: readonly unknown[]): string {
 }
 
 /** Run an independent DSH tester Session for the exact head; caller owns recording and notifying main. */
-export async function runTesterSession(ctx: Context, input: TesterInput): Promise<{ evidence: Omit<TesterEvidence, 'ticketId' | 'head'>; sessionId: string }> {
+export async function runTesterSession(ctx: Context, input: TesterInput): Promise<{ evidence: Omit<TesterEvidence, 'ticketId' | 'head'>; sessionId: string; cuaCalls: number }> {
   const controller = (ctx as unknown as { sessionController: {
     create(input: { sessionId: string; cwd: string; agentPreset?: string }): Promise<{ sessionId: string }>
     resolveAgent(id: string): Promise<{ agent?: { whenIdle(): Promise<void>; session: { snapshotEvents(): readonly unknown[] }; cancel?(cause: { kind: 'user' }, options?: { keepInbox?: boolean }): void }; error?: unknown }>
@@ -122,8 +141,12 @@ export async function runTesterSession(ctx: Context, input: TesterInput): Promis
   try {
     await Promise.race([agent.whenIdle(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`tester Session did not finish within ${Math.round(timeoutMs / 1000)}s`)), timeoutMs); timer.unref?.() })])
   } catch (error) { try { agent.cancel?.({ kind: 'user' }, { keepInbox: false }) } catch { /* best effort */ } throw error } finally { if (timer) clearTimeout(timer) }
-  const raw = lastAssistantText(agent.session.snapshotEvents())
+  const events = agent.session.snapshotEvents()
+  const raw = lastAssistantText(events)
   if (!raw) throw new Error('tester Session ended without an assistant verdict')
   const parsed = parseTesterVerdict(raw)
-  return { evidence: { ...parsed, at: new Date().toISOString(), sessionId }, sessionId }
+  const cuaCalls = events.filter(item => !!item && typeof item === 'object'
+    && (item as { type?: unknown }).type === 'tool/call'
+    && (item as { data?: { name?: unknown } }).data?.name === 'cua_run_code').length
+  return { evidence: { ...parsed, at: new Date().toISOString(), sessionId }, sessionId, cuaCalls }
 }

@@ -28,6 +28,20 @@ export interface TesterUiInput {
   stateDir: string
   signal?: AbortSignal
   timeoutMs?: number
+  changeSet?: TesterChangeSet
+}
+
+/** Head-bound change context shared by the browser and desktop acceptance layers. */
+export interface TesterChangeSet {
+  ok: boolean
+  head: string
+  base?: string
+  changedPaths: string[]
+  plan?: VerificationPlan
+  uiRequired: boolean
+  desktopRequired: boolean
+  summary?: string
+  error?: string
 }
 
 /** True when the active verification plan selects the real-browser layer for these changed paths. */
@@ -36,42 +50,64 @@ export function webUiSmokeRequired(plan: VerificationPlan, changedPaths: readonl
   return layer?.kind === 'browser-e2e' && layer.status === 'active'
 }
 
-/**
- * Inspect the head's change set. When the verification plan selects web-ui-smoke, run the isolated
- * DSH Web + ego-browser smoke from this checkout and retain its result and screenshots as tester evidence.
- */
-export async function runTesterUiSmoke(input: TesterUiInput): Promise<TesterUiEvidence> {
+/** True when the active verification plan selects the Computer Use desktop layer for these changed paths. */
+export function desktopSmokeRequired(plan: VerificationPlan, changedPaths: readonly string[]): boolean {
+  const layer = selectVerificationLayers(plan, { phase: 'ready', changedPaths: [...changedPaths] }).find(item => item.id === 'desktop-smoke')
+  return layer?.kind === 'desktop-e2e' && layer.status === 'active'
+}
+
+/** Resolve the exact head, change base, changed paths and selected verification layers once for one tester run. */
+export async function inspectTesterChangeSet(input: Pick<TesterUiInput, 'directory' | 'head' | 'subprocess' | 'env' | 'signal'>): Promise<TesterChangeSet> {
   const scoped = (ms: number) => input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms)
   const git = (args: string[]) => captureAsWorker(input.subprocess, ['git', '-C', input.directory, ...args], input.directory,
     scoped(30_000), input.env, { stdout: 1 << 16, stderr: 1 << 16 })
   const headResult = await git(['rev-parse', 'HEAD'])
   const actualHead = headResult.stdout.trim()
   if (headResult.exitCode !== 0 || actualHead !== input.head) {
-    const error = `UI acceptance could not confirm the checked-out head ${input.head}: ${headResult.error ?? ((headResult.stderr || headResult.stdout).trim() || `HEAD is ${actualHead || 'unknown'}`)}`
-    return { required: false, ran: false, ok: false, head: input.head, summary: 'Could not determine UI test applicability', error }
+    const error = `Acceptance could not confirm the checked-out head ${input.head}: ${headResult.error ?? ((headResult.stderr || headResult.stdout).trim() || `HEAD is ${actualHead || 'unknown'}`)}`
+    return { ok: false, head: input.head, changedPaths: [], uiRequired: false, desktopRequired: false,
+      summary: 'Could not determine UI test applicability', error }
   }
   const baseResult = await git(['merge-base', 'HEAD', 'origin/main'])
   if (baseResult.exitCode !== 0) {
-    const error = `UI acceptance could not resolve the change base against origin/main: ${baseResult.error ?? ((baseResult.stderr || baseResult.stdout).trim() || 'git merge-base failed')}`
-    return { required: false, ran: false, ok: false, head: input.head, summary: 'Could not determine UI test applicability', error }
+    const error = `Acceptance could not resolve the change base against origin/main: ${baseResult.error ?? ((baseResult.stderr || baseResult.stdout).trim() || 'git merge-base failed')}`
+    return { ok: false, head: input.head, changedPaths: [], uiRequired: false, desktopRequired: false,
+      summary: 'Could not determine UI test applicability', error }
   }
   const base = baseResult.stdout.trim()
   const changedResult = await git(['diff', '--name-only', `${base}...${input.head}`])
   if (changedResult.exitCode !== 0) {
-    const error = `UI acceptance could not list changed paths: ${changedResult.error ?? ((changedResult.stderr || changedResult.stdout).trim() || 'git diff failed')}`
-    return { required: false, ran: false, ok: false, head: input.head, base, summary: 'Could not determine UI test applicability', error }
+    const error = `Acceptance could not list changed paths: ${changedResult.error ?? ((changedResult.stderr || changedResult.stdout).trim() || 'git diff failed')}`
+    return { ok: false, head: input.head, base, changedPaths: [], uiRequired: false, desktopRequired: false,
+      summary: 'Could not determine UI test applicability', error }
   }
   const changedPaths = changedResult.stdout.split('\n').map(path => path.trim()).filter(Boolean)
   const planPath = join(input.directory, 'deployments', 'superagent-prototype-coding-lane', 'verification-plan.json')
-  let required = false
   try {
     const plan = VerificationPlanSchema.parse(JSON.parse(readFileSync(planPath, 'utf8')))
-    required = webUiSmokeRequired(plan, changedPaths)
+    return { ok: true, head: input.head, base, changedPaths, plan,
+      uiRequired: webUiSmokeRequired(plan, changedPaths), desktopRequired: desktopSmokeRequired(plan, changedPaths) }
   } catch (error) {
-    return { required: false, ran: false, ok: false, head: input.head, base, changedPaths,
+    return { ok: false, head: input.head, base, changedPaths, uiRequired: false, desktopRequired: false,
       summary: 'Could not read the verification plan for UI test applicability',
-      error: `UI acceptance could not read ${planPath}: ${error instanceof Error ? error.message : String(error)}` }
+      error: `Acceptance could not read ${planPath}: ${error instanceof Error ? error.message : String(error)}` }
   }
+}
+
+/**
+ * Inspect the head's change set. When the verification plan selects web-ui-smoke, run the isolated
+ * DSH Web + ego-browser smoke from this checkout and retain its result and screenshots as tester evidence.
+ */
+export async function runTesterUiSmoke(input: TesterUiInput): Promise<TesterUiEvidence> {
+  const scoped = (ms: number) => input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms)
+  const change = input.changeSet ?? await inspectTesterChangeSet(input)
+  const base = change.base
+  const changedPaths = change.changedPaths
+  if (!change.ok || !base) {
+    return { required: false, ran: false, ok: false, head: input.head, ...(base ? { base } : {}), changedPaths: changedPaths.slice(0, 200),
+      summary: change.summary ?? 'Could not determine UI test applicability', error: change.error ?? 'Acceptance change set could not be determined' }
+  }
+  const required = change.uiRequired
   if (!required) {
     return { required: false, ran: false, ok: true, head: input.head, base, changedPaths: changedPaths.slice(0, 200),
       summary: 'web-ui-smoke is not selected by the verification plan for this change set' }

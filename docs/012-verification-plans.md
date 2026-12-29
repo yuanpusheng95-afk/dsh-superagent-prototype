@@ -27,10 +27,10 @@ The schema supports `*`, `**` and `?` globs. The current Coding lane asset is `d
 | `red-check` | active | ready, merge | changed test files | Environment Pack gate |
 | `break-check` | active | ready, merge | changed `src/` or `packages/*/src/` files | Environment Pack gate |
 | `web-ui-smoke` | active gate | ready, release | `packages/dsh-superagent-client/src/**` or `src/app/http.ts` | `ui-smoke-gate.mjs` → ego-browser recipe against isolated DSH Web |
-| `desktop-smoke` | planned | release, nightly | package, Cordis patch, runtime/session changes | current packaged DSH Desktop app via Computer Use (no second instance) |
+| `desktop-smoke` | active | ready, release, nightly | package, Cordis patch, runtime/session changes | independent Tester drives the current packaged DSH Desktop app via Computer Use (no second instance) |
 | `live-github-smoke` | planned | nightly | optional | dedicated test-repository flow |
 
-Active layers still execute through the approved Environment Pack, not through a second duplicate command list. `web-ui-smoke` is backed by the Environment Pack gate `web-ui-smoke`, whose `ui-smoke-gate.mjs` bridge consults this plan and skips unless the layer is selected. Planned E2E layers are explicit policy only until their isolated runners and evidence recorders are implemented.
+Active host-command layers execute through the approved Environment Pack, not through a second duplicate command list. `web-ui-smoke` is backed by the Environment Pack gate `web-ui-smoke`, whose `ui-smoke-gate.mjs` bridge consults this plan and skips unless the layer is selected. `desktop-smoke` is an active non-command layer executed by the independent Tester through `cua_run_code` on the current packaged DSH Desktop window; its head-bound result and screenshot are required before review/merge can approve a desktop-impacting change. Planned recipes such as `live-github-smoke` remain explicit policy only until their runners exist.
 
 `scripts/install-coding-lane.mjs --check` validates that the plan has unique layer ids, every active layer with a `gateId` references an Environment Pack gate in the deployment manifest, every manifest gate is mapped to an active layer, and non-command layers name a recipe.
 
@@ -69,4 +69,4 @@ The result manifest records `head`, `expectedHead`, `worktreeDirty`, and a `veri
 
 ## Current status
 
-The schema, Coding lane manifest, isolated DSH Web UI smoke harness and the plan-selective `web-ui-smoke` Environment Pack gate are implemented. The gate is now active in Environment Pack r10: Host acceptance runs the browser smoke only when the Verification Plan selects the layer from the change set, and skips it otherwise with an explicit gate message. The harness can also be run directly with `pnpm test:e2e:web`. Desktop and live-flow recipes remain `planned`; no planned layer is silently treated as passed.
+The schema, Coding lane manifest, isolated DSH Web UI smoke harness, the plan-selective `web-ui-smoke` Environment Pack gate and the Computer Use `desktop-smoke` tester layer are implemented. The browser gate is active in the Environment Pack: Host acceptance runs it only when the Verification Plan selects the layer from the change set, and skips it otherwise with an explicit gate message; the harness can also be run directly with `pnpm test:e2e:web`. For desktop/runtime changes the independent Tester must invoke `cua_run_code` on the currently packaged DSH Desktop window and record AX markers, Environment Pack status, screenshot and restoration before it can pass. The live-GitHub recipe remains `planned`; no planned layer is silently treated as passed.

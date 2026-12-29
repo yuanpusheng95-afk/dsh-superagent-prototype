@@ -2,17 +2,20 @@
 
 For the single-project Coding lane, the desktop target is the **currently running packaged `/Applications/DeepSeek Harness.app`**. The plugin is already loaded there, and Computer Use operates that window directly. Do not spawn a second DSH Desktop process, copy the app bundle, or switch the live app profile for a smoke; DSH Desktop has one Electron single-instance lock and fixed userData.
 
+The `desktop-smoke` Verification Plan layer is active for changes that touch `package.json`, `cordis.patch.yml`, `src/app/runtime.ts` or `src/app/sessions.ts`. The independent Tester Session has `cua_run_code` available and must use it for these changes; the runtime separately checks that the tool was called and that fresh per-head artifacts exist.
+
 ## Procedure
 
-1. Get the current `com.deepseek.dsh` process and its on-screen main window with Computer Use.
-2. Read the accessibility tree and screenshot first; keep the smoke read-only.
-3. Invoke the `Superagent` sidebar button.
+1. Load the `computer-use` skill, then get the current `com.deepseek.dsh` process and its on-screen main window with Computer Use. Never launch a second app instance; fail if no visible main window exists.
+2. Read the accessibility tree and screenshot first; keep the smoke read-only and use background actions rather than system mouse/keyboard when possible.
+3. Capture the original view/conversation title, invoke the `Superagent` sidebar button, and wait for the panel.
 4. Confirm AX markers for the panel and target environment:
    - `简报`, `工作`, `来源`, `标准与复盘`;
    - the current repository context;
    - the briefing summary and current Environment Pack status.
-5. Save a screenshot and an evidence JSON under `~/.dsh/state/superagent-prototype/e2e-artifacts/`.
-6. Restore the original chat session when finished.
+5. Save a screenshot to `~/.dsh/state/superagent-prototype/tester-desktop/<ticket-prefix>/<head-prefix>/dsh-desktop-smoke.png` and write `dsh-desktop-smoke-result.json` beside it with `ok`, exact `head`, `runner: "cua"`, observed `app`/`windowId`, `repository`, `markers`, `environmentPack`, `restored: true` and `error`.
+6. Restore the original chat session/view and verify its content is visible before setting `restored: true`.
+7. Finish with the normal tester verdict JSON. The runtime rejects the test if `cua_run_code` was not called, if the result head mismatches, if a required AX marker is missing, if the screenshot is missing/empty, or if restoration is unconfirmed.
 
 ## Evidence from 2026-12-23
 
@@ -26,5 +29,7 @@ Artifacts:
 ## Limits
 
 - This is the current live profile/state, not an isolated profile or seeded DB.
+- It verifies the currently loaded packaged Desktop app, not the ticket worktree's un-deployed code; the isolated `web-ui-smoke` remains the deterministic check for ticket-head client changes.
 - It does not verify restart persistence.
-- It is a planned Computer Use/manual evidence layer, not an automated required gate. The active automated browser gate remains `web-ui-smoke`.
+- It requires macOS Accessibility/Screen Recording permissions and an on-screen DSH Desktop window; if unavailable, the tester fails closed instead of fabricating evidence.
+- The original view must be restored after the smoke; avoid running this layer while a person is actively using the desktop window.

@@ -21,10 +21,15 @@ describe('independent acceptance tester evidence', () => {
   it('accepts a tester pass only when required real-browser UI evidence is complete for the same head', () => {
     const head = 'a'.repeat(40)
     const base = { ticketId: 't1', head, verdict: 'pass' as const, summary: 'ok', checks: [], failures: [], at: '2026-12-29T00:01:00Z' }
-    expect(testerEvidencePasses({ ...base, ui: { required: false, ran: false, ok: true, head } }, head)).toBe(true)
-    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: false, ok: true, head, runner: 'ego-browser' } }, head)).toBe(false)
-    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: true, ok: true, head: 'b'.repeat(40), runner: 'ego-browser' } }, head)).toBe(false)
-    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: true, ok: true, head, runner: 'ego-browser' } }, head)).toBe(true)
+    const ui = { required: false, ran: false, ok: true, head }
+    const desktop = { required: false, ran: false, ok: true, head }
+    expect(testerEvidencePasses({ ...base, ui, desktop }, head)).toBe(true)
+    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: false, ok: true, head, runner: 'ego-browser' }, desktop }, head)).toBe(false)
+    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: true, ok: true, head: 'b'.repeat(40), runner: 'ego-browser' }, desktop }, head)).toBe(false)
+    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: true, ok: true, head, runner: 'ego-browser' }, desktop }, head)).toBe(true)
+    expect(testerEvidencePasses({ ...base, ui, desktop: { required: true, ran: true, ok: true, head, runner: 'cua' } }, head)).toBe(false)
+    expect(testerEvidencePasses({ ...base, ui, desktop: { required: true, ran: true, ok: true, head, runner: 'cua',
+      evidencePath: '/tmp/desktop.json', screenshot: '/tmp/desktop.png' } }, head)).toBe(true)
     expect(testerEvidencePasses(base as never, head)).toBe(false)
   })
   it('includes the real UI smoke outcome and evidence path in a UI-change tester prompt', () => {
@@ -37,5 +42,15 @@ describe('independent acceptance tester evidence', () => {
     expect(prompt).toContain('/tmp/ui-result.json')
     expect(prompt).toContain('The change affects the UI')
     expect(prompt).toContain('never claim a UI check you did not perform')
+    expect(prompt).toContain('desktop-smoke was not selected')
+    const desktopPrompt = buildTesterPrompt({ ...input,
+      ui: { required: false, ran: false, ok: true, head },
+      desktop: { required: true, head, repository: 'acme/widgets', artifactDir: '/tmp/desktop', resultPath: '/tmp/desktop/result.json',
+        screenshotPath: '/tmp/desktop/smoke.png' } })
+    expect(desktopPrompt).toContain('cua_run_code')
+    expect(desktopPrompt).toContain('docs/013-desktop-smoke-isolation.md')
+    expect(desktopPrompt).toContain('/tmp/desktop/smoke.png')
+    expect(desktopPrompt).toContain('acme/widgets')
+    expect(desktopPrompt).toContain('restored')
   })
 })

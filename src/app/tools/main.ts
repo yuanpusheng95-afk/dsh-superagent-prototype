@@ -84,7 +84,7 @@ export function reviewTool(host: MainToolsHost, agent: Agent): Tool {
         if (host.testerEnabled?.()) {
           const tester = latestTesterEvidence(testerRecords(host.store, ticket.id), args.head)
           if (!tester) throw new UserError('reviewNeedsTesterEvidence')
-          if (!testerEvidencePasses(tester, args.head)) throw new UserError('reviewTesterRejected', { summary: tester.ui?.error ?? tester.summary })
+          if (!testerEvidencePasses(tester, args.head)) throw new UserError('reviewTesterRejected', { summary: tester.desktop?.error ?? tester.ui?.error ?? tester.summary })
         }
         const files: string[] = []
         for (let page = 1; page <= 10; page++) {

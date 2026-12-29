@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { webUiSmokeRequired } from '../src/app/tester-ui.ts'
+import { desktopSmokeRequired, webUiSmokeRequired } from '../src/app/tester-ui.ts'
 import { VerificationPlanSchema } from '../src/verification/plan.ts'
 import { isolatedProfileBundles } from '../scripts/dsh-web-smoke.mjs'
 
@@ -14,6 +14,16 @@ it('requires the real browser layer for client UI changes and skips docs or serv
   expect(webUiSmokeRequired(plan, ['docs/007-architecture.md'])).toBe(false)
   expect(webUiSmokeRequired(plan, ['src/app/runtime.ts'])).toBe(false)
   expect(webUiSmokeRequired(plan, [])).toBe(false)
+})
+
+it('requires the Computer Use desktop layer for packaged desktop/runtime changes and skips unrelated paths', () => {
+  expect(desktopSmokeRequired(plan, ['package.json'])).toBe(true)
+  expect(desktopSmokeRequired(plan, ['cordis.patch.yml'])).toBe(true)
+  expect(desktopSmokeRequired(plan, ['src/app/runtime.ts'])).toBe(true)
+  expect(desktopSmokeRequired(plan, ['src/app/sessions.ts'])).toBe(true)
+  expect(desktopSmokeRequired(plan, ['packages/dsh-superagent-client/src/duty.tsx'])).toBe(false)
+  expect(desktopSmokeRequired(plan, ['docs/007-architecture.md'])).toBe(false)
+  expect(desktopSmokeRequired(plan, [])).toBe(false)
 })
 
 it('links the umbrella bundle and every packaged component into the isolated Web profile', () => {

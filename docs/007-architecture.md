@@ -320,6 +320,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/app/runtime.ts` | The Runtime, the composition root, with its start and stop |
 | `src/app/tester.ts` | Independent acceptance tester: builds the request prompt, runs one isolated DSH Session, parses head-bound pass/fail evidence and stores it for review/merge gating |
 | `src/app/tester-ui.ts` | Real-browser UI acceptance for the independent tester: selects `web-ui-smoke` from the Verification Plan, runs the isolated DSH Web + ego-browser harness per head and retains result/screenshot evidence |
+| `src/app/tester-desktop.ts` | Computer Use desktop-app acceptance for the independent tester: selects `desktop-smoke`, reserves per-head artifacts, validates the tester's `cua_run_code` use, AX markers, screenshot, Environment Pack status and restored app view |
 | `src/app/setup.ts` | Setup, and `setupChanged`, whether a save changes a field setup reads |
 | `src/app/passes.ts` | Passes, the pass scheduler |
 | `src/app/outbox.ts` | The Outbox: the Engine's `Outbox` port, the receipts and the `reply` effects that send them |
@@ -472,6 +473,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/superagent-direct-request.spec.ts` | The main-session `orchestrator_create_issue` tool: owner-authored direct chat request with a single agent mention |
 | `tests/tester.spec.ts` | Independent acceptance-tester evidence parsing, exact-head selection and append storage |
 | `tests/tester-ui.spec.ts` | Verification Plan selection of the real-browser acceptance layer for UI versus non-UI changes |
+| `tests/tester-desktop.spec.ts` | Computer Use desktop acceptance planning and evidence validation for exact head, screenshot, AX markers and restoration |
 | `tests/superagent-review-runtime.spec.ts` | Runtime integration: a request_changes verdict records evidence and leaves a resumable Worker note |
 | `tests/host-gate.spec.ts` | The merge-side host-acceptance evidence guard: exact PR, head, active gate set and commands |
 | `tests/merge-cli.spec.ts` | Host mechanical merge CLI execution: exit-status evidence, output capture and fail-closed missing CLI |
