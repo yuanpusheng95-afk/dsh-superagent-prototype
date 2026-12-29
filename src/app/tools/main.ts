@@ -15,6 +15,7 @@ import type { Store } from '../store.ts'
 import type { Commands } from '../../infra/commands.ts'
 import type { EnvironmentPack } from '../../environment/engine.ts'
 import { appendReview, latestReviewForHead, newReview, ReviewFindingSchema, reviewsForTicket, testScopeError } from '../../reviews.ts'
+import { latestTesterEvidence, testerRecords } from '../tester.ts'
 import type { MechanicalMergeResult } from '../merge-cli.ts'
 import { AcknowledgementSchema, readTool, tool, type Tool } from './tool.ts'
 
@@ -34,6 +35,8 @@ export interface MainToolsHost {
   /** Whether the standalone review/merge governance packages are active. */
   reviewToolEnabled(): boolean
   mergeToolEnabled(): boolean
+  /** Whether the independent acceptance-tester component is active. */
+  testerEnabled?(): boolean
   readonly acceptance: Pick<EnvironmentPack, 'latestAcceptance' | 'effectiveGates'>
   /** Host-owned execution of the deployment's mechanical merge CLI; no shell escape or timeout prompt involved. */
   readonly mergePull: (input: { prNumber: number; head: string; cwd?: string }) => Promise<MechanicalMergeResult>
@@ -78,6 +81,11 @@ export function reviewTool(host: MainToolsHost, agent: Agent): Tool {
       const sourcePr = source?.source === 'github' && source.meta?.isPr === true && source.meta?.number === pull.number
       if (pull.user.login !== host.commands.deployment.github.login && !sourcePr) throw new UserError('reviewPullAuthor')
       if (args.verdict === 'approve') {
+        if (host.testerEnabled?.()) {
+          const tester = latestTesterEvidence(testerRecords(host.store, ticket.id), args.head)
+          if (!tester) throw new UserError('reviewNeedsTesterEvidence')
+          if (tester.verdict !== 'pass') throw new UserError('reviewTesterRejected', { summary: tester.summary })
+        }
         const files: string[] = []
         for (let page = 1; page <= 10; page++) {
           const batch = await host.commands.api(z.array(z.looseObject({ filename: z.string() })), `pulls/${pullNumber}/files?per_page=100&page=${page}`)
@@ -131,6 +139,7 @@ export function mergeTool(host: MainToolsHost): Tool {
       if (!ticket || ticket.ended) throw new UserError('ticketEnded')
       const review = latestReviewForHead(reviewsForTicket(host.store, ticket.id), args.head)
       if (!review || review.verdict !== 'approve') throw new UserError('mergeNeedsApproval')
+      if (host.testerEnabled?.() && latestTesterEvidence(testerRecords(host.store, ticket.id), args.head)?.verdict !== 'pass') throw new UserError('mergeNeedsTesterPass')
       if (!ticket.execution?.directory) throw new Error('Ticket has no execution directory for the mechanical merge')
       const result = await host.mergePull({ prNumber: review.prNumber, head: args.head, cwd: ticket.execution.directory })
       return { merged: result.merged, exit_code: result.exitCode, ...(result.signal ? { signal: result.signal } : {}),

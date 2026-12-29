@@ -36,7 +36,7 @@ it('includes the Worker Workspace grouping component enabled by default in the u
 it('defines the worker preset Executor Sessions run under, with a shell that moves long commands to the background', async () => {
   const rows = await patched()
   expect(rows.map(row => row.id)).toEqual(['dsh-superagent', 'dsh-superagent-github', 'dsh-superagent-feishu', 'dsh-superagent-nightly',
-    'dsh-superagent-github-pr-watch', 'dsh-superagent-client', 'dsh-superagent-review', 'dsh-superagent-merge', 'dsh-superagent-worker-workspace',
+    'dsh-superagent-github-pr-watch', 'dsh-superagent-client', 'dsh-superagent-review', 'dsh-superagent-merge', 'dsh-superagent-tester', 'dsh-superagent-worker-workspace',
     'dsh-superagent-worker-preset', 'dsh-superagent-router-preset'])
   const preset = presetOf(rows, WORKER_PRESET)
   expect(preset.id).toBe(WORKER_PRESET)

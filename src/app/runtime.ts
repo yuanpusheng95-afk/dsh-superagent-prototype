@@ -72,6 +72,7 @@ import { WorkerWorkspace } from './worker-workspace.ts'
 import { runMechanicalMerge } from './merge-cli.ts'
 import { NightlyScheduler, runNightlyWithDsh } from './nightly-scheduler.ts'
 import { GitHubPrWatcher } from './github-pr-watcher.ts'
+import { appendTesterEvidence, latestTesterEvidence, runTesterSession, testerRecords, type TesterEvidence } from './tester.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
 import type { ResourceHost } from './resources.ts'
@@ -123,6 +124,8 @@ export class Runtime extends Service implements SourceHost {
   private reviewToolCount = 0
   private mergeToolCount = 0
   private workerWorkspaceCount = 0
+  private testerCount = 0
+  private readonly testerRuns = new Map<string, Promise<void>>()
   constructor(ctx: Context, readonly machine: Machine, restart: () => void) {
     super(ctx, 'orchestrator')
     const runtime = this
@@ -210,6 +213,7 @@ export class Runtime extends Service implements SourceHost {
         get setupProblem() { return setup.problem }, get feishuProblem() { return setup.feishuProblem }, receive: trigger => passes.receive(trigger) }
       this.toolHost = { context: ctx, engine, store, prompts, sessions, settings: this.settings, assessor, resources, commands,
         acceptance: pack, reviewToolEnabled: () => runtime.reviewToolCount > 0, mergeToolEnabled: () => runtime.mergeToolCount > 0,
+        testerEnabled: () => runtime.testerCount > 0, beginTesterTask: input => runtime.beginTesterTask(input),
         mergePull: input => runMechanicalMerge({ ...input, repo: setup.deployment.repository, stateDb: join(machine.stateDir, 'orchestrator.sqlite'),
           ...(process.env.DSH_SUPERAGENT_MERGE_CLI ? { cli: process.env.DSH_SUPERAGENT_MERGE_CLI } : {}) }),
         get github() { return runtime.context({ kind: 'github', health: ['github'] }) },
@@ -304,6 +308,39 @@ export class Runtime extends Service implements SourceHost {
     this.mergeToolCount++
     this.sessions.refreshMainTools()
     return () => { this.mergeToolCount = Math.max(0, this.mergeToolCount - 1); this.sessions.refreshMainTools() }
+  }
+
+  /** Enable the independent acceptance tester component. */
+  startTester(): () => void { this.testerCount++; return () => { this.testerCount = Math.max(0, this.testerCount - 1) } }
+
+  /** Start one independent tester Session for a verified ready head, at most once per ticket/head. */
+  beginTesterTask(input: { ticketId: string; head: string; prNumber?: number; directory?: string }): void {
+    if (this.testerCount === 0 || this.closing()) return
+    const ticket = this.store.tickets.get(input.ticketId)
+    if (!ticket || ticket.ended || !input.directory) return
+    if (latestTesterEvidence(testerRecords(this.store, input.ticketId), input.head)) return
+    const key = `${input.ticketId}:${input.head}`; if (this.testerRuns.has(key)) return
+    const task = this.runTesterTask(ticket, input).catch(error => this.ctx.logger.warn('dsh-superagent acceptance tester failed: %s', String(error))).finally(() => { this.testerRuns.delete(key) })
+    this.testerRuns.set(key, task)
+  }
+  private async runTesterTask(ticket: import('../core/index.ts').Ticket, input: { ticketId: string; head: string; prNumber?: number; directory?: string }): Promise<void> {
+    const triggers = ticket.inputs.flatMap(item => item.kind === 'trigger' && item.triggerId ? [this.store.triggers.get(item.triggerId)?.text ?? ''] : []).filter(Boolean)
+    const request = [ticket.title, ...triggers].join('\n\n')
+    let evidence: TesterEvidence
+    try {
+      const result = await runTesterSession(this.ctx, { ticketId: ticket.id, head: input.head, title: ticket.title, request, directory: input.directory!,
+        ...(input.prNumber ? { prNumber: input.prNumber } : {}) })
+      evidence = { ticketId: ticket.id, head: input.head, ...result.evidence }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      evidence = { ticketId: ticket.id, head: input.head, verdict: 'fail', summary: `Acceptance tester failed: ${message}`, checks: [], failures: [message], at: new Date().toISOString(), error: message }
+    }
+    appendTesterEvidence(this.store, evidence)
+    const passed = evidence.verdict === 'pass'
+    const lines = [`Independent acceptance tester for ticket ${ticket.id} at head ${input.head}: ${passed ? 'PASS' : 'FAIL'}.`, evidence.summary,
+      ...evidence.checks.map(check => `- checked: ${check}`), ...evidence.failures.map(failure => `- failure: ${failure}`),
+      passed ? 'You may now call orchestrator_review approve for this exact head (if your own review finds no blocker).' : 'Do not approve. Call orchestrator_review with verdict request_changes and these tester findings so the Worker can revise this head.']
+    this.sessions.relay(`tester-result:${ticket.id}:${input.head}`, lines.join('\n'))
   }
 
   /** Start the Worker Workspace grouping component; while active, new and existing Worker Sessions are accounted to the group Workspace. */

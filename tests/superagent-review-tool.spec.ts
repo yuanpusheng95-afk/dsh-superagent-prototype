@@ -2,6 +2,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { expect, it, vi } from 'vitest'
 import { mergeTool, reviewTool, type MainToolsHost } from '../src/app/tools/main.ts'
 import { newReview, reviewsForTicket } from '../src/reviews.ts'
+import { appendTesterEvidence } from '../src/app/tester.ts'
 
 const head = '62b1b4d6c6888602389c8ea366d0a9340fa25317'
 it('request_changes records the head-bound review and wakes the Worker with actionable findings', async () => {
@@ -112,4 +113,26 @@ it('allows superagent review of a human-authored source PR while keeping the age
   await expect(review.execute({ ticket_id: ticket.id, head, verdict: 'approve', summary: 'Docs-only source PR is good.' }, new AbortController().signal))
     .resolves.toMatchObject({ recorded: true, verdict: 'approve' })
   expect(reviewsForTicket(store as never, ticket.id)).toMatchObject([{ verdict: 'approve', prNumber: 13, head }])
+})
+
+it('requires passing independent tester evidence before approving or merging a ready head', async () => {
+  const ticket = { id: 'ticket-tester', execution: { directory: '/tmp/ticket-tester' } }
+  const kv = new Map<string, unknown>()
+  const store = { tickets: new Map([[ticket.id, ticket]]), triggers: new Map(),
+    get: (key: string) => kv.get(key), set: (key: string, value: unknown) => { kv.set(key, value) }, atomic: <T>(run: () => T) => run() }
+  const host = { store, testerEnabled: () => true,
+    acceptance: { latestAcceptance: () => ({ id: 'accept-1', status: 'verified', commit: head, pullRequest: { number: 14, url: 'https://example.test/14' },
+      gates: [{ gateId: 'repo-check', status: 'passed', command: 'pnpm check' }] }), effectiveGates: () => [{ id: 'repo-check', command: 'pnpm check' }] },
+    commands: { api: async (_schema: unknown, path: string) => path === 'pulls/14' ? { number: 14, state: 'open', draft: false, title: 'Test PR',
+      user: { login: 'yuanps' }, head: { sha: head }, base: { ref: 'main' } } : [],
+      deployment: { repository: 'acme/widgets', github: { login: 'yuanps' } } } } as unknown as MainToolsHost
+  const review = reviewTool(host, { id: 'orchestrator-main' } as Agent)
+  await expect(review.execute({ ticket_id: ticket.id, head, verdict: 'approve', summary: 'Looks good.' }, new AbortController().signal))
+    .rejects.toThrow('Independent acceptance-tester evidence is required')
+  appendTesterEvidence(store as never, { ticketId: ticket.id, head, verdict: 'fail', summary: 'Requirement missing', checks: [], failures: ['missing case'], at: '2026-12-29T08:00:00Z' })
+  await expect(review.execute({ ticket_id: ticket.id, head, verdict: 'approve', summary: 'Looks good.' }, new AbortController().signal))
+    .rejects.toThrow('Independent acceptance tester rejected this head')
+  appendTesterEvidence(store as never, { ticketId: ticket.id, head, verdict: 'pass', summary: 'Requirement verified', checks: ['ran scenario'], failures: [], at: '2026-12-29T08:01:00Z' })
+  await expect(review.execute({ ticket_id: ticket.id, head, verdict: 'approve', summary: 'Looks good.' }, new AbortController().signal))
+    .resolves.toMatchObject({ recorded: true, verdict: 'approve' })
 })

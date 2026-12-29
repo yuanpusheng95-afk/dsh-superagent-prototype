@@ -53,6 +53,9 @@ export const USER_ERRORS = {
   reviewPullAuthor: ['refused', 'The pull request author is not the deployment\'s agent account'],
   mergeNeedsApproval: ['refused', 'Mechanical merge requires an approved superagent review recorded for this exact ticket and head'],
   reviewNeedsTestForSource: ['refused', 'Review cannot approve a production source change under src/ without an added or modified test file; record request_changes with findings instead'],
+  reviewNeedsTesterEvidence: ['refused', 'Independent acceptance-tester evidence is required for this exact head; wait for the tester result before approving'],
+  reviewTesterRejected: ['refused', 'Independent acceptance tester rejected this head: {summary}'],
+  mergeNeedsTesterPass: ['refused', 'Mechanical merge requires passing independent acceptance-tester evidence for this exact head'],
 } as const satisfies Record<string, readonly ['missing' | 'refused', string]>
 export type UserErrorCode = keyof typeof USER_ERRORS
 

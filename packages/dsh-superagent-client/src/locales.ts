@@ -889,6 +889,9 @@ const TEXT = {
   'userError.reviewPullHeadMoved': ['PR head 已从 {reviewed} 移动到 {current}；需要审查新的 head。', USER_ERRORS.reviewPullHeadMoved[1]],
   'userError.reviewPullAuthor': ['PR 的作者不是这个部署的 agent 账号。', USER_ERRORS.reviewPullAuthor[1]],
   'userError.mergeNeedsApproval': ['机械合并需要针对当前 ticket 和 head 的已批准总管审查记录。', USER_ERRORS.mergeNeedsApproval[1]],
+  'userError.reviewNeedsTesterEvidence': ['批准前需要独立验收测试员针对当前 head 的证据；请等测试结果。', USER_ERRORS.reviewNeedsTesterEvidence[1]],
+  'userError.reviewTesterRejected': ['独立验收测试员驳回了当前 head：{summary}', USER_ERRORS.reviewTesterRejected[1]],
+  'userError.mergeNeedsTesterPass': ['机械合并需要当前 head 的独立验收通过证据。', USER_ERRORS.mergeNeedsTesterPass[1]],
   'userError.reviewNeedsTestForSource': ['审查不能批准未新增或修改测试文件的 src/ 生产代码改动；请改记 request_changes 并附上 findings。', USER_ERRORS.reviewNeedsTestForSource[1]],
   // Setup problems and health codes; English reuses the host's own text read by the log and main Session
   'setup.repositoryUnset': ['GitHub 来源没有设置监听的仓库。', SETUP_PROBLEMS.repositoryUnset[1]],

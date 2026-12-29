@@ -29,6 +29,9 @@ importers:
       dsh-superagent-review:
         specifier: file:packages/dsh-superagent-review
         version: file:packages/dsh-superagent-review
+      dsh-superagent-tester:
+        specifier: file:packages/dsh-superagent-tester
+        version: file:packages/dsh-superagent-tester
       dsh-superagent-worker-workspace:
         specifier: file:packages/dsh-superagent-worker-workspace
         version: file:packages/dsh-superagent-worker-workspace
@@ -1261,6 +1264,10 @@ packages:
 
   dsh-superagent-review@file:packages/dsh-superagent-review:
     resolution: {directory: packages/dsh-superagent-review, type: directory}
+    engines: {dsh: ^0.4.0-rc.1}
+
+  dsh-superagent-tester@file:packages/dsh-superagent-tester:
+    resolution: {directory: packages/dsh-superagent-tester, type: directory}
     engines: {dsh: ^0.4.0-rc.1}
 
   dsh-superagent-worker-workspace@file:packages/dsh-superagent-worker-workspace:
@@ -2971,6 +2978,8 @@ snapshots:
   dsh-superagent-nightly@file:packages/dsh-superagent-nightly: {}
 
   dsh-superagent-review@file:packages/dsh-superagent-review: {}
+
+  dsh-superagent-tester@file:packages/dsh-superagent-tester: {}
 
   dsh-superagent-worker-workspace@file:packages/dsh-superagent-worker-workspace: {}
 

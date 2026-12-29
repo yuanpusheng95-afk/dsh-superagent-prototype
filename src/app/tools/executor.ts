@@ -20,6 +20,8 @@ export interface ExecutorToolsHost {
   readonly acceptance: Pick<EnvironmentPack, 'verifyReady'>
   /** GitHub Source context whose pull-request rules govern claiming a reported PR. */
   readonly github: SourceContext
+  /** Optional independent acceptance tester; called after verified host acceptance for a ready head. */
+  beginTesterTask?(input: { ticketId: string; head: string; prNumber?: number; directory?: string }): void
   sendReplies(): Promise<void>
 }
 
@@ -106,7 +108,7 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
         const summary = verification?.status === 'verified' && verification.message
           ? `${args.summary}\n\nHost acceptance evidence: ${verification.message}` : args.summary
         // Claim the PR, record the report, and queue the relay atomically so a rejected PR claim or invalid report leaves no partial state, and a recorded report always reaches the main Session.
-        return host.store.atomic(() => {
+        const result = host.store.atomic(() => {
           const refused = pull && claimPull(host.github, ticketId, pull)
           if (refused) throw new Error(refused)
           const report = { state: args.state, summary, ...(args.human_action !== undefined ? { question: args.human_action } : {}),
@@ -119,6 +121,12 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
           return { reported: true, notification, ...(updated.attention ? { attention: updated.attention } : {}),
             ...(verification ? { acceptance: verification } : {}) }
         })
+        if (args.state === 'ready' && verification?.status === 'verified' && verification.commit) {
+          host.beginTesterTask?.({ ticketId, head: verification.commit,
+            ...(verification.pullRequest ? { prNumber: verification.pullRequest.number } : {}),
+            ...(current.execution?.directory ? { directory: current.execution.directory } : {}) })
+        }
+        return result
       },
     }),
   ]

@@ -20,6 +20,8 @@
       name: dsh-superagent-review
     - id: dsh-superagent-merge
       name: dsh-superagent-merge
+    - id: dsh-superagent-tester
+      name: dsh-superagent-tester
     - id: dsh-superagent-worker-workspace
       name: dsh-superagent-worker-workspace
     # The agent preset of every Executor Session (WORKER_PRESET in src/app/sessions.ts); the main Session has its own, below.
