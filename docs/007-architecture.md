@@ -413,7 +413,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `packages/dsh-superagent-client/src/locales.ts` | All copy in both languages, and the glossary of [001 Domain model](001-domain.md) |
 | `packages/dsh-superagent-client/src/client.css`, `duty.css`, `css.d.ts` | The panel's stylesheets, loaded as text; the Duty Desk styles map its own variables onto DeepSeek Harness tokens |
 
-`src/sources/github.ts` and `src/sources/feishu.ts` retain the shared polling implementations; the component packages `packages/dsh-superagent-github-watch` and `packages/dsh-superagent-feishu-watch` are their Cordis entry points and call the Runtime's `startGithubSource()` / `startFeishuSource()` APIs. The optional Nightly, GitHub PR watcher, client, review, and merge components are also plain component packages under `packages/`; each has its own `package.json` and `index.js` (the client also has `dsh.client`), injects the shared `orchestrator` service, and is a dependency of the main `dsh-superagent` package instead of a separate top-level bundle. The worker and router preset rows live in the main bundle's `cordis.patch.yml`. The umbrella bundle's `cordis.patch.yml` inserts all component rows (with Feishu disabled), so Plugin Manager shows one `Superagent` bundle and its component rows can be enabled or disabled individually.
+`src/sources/github.ts` and `src/sources/feishu.ts` retain the shared polling implementations; the component packages `packages/dsh-superagent-github-watch` and `packages/dsh-superagent-feishu-watch` are their Cordis entry points and call the Runtime's `startGithubSource()` / `startFeishuSource()` APIs. The Worker Workspace grouping component, `packages/dsh-superagent-worker-workspace`, likewise calls the Runtime's `startWorkerWorkspace()` API. The optional Nightly, GitHub PR watcher, client, review, and merge components are also plain component packages under `packages/`; each has its own `package.json`, `index.js`, and localized metadata (the client also has `dsh.client`), injects the shared `orchestrator` service, and is a dependency of the main `dsh-superagent` package instead of a separate top-level bundle. The worker and router preset rows live in the main bundle's `cordis.patch.yml`. The umbrella bundle's `cordis.patch.yml` inserts all component rows (with Feishu disabled), so Plugin Manager shows one `Superagent` bundle and its component rows can be enabled or disabled individually.
 
 ## Tests
 
@@ -440,7 +440,8 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/delivery.spec.ts` | `AgentDelivery` |
 | `tests/retry-health.spec.ts`, `tests/role-models.spec.ts` | Model budget retries, and the models of the two roles |
 | `tests/runtime.spec.ts` | The whole application on a simulated DeepSeek Harness host, through tools and HTTP |
-| `tests/worker-workspace.spec.ts` | The Worker Workspace: its creation and placement after the state-directory Workspace, and the accounting of Worker Sessions |
+| `tests/worker-workspace.spec.ts` | The Worker Workspace: its creation and placement after the state-directory Workspace, concurrent creation, and the accounting of Worker Sessions |
+| `tests/worker-workspace-component.spec.ts` | The Worker Workspace component package: its localized metadata and its start/stop lifecycle |
 | `tests/tools.spec.ts` | The Sessions' tools: what `orchestrator_read` reads for each role, and the shapes and checks of the other main Session tools |
 | `tests/runtime-concurrency.spec.ts` | Work that overlaps: Triggers during a pass, Tickets that change during deliveries and launches |
 | `tests/http.spec.ts` | The same-origin and loopback checks, the status of each kind of failure, the body limit, path parameters and queries |

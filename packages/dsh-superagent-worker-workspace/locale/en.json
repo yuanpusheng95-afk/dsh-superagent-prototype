@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Worker workspace grouping",
+    "description": "Groups Worker Sessions in a dedicated DSH Workspace below the project Workspace while keeping each Ticket worktree isolated."
+  }
+}

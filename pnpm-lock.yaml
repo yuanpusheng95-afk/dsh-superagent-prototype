@@ -29,6 +29,9 @@ importers:
       dsh-superagent-review:
         specifier: file:packages/dsh-superagent-review
         version: file:packages/dsh-superagent-review
+      dsh-superagent-worker-workspace:
+        specifier: file:packages/dsh-superagent-worker-workspace
+        version: file:packages/dsh-superagent-worker-workspace
       proper-lockfile:
         specifier: 4.1.2
         version: 4.1.2
@@ -1258,6 +1261,10 @@ packages:
 
   dsh-superagent-review@file:packages/dsh-superagent-review:
     resolution: {directory: packages/dsh-superagent-review, type: directory}
+    engines: {dsh: ^0.4.0-rc.1}
+
+  dsh-superagent-worker-workspace@file:packages/dsh-superagent-worker-workspace:
+    resolution: {directory: packages/dsh-superagent-worker-workspace, type: directory}
     engines: {dsh: ^0.4.0-rc.1}
 
   dts-resolver@3.0.0:
@@ -2964,6 +2971,8 @@ snapshots:
   dsh-superagent-nightly@file:packages/dsh-superagent-nightly: {}
 
   dsh-superagent-review@file:packages/dsh-superagent-review: {}
+
+  dsh-superagent-worker-workspace@file:packages/dsh-superagent-worker-workspace: {}
 
   dts-resolver@3.0.0: {}
 

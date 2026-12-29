@@ -28,6 +28,8 @@ export interface SourceHost {
   startGithubSource?(): Promise<() => void>
   /** Starts the Feishu Source component and returns its unregister/stop disposer. */
   startFeishuSource?(): Promise<() => void>
+  /** Starts the Worker Workspace grouping component and returns its stop disposer. */
+  startWorkerWorkspace?(): Promise<() => void>
   /** Enables orchestrator_review for this Runtime while the returned disposer is active. */
   startReviewTool?(): () => void
   /** Enables orchestrator_merge_pr for this Runtime while the returned disposer is active. */

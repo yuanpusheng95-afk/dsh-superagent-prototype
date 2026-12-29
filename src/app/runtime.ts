@@ -122,6 +122,7 @@ export class Runtime extends Service implements SourceHost {
   private quiet = 0
   private reviewToolCount = 0
   private mergeToolCount = 0
+  private workerWorkspaceCount = 0
   constructor(ctx: Context, readonly machine: Machine, restart: () => void) {
     super(ctx, 'orchestrator')
     const runtime = this
@@ -168,7 +169,7 @@ export class Runtime extends Service implements SourceHost {
         lifetime: this.lifetime,
         closing: () => this.closing(), environment,
         environmentRules: () => pack.rulePrompt(),
-        assignWorkerWorkspace: sessionId => this.workerWorkspace.attach(sessionId),
+        assignWorkerWorkspace: sessionId => this.workerWorkspaceCount > 0 ? this.workerWorkspace.attach(sessionId) : Promise.resolve(),
         tools: (agent, ticket) => ticket ? executorTools(this.toolHost, ticket) : mainTools(this.toolHost, agent) })
       const policyChanged: EngineForSettings['policyChanged'] = (from, to, effects) => { this.engine.policyChanged(from, to, effects) }
       this.settings = new Settings({ store, sources, engine: { policyChanged }, health: board, context: ctx, lifetime: this.lifetime, sessions,
@@ -281,10 +282,6 @@ export class Runtime extends Service implements SourceHost {
       this.ctx.logger.warn('dsh-superagent could not release ticket Workspace registrations: %s', String(error))
     })
     await this.sessions.ensure(this.masterId, this.machine.stateDir, 'dsh-superagent orchestrator', 'orchestrator')
-    // Group the Worker Sessions of open and ended Tickets under the project Workspace; a DSH without Workspace accounting leaves them ungrouped.
-    await this.workerWorkspace.install(this.store.tickets.list()).catch(error => {
-      this.ctx.logger.warn('dsh-superagent could not group Worker Sessions in the DSH sidebar: %s', String(error))
-    })
     for (const id of this.settings.syncable()) await this.settings.sync(id).catch(() => { /* sync() records its failure in health. */ })
     // If stop() was called while awaiting setup, session creation, or policy sync, do not start background loops.
     if (this.closing()) return
@@ -307,6 +304,18 @@ export class Runtime extends Service implements SourceHost {
     this.mergeToolCount++
     this.sessions.refreshMainTools()
     return () => { this.mergeToolCount = Math.max(0, this.mergeToolCount - 1); this.sessions.refreshMainTools() }
+  }
+
+  /** Start the Worker Workspace grouping component; while active, new and existing Worker Sessions are accounted to the group Workspace. */
+  async startWorkerWorkspace(): Promise<() => void> {
+    await this.ready
+    if (this.closing() || !this.setup.configured()) return () => {}
+    this.workerWorkspaceCount++
+    // A DSH without Workspace accounting leaves Worker Sessions ungrouped.
+    await this.workerWorkspace.install(this.store.tickets.list()).catch(error => {
+      this.ctx.logger.warn('dsh-superagent could not group Worker Sessions in the DSH sidebar: %s', String(error))
+    })
+    return () => { this.workerWorkspaceCount = Math.max(0, this.workerWorkspaceCount - 1) }
   }
 
   /** Start the GitHub Source watch loop for the standalone dsh-superagent-github-watch package. */

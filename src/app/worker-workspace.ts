@@ -25,6 +25,7 @@ export const WORKER_WORKSPACE_DIRECTORY = 'workers'
  * each other's worktrees.
  */
 export class WorkerWorkspace {
+  private ensuring?: Promise<Workspace>
   constructor(private readonly ctx: Context, private readonly stateDir: string) {}
 
   /** Directory of the group Workspace. */
@@ -33,9 +34,13 @@ export class WorkerWorkspace {
   /**
    * Ensures the group Workspace exists and returns it. A Workspace already registered for the directory is
    * reused with its title and position untouched; a new one is titled {@link WORKER_WORKSPACE_TITLE} and placed
-   * directly after the state-directory Workspace.
+   * directly after the state-directory Workspace. Concurrent calls share one lookup and creation.
    */
-  async ensure(): Promise<Workspace> {
+  ensure(): Promise<Workspace> {
+    return this.ensuring ??= this.ensureOnce().finally(() => { this.ensuring = undefined })
+  }
+
+  private async ensureOnce(): Promise<Workspace> {
     const registry = this.ctx.workspaceRegistry
     mkdirSync(this.directory, { recursive: true })
     const existing = await registry.resolveByPath(this.directory)
