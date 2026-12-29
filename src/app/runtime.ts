@@ -68,6 +68,7 @@ import { feishuKind, feishuSettings, startFeishuWatch } from '../sources/feishu.
 import { githubKind, startGithubWatch } from '../sources/github.ts'
 import { health, type Health, type SourceContext, type SourceHost } from '../sources/host.ts'
 import { Sessions } from './sessions.ts'
+import { WorkerWorkspace } from './worker-workspace.ts'
 import { runMechanicalMerge } from './merge-cli.ts'
 import { NightlyScheduler, runNightlyWithDsh } from './nightly-scheduler.ts'
 import { GitHubPrWatcher } from './github-pr-watcher.ts'
@@ -101,6 +102,8 @@ export class Runtime extends Service implements SourceHost {
   readonly engine: Engine
   readonly passes: Passes
   readonly environment: EnvironmentPack
+  /** The DSH Workspace that groups Worker Sessions below the state-directory Workspace. */
+  readonly workerWorkspace: WorkerWorkspace
   readonly ready: Promise<void>
   private nightlyScheduler?: NightlyScheduler
   private githubPrWatcher?: GitHubPrWatcher
@@ -145,6 +148,7 @@ export class Runtime extends Service implements SourceHost {
       const prompts = this.prompts = new Prompts(store, () => machine.promptMaxChars.get(), deployed, feishu)
       const masterId = this.masterId = store.get(KV.runtime.masterId) ?? `orchestrator-${key(machine.stateDir)}`
       store.set(KV.runtime.masterId, masterId)
+      this.workerWorkspace = new WorkerWorkspace(ctx, machine.stateDir)
       const commands = this.commands = new Commands(() => setup.deployment, setup.commandEnvironment, this.lifetime)
       const board = this.board
       const effects = this.effects = new Effects(store, board)
@@ -164,6 +168,7 @@ export class Runtime extends Service implements SourceHost {
         lifetime: this.lifetime,
         closing: () => this.closing(), environment,
         environmentRules: () => pack.rulePrompt(),
+        assignWorkerWorkspace: sessionId => this.workerWorkspace.attach(sessionId),
         tools: (agent, ticket) => ticket ? executorTools(this.toolHost, ticket) : mainTools(this.toolHost, agent) })
       const policyChanged: EngineForSettings['policyChanged'] = (from, to, effects) => { this.engine.policyChanged(from, to, effects) }
       this.settings = new Settings({ store, sources, engine: { policyChanged }, health: board, context: ctx, lifetime: this.lifetime, sessions,
@@ -276,6 +281,10 @@ export class Runtime extends Service implements SourceHost {
       this.ctx.logger.warn('dsh-superagent could not release ticket Workspace registrations: %s', String(error))
     })
     await this.sessions.ensure(this.masterId, this.machine.stateDir, 'dsh-superagent orchestrator', 'orchestrator')
+    // Group the Worker Sessions of open and ended Tickets under the project Workspace; a DSH without Workspace accounting leaves them ungrouped.
+    await this.workerWorkspace.install(this.store.tickets.list()).catch(error => {
+      this.ctx.logger.warn('dsh-superagent could not group Worker Sessions in the DSH sidebar: %s', String(error))
+    })
     for (const id of this.settings.syncable()) await this.settings.sync(id).catch(() => { /* sync() records its failure in health. */ })
     // If stop() was called while awaiting setup, session creation, or policy sync, do not start background loops.
     if (this.closing()) return
