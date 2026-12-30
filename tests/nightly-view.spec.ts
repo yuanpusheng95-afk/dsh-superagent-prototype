@@ -1,7 +1,8 @@
+import { EventEmitter } from 'node:events'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { applyNightlyTestProposal, applyNightlyTestProposalWithVerification, readNightlyView, verifyNightlyTestFile } from '../src/app/views/nightly.ts'
 
 it('merges per-trigger history with manifest fallback and loads reflection reports for the Nightly page', () => {
@@ -89,6 +90,34 @@ it('requires both the new test and the repository typecheck to pass during verif
     writeFileSync(tscEntry, 'console.log("typecheck passed"); process.exit(0)')
     await expect(verifyNightlyTestFile(root, 'tests/generated.spec.ts', { vitestEntry, tscEntry }))
       .resolves.toMatchObject({ ok: true, output: expect.stringContaining('typecheck passed') })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('waits for verification streams to close before returning their output', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-stream-close-'))
+  try {
+    const root = join(dir, 'repo'); mkdirSync(root, { recursive: true })
+    const vitestEntry = join(dir, 'vitest.mjs'); const tscEntry = join(dir, 'tsc.mjs')
+    writeFileSync(vitestEntry, ''); writeFileSync(tscEntry, '')
+    const child = (stream: 'stdout' | 'stderr', text: string, code: number) => {
+      const value = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; kill: ReturnType<typeof vi.fn> }
+      value.stdout = new EventEmitter(); value.stderr = new EventEmitter(); value.kill = vi.fn()
+      setImmediate(() => {
+        // A process can report exit before the parent consumes buffered stdout/stderr; Node emits close after both drain.
+        value.emit('exit', code, null)
+        value[stream].emit('data', Buffer.from(text))
+        value.emit('close', code, null)
+      })
+      return value
+    }
+    vi.resetModules()
+    vi.doMock('node:child_process', () => ({ spawn: vi.fn((_node: string, args: string[]) => args[0] === vitestEntry
+      ? child('stdout', 'vitest passed\n', 0) : child('stderr', 'TS2322: bad generated type\n', 2)) }))
+    try {
+      const { verifyNightlyTestFile: verify } = await import('../src/app/views/nightly.ts')
+      const result = await verify(root, 'tests/generated.spec.ts', { vitestEntry, tscEntry })
+      expect(result).toEqual({ ok: false, output: 'vitest passed\nTS2322: bad generated type' })
+    } finally { vi.doUnmock('node:child_process'); vi.resetModules() }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
