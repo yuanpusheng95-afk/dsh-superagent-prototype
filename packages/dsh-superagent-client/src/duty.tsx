@@ -12,7 +12,8 @@ import { ticketMark } from './marks.ts'
 import { useAction, usePanel, usePanelData } from './provider.tsx'
 import { DUTY_TABS, preferencesRoute, type DutyRoute, type DutyTab } from './route.ts'
 import { SettingsPage } from './settings.tsx'
-import { actorName, errorText, healthText, localized, readableMarkers, reasonLabel, setupText, valueLabel, when, type T } from './text.ts'
+import { acceptanceSummary, actorName, errorText, gateLabel, gateMeta, healthText, localized, readableMarkers, reasonLabel,
+  setupText, skipReasonLabel, valueLabel, when, type T } from './text.ts'
 import { ConfirmButton } from './widgets.tsx'
 
 const short = (value: string | undefined, size = 12): string => !value ? '—' : value.length > size ? value.slice(0, size) : value
@@ -85,13 +86,6 @@ function DutyShell({ route, children }: { route: DutyRoute; children: ReactNode 
 function latestAcceptance(detail: TicketPageView | undefined): AcceptanceEvidence | undefined {
   return detail?.acceptance.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
 }
-function acceptanceText(t: T, item: AcceptanceEvidence): string {
-  if (item.message) return item.message
-  const reason = reasonLabel(t, item.reason)
-  if (reason) return reason
-  const label = t(`duty.acceptance.${item.status}`)
-  return item.gates.length > 0 && item.status === 'rejected' ? `${label} · ${t('duty.gatesRejected', { count: String(item.gates.filter(g => g.status !== 'passed' && g.status !== 'skipped').length) })}` : label
-}
 /** Card copy is inline plain text: unwrap Markdown markers while keeping the whole message. */
 function inlineText(text: string): string {
   return inlines(text).map(part => part.text).join('').replace(/\s+/g, ' ').trim()
@@ -112,12 +106,6 @@ function whyText(t: T, ticket: TicketRow): { lead: string; rest: string } {
 function waitingReason(t: T, ticket: TicketRow): string {
   if (ticket.note?.text) return ticket.note.text
   return whyText(t, ticket).lead
-}
-function gateMeta(t: T, gate: AcceptanceEvidence['gates'][number]): string {
-  const status = gate.status === 'passed' ? t('duty.gatePassed') : gate.status === 'skipped' ? t('duty.gateSkipped') : t('duty.gateFailed')
-  return gate.exitCode === null || gate.exitCode === undefined
-    ? t('duty.gateMetaNoCode', { status, duration: String(gate.durationMs) })
-    : t('duty.gateMeta', { status, duration: String(gate.durationMs), code: String(gate.exitCode) })
 }
 function problemText(t: T, problem: Problem): string {
   switch (problem.kind) {
@@ -249,7 +237,7 @@ function DutyHome() {
   const aside = latest?.status === 'verified'
     ? t('duty.asideVerified', { commit: short(latest.commit, 10), gates: String(latestPassed) })
     : latest?.status === 'rejected'
-      ? t('duty.asideRejected', { reason: acceptanceText(t, latest) })
+      ? t('duty.asideRejected', { reason: acceptanceSummary(t, latest) })
       : t('duty.asideNone')
   const deliveredLabel = pr ? `PR #${pr.number}` : focus?.sessionId ? t('duty.workerSession') : focus ? ticketMark(t, focus).label : '—'
   const whoLabel = focusDetail?.mandate.actor
@@ -339,10 +327,13 @@ function DutyHome() {
 
 function GateRows({ item }: { item: AcceptanceEvidence }) {
   const { t } = usePanel()
-  return <div className="d-gate-list">{item.gates.map(gate => { const ok = gate.status === 'passed', skipped = gate.status === 'skipped'
-    const output = (skipped ? gate.skipReason ?? '' : gate.stderrTail || gate.stdoutTail || gate.message || '').trim()
+  return <div className="d-gate-list">{item.gates.map(gate => {
+    const ok = gate.status === 'passed', skipped = gate.status === 'skipped'
+    const rawOutput = (gate.stderrTail || gate.stdoutTail || '').trim()
+    const output = skipped ? skipReasonLabel(t, gate.skipReason)
+      : rawOutput || (gate.status === 'timed_out' ? t('duty.gateTimedOut') : (gate.message ?? '').trim())
     return <div className="d-gate-row" data-ok={ok} data-skipped={skipped ? 'true' : undefined} key={`${item.id}-${gate.gateId}`}><span className="d-gate-icon">{skipped ? '–' : <Icon name={ok ? 'check' : 'close'} size={11} />}</span>
-      <div><div className="d-gate-name">{gate.name} <code>{gate.gateId}</code></div><div className="d-gate-command">{gate.command}</div>
+      <div><div className="d-gate-name">{gateLabel(t, gate)} <code>{gate.gateId}</code></div><div className="d-gate-command">{gate.command}</div>
         {!ok && output && <pre className="d-gate-output">{output.slice(0, 600)}</pre>}</div><span className="d-gate-status">{gateMeta(t, gate)}</span></div> })}
   </div>
 }
@@ -407,7 +398,7 @@ function DutyDossier({ id }: { id: string }) {
           : sortedAcceptance.map(item => <article className="d-evidence" data-state={item.status} key={item.id}><div className="d-evidence-head">
             <span className="d-evidence-badge"><Icon name={item.status === 'verified' ? 'check' : item.status === 'rejected' ? 'close' : 'clock'} size={12} />{t(`duty.acceptance.${item.status}`)}</span>
             {item.commit && <span className="d-pill" data-tone={item.status === 'verified' ? 'ok' : item.status === 'rejected' ? 'error' : 'plain'}>{short(item.commit, 12)}</span>}
-            <span className="d-evidence-time">{when(item.createdAt, language)}</span></div><p className="d-evidence-summary">{acceptanceText(t, item)}</p>
+            <span className="d-evidence-time">{when(item.createdAt, language)}</span></div><p className="d-evidence-summary">{acceptanceSummary(t, item)}</p>
             {item.gates.length > 0 && <GateRows item={item} />}</article>)}</section>
       <section className="d-section"><div className="d-section-heading"><h2>{t('duty.superagentReview')}</h2><span>{t('duty.reviewCount', { count: String(reviews.length) })}</span></div>
         {reviews.length === 0 ? <div className="d-empty"><span className="d-empty-mark"><Icon name="review" size={15} /></span><div><strong>{t('duty.noReview')}</strong></div></div>
@@ -529,8 +520,8 @@ function DutyStandards() {
       </article> : <article className="d-proposal"><div className="d-proposal-top"><Icon name="check" size={13} />{t('duty.activeGuards', { revision: String(pack.revision) })}</div><h2>{t('duty.noProposalTitle')}</h2><p className="d-proposal-rationale">{t('duty.noProposalHint')}</p>
         <div className="d-proposal-actions"><button type="button" className="d-btn d-btn-outline" onClick={() => navigate(preferencesRoute('environment'))}>{t('duty.manageEnvironment')}</button></div></article>}</div>
       <aside className="d-side-stack"><div><div className="d-side-label">{t('duty.activeGuards', { revision: String(pack.revision) })}</div>{pack.gates.length + pack.rules.length === 0 ? <p className="d-summary-text">{t('duty.noGuards')}</p>
-        : <div className="d-guard-list">{pack.gates.map(gate => <div className="d-guard-row" key={`gate-${gate.id}`}><div><span className="d-guard-name">{gate.name}</span><span className="d-guard-id">{gate.id} · {gate.command}</span></div><span className="d-guard-kind">GATE</span></div>)}
-          {pack.rules.map(rule => <div className="d-guard-row" key={`rule-${rule.id}`}><div><span className="d-guard-name">{rule.title}</span><span className="d-guard-id">{rule.id} · Worker prompt</span></div><span className="d-guard-kind">RULE</span></div>)}</div>}</div>
+        : <div className="d-guard-list">{pack.gates.map(gate => <div className="d-guard-row" key={`gate-${gate.id}`}><div><span className="d-guard-name">{gateLabel(t, gate)}</span><span className="d-guard-id">{gate.id} · {gate.command}</span></div><span className="d-guard-kind">{t('duty.guardGate')}</span></div>)}
+          {pack.rules.map(rule => <div className="d-guard-row" key={`rule-${rule.id}`}><div><span className="d-guard-name">{rule.title}</span><span className="d-guard-id">{rule.id} · Worker prompt</span></div><span className="d-guard-kind">{t('duty.guardRule')}</span></div>)}</div>}</div>
         <div><div className="d-side-label">{t('duty.recentReleases')}</div>{history.length === 0 ? <p className="d-summary-text">{t('duty.noReleases')}</p> : <div className="d-version-list">{history.map(item => <div className="d-version-row" key={item.revision}>
           <span className="d-version-id">r{item.revision}</span><span className="d-version-text">{t(`duty.packSource.${item.source}`)}{item.note ? ` · ${item.note}` : ''}</span><span className="d-version-date">{when(item.createdAt, LANG(t))}</span></div>)}</div>}</div></aside></div></div>
 }

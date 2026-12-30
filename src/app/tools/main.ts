@@ -56,8 +56,10 @@ export function reviewTool(host: MainToolsHost, agent: Agent): Tool {
       ticket_id: z.string().min(1),
       head: z.string().regex(/^[0-9a-f]{40}$/).describe('The exact PR head SHA you reviewed.'),
       verdict: z.enum(['approve', 'request_changes']),
-      summary: z.string().trim().min(1).max(4000),
-      findings: z.array(ReviewFindingSchema).max(30).optional(),
+      summary: z.string().trim().min(1).max(4000)
+        .describe('Review conclusion stored verbatim as text. Write it in the source request/PR language; the panel does not translate it.'),
+      findings: z.array(ReviewFindingSchema).max(30).optional()
+        .describe('Concrete blocking findings. Write each message in the source request/PR language.'),
     }).strict(),
     execute: async args => {
       const ticket = host.store.tickets.get(args.ticket_id)

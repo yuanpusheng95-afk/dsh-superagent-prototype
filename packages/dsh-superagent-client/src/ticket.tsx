@@ -6,7 +6,7 @@ import { decisionMark, reportDot, ticketMark } from './marks.ts'
 import { usePanel } from './provider.tsx'
 import { settingsRoute } from './route.ts'
 import { Earlier, ThreadLine, automatedRuns } from './rows.tsx'
-import { actorName, localized, readableMarkers, reasonLabel, valueLabel, when } from './text.ts'
+import { acceptanceSummary, actorName, gateLabel, gateMeta, localized, readableMarkers, reasonLabel, skipReasonLabel, valueLabel, when } from './text.ts'
 import { ActionLink, ConfirmButton, ExternalLink, Hint, KeyValues, LabelValue, LoadState, MarkdownLite, PageHead, Section, SessionButton,
   StageMark, When } from './widgets.tsx'
 
@@ -170,14 +170,13 @@ export function TicketPage({ id }: { id: string }) {
         <ul className="dt-list">{data.acceptance.slice().reverse().slice(0, 8).map(item => <li key={item.id}>
           <Tag tone={item.status === 'verified' ? 'success' : item.status === 'rejected' ? 'danger' : 'neutral'}>{t(`envAcceptanceStatus.${item.status}`)}</Tag>
           {' '}<When at={item.finishedAt} />{item.commit && <> · <code className="dt-mono">{item.commit.slice(0, 12)}</code></>}
-          <div className="dt-hint">{item.message ?? item.reason ?? ''}</div>
+          <div className="dt-hint">{acceptanceSummary(t, item)}</div>
           {item.gates.map(gate => {
             const skipped = gate.status === 'skipped'
             const mark = gate.status === 'passed' ? '✓' : skipped ? '–' : '✗'
-            const status = gate.status === 'passed' ? t('duty.gatePassed') : skipped ? t('duty.gateSkipped') : gate.status === 'failed' ? t('duty.gateFailed') : gate.status
             return <div key={gate.gateId} className="dt-hint">
-              {mark} {gate.name}: {status} · {gate.durationMs}ms · {gate.command}
-              {skipped && gate.skipReason && <span> · {gate.skipReason}</span>}
+              {mark} {gateLabel(t, gate)}: {gateMeta(t, gate)} · {gate.command}
+              {skipped && gate.skipReason && <span> · {skipReasonLabel(t, gate.skipReason)}</span>}
               {!skipped && gate.status !== 'passed' && (gate.stderrTail || gate.stdoutTail) && <pre className="dt-mono" style={{ whiteSpace: 'pre-wrap' }}>{(gate.stderrTail || gate.stdoutTail).slice(-1500)}</pre>}
             </div>
           })}

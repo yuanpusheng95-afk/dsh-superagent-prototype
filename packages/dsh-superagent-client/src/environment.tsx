@@ -6,7 +6,7 @@ import { Button, Icon, Input, SegmentedControl, Tag, type IconName, type TagTone
 import { usePoll } from './api.ts'
 import { usePanel } from './provider.tsx'
 import { Field } from './settings-kit.tsx'
-import { errorText, when } from './text.ts'
+import { errorText, gateLabel, when } from './text.ts'
 import { Hint, LoadState } from './widgets.tsx'
 
 type EnvironmentView = ApiResponse<'GET environment'>
@@ -42,7 +42,7 @@ function GateRow({ gate }: { gate: GateDefinition }) {
   return <div className="dt-env-row">
     <span className="dt-env-check"><Icon name="check" size={13} /></span>
     <div className="dt-env-row-main">
-      <div className="dt-env-row-title"><code>{gate.id}</code><span className="dt-env-row-name">{gate.name}</span></div>
+      <div className="dt-env-row-title"><code>{gate.id}</code><span className="dt-env-row-name">{gateLabel(t, gate)}</span></div>
       <details className="dt-env-row-details">
         <summary className="dt-env-row-code" title={gate.command}>{gate.command}</summary>
         <pre className="dt-env-row-pre">{gate.command}</pre>
@@ -386,7 +386,7 @@ export function EnvironmentPage() {
             <div className="dt-env-meta"><span>{when(revision.createdAt, t('lang'))}</span><span>{t('envRuleCount', { count: String(revision.rules.length) })}</span>
               <span>{t('envGateCount', { count: String(revision.gates.length) })}</span>{revision.candidateId && <span>candidate <code className="dt-env-inline-code">{short(revision.candidateId, 8)}</code></span>}</div>
             {revision.rules.length > 0 && <div className="dt-env-history-detail">{revision.rules.map(rule => <Tag key={rule.id} tone="neutral">{rule.title}</Tag>)}</div>}
-            {revision.gates.length > 0 && <div className="dt-env-history-detail">{revision.gates.map(gate => <Tag key={gate.id} tone="neutral">{gate.name}</Tag>)}</div>}
+            {revision.gates.length > 0 && <div className="dt-env-history-detail">{revision.gates.map(gate => <Tag key={gate.id} tone="neutral">{gateLabel(t, gate)}</Tag>)}</div>}
             {revision.note && <p className="dt-env-text dt-env-muted">{revision.note}</p>}
           </div>
           {!active && <div className="dt-env-history-action"><Button variant="outline" size="sm" disabled={busy}
