@@ -7,6 +7,7 @@ import { SettingsSchema } from '../src/policy.ts'
 import { SourceRegistry } from '../src/sources/registry.ts'
 import { feishuKind } from '../src/sources/feishu.ts'
 import { githubKind } from '../src/sources/github.ts'
+import { gitlabKind } from '../src/sources/gitlab.ts'
 import { snapshot, threadSummary, ticketSummary, triggerView } from '../src/app/views/records.ts'
 import { basisFacts, ticketDetail } from '../src/app/views/tickets.ts'
 import { threadDetail } from '../src/app/views/threads.ts'
@@ -14,6 +15,7 @@ import { droppedReplies, sourcesStatus } from '../src/app/views/sources.ts'
 import { overview } from '../src/app/views/overview.ts'
 import { markdown, plain, preview } from '../src/app/views/text.ts'
 import { policyHistory } from '../src/app/settings-history.ts'
+import { settingsView } from '../src/app/views/settings.ts'
 import { KV } from '../src/kv.ts'
 import { feishuLink } from '../src/sources/feishu-channel.ts'
 import { feishuChannel, feishuTriggerId } from '../src/sources/feishu-trigger.ts'
@@ -351,4 +353,24 @@ it('reads each ticket a page\'s follow-ups reached once, and nothing for a messa
   const records = { tickets: { get: vi.fn() }, threads: { get: vi.fn() }, triggers: store.triggers }
   expect(followupOwners(store.triggers.get('f3')!, records)).toEqual([])
   expect([records.tickets.get, records.threads.get].map(read => read.mock.calls.length)).toEqual([0, 0])
+})
+
+it('marks a Source configured only when a visible configuration field differs from its kind defaults', () => {
+  store.saveSettings(SettingsSchema.parse({}))
+  const sources = new SourceRegistry(() => store.settings())
+  sources.register(githubKind); sources.register(gitlabKind)
+  const card = (id: string) => settingsView(store, sources, {}, {}, directory).sources.find(source => source.id === id)!
+  // Default configuration, including GitLab's non-empty default host, is unconfigured.
+  expect(card('github').configured).toBe(false)
+  expect(card('gitlab').configured).toBe(false)
+  // An advanced-only change does not make a Source configured.
+  store.saveSettings(SettingsSchema.parse({ sources: { github: { enabled: true, config: { pollSeconds: 120 } } } }))
+  expect(card('github').configured).toBe(false)
+  // A visible configuration field does, whether a repository, project or host.
+  store.saveSettings(SettingsSchema.parse({ sources: { github: { enabled: true, config: { repository: 'acme/widgets' } },
+    gitlab: { enabled: true, config: { host: 'https://gitlab.example.com' } } } }))
+  expect(card('github').configured).toBe(true)
+  expect(card('gitlab').configured).toBe(true)
+  store.saveSettings(SettingsSchema.parse({ sources: { gitlab: { enabled: true, config: { project: 'group/app' } } } }))
+  expect(card('gitlab').configured).toBe(true)
 })

@@ -154,6 +154,8 @@ const TEXT = {
   sourceNotInstalled: ['插件未安装', 'Plugin not installed'],
   sourceNotInstalledHint: ['提供这个来源的插件没有加载，配置按保存时的样子保留。', 'The plugin that provides this Source is not loaded; its configuration is kept as saved.'],
   sourceEnable: ['运行来源：{name}', 'Run Source: {name}'],
+  sourceSettings: ['设置', 'Settings'],
+  sourceNotConfigured: ['未配置', 'Not configured'],
   addRow: ['添加', 'Add'],
   removeRow: ['移除：{name}', 'Remove: {name}'],
   sourceFilteredTitle: ['24 小时内最近被过滤的触发', 'Latest Triggers filtered in the last 24 hours'],

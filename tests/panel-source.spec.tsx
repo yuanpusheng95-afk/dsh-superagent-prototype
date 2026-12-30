@@ -93,6 +93,48 @@ it('renders each Source\'s settings from its kind\'s fields and saves one Source
   expect(server.revisions['source:github']).toBe(6)
 })
 
+it('folds an unconfigured Source\'s fields by default and opens them on request or when switched on', async () => {
+  at({ page: 'settings', query: { group: 'source' } })
+  await mount()
+  const github = () => all('.dt-card')[1]!
+  const disclosure = (card: HTMLElement) => card.querySelector<HTMLElement>('[data-disclosure-row]')!
+  // An enabled, configured Source opens its fields, and the same disclosure folds and reopens them.
+  expect(github().querySelectorAll('input').length).toBeGreaterThan(0)
+  await click(disclosure(github()))
+  expect(github().querySelectorAll('input')).toHaveLength(0)
+  await click(disclosure(github()))
+  expect(github().querySelectorAll('input').length).toBeGreaterThan(0)
+  // Enabled but unconfigured: fields start folded with a reason, while configured Sources stay open.
+  server.settings = { ...server.settings, sources: { ...server.settings.sources,
+    github: { enabled: true, config: { repository: '', cli: '' } } } }
+  await remount()
+  expect(github().querySelectorAll('input')).toHaveLength(0)
+  expect(github().textContent).toContain('未配置')
+  expect(all('.dt-card')[0]!.querySelectorAll('input').length).toBeGreaterThan(0)
+  await click(disclosure(github()))
+  expect(field<HTMLInputElement>('监听的仓库').value).toBe('')
+  // Turning it off folds the fields, and turning it on opens them again for configuration.
+  await click('运行来源：GitHub')
+  expect(github().querySelectorAll('input')).toHaveLength(0)
+  expect(github().textContent).toContain('已关闭')
+  await click('运行来源：GitHub')
+  expect(github().querySelectorAll('input').length).toBeGreaterThan(0)
+})
+
+it('folds a configured Source that is off until it is opened or switched on', async () => {
+  server.settings = { ...server.settings, sources: { ...server.settings.sources,
+    github: { enabled: false, config: { repository: 'acme/widgets', cli: 'gh-agent' } } } }
+  at({ page: 'settings', query: { group: 'source' } })
+  await mount()
+  const github = () => all('.dt-card')[1]!
+  expect(github().querySelectorAll('input')).toHaveLength(0)
+  expect(github().textContent).toContain('已关闭')
+  await click(github().querySelector<HTMLElement>('[data-disclosure-row]')!)
+  expect(field<HTMLInputElement>('监听的仓库').value).toBe('acme/widgets')
+  await click('运行来源：GitHub')
+  expect(github().querySelectorAll('input').length).toBeGreaterThan(0)
+})
+
 it('shows the account each CLI signs in as, and keeps a saved CLI on screen while dsh-superagent restarts', async () => {
   await mount()
   await click(tab(zh['tab.settings']))
