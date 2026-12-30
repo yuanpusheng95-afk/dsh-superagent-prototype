@@ -302,6 +302,21 @@ it('keeps work, sources and standards on real endpoints and embeds Settings in t
   expect(document.querySelector('.d-nav-btn[aria-current="page"]')?.textContent).toBe(zh['duty.nav.duty'])
 })
 
+it('describes Gitee and GitLab Sources on their own Duty Sources cards in both languages', async () => {
+  const row = (id: 'gitee' | 'gitlab', title: { zh: string; en: string }): NonNullable<typeof server.sourceStatuses>[number] => ({
+    id, title, installed: true, enabled: true, state: 'ready', health: [{ name: id, state: 'ready', detail: '' }],
+    stats: { received: 0, filtered: 0, lastAt: '' }, filtered: [], dropped: [],
+  })
+  server.sourceStatuses = [row('gitee', { zh: 'Gitee', en: 'Gitee' }), row('gitlab', { zh: 'GitLab', en: 'GitLab' })]
+  at({ page: 'sources' })
+  await mount()
+  expect(all('.d-source-desc').map(item => item.textContent)).toEqual([zh['duty.sourceDesc.gitee'], zh['duty.sourceDesc.gitlab']])
+  expect(text()).not.toContain(zh['duty.sourceDesc.generic'])
+  await remount(en)
+  expect(all('.d-source-desc').map(item => item.textContent)).toEqual([en['duty.sourceDesc.gitee'], en['duty.sourceDesc.gitlab']])
+  expect(text()).not.toContain(en['duty.sourceDesc.generic'])
+})
+
 it('keeps stop and retry available on the new ticket dossier', async () => {
   at({ page: 'dossier', id: 't1' })
   await mount()

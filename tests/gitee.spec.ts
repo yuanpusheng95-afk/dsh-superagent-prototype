@@ -99,7 +99,10 @@ function hugeGiteeThread() {
 function giteeCommentsPage(url: URL, data: ReturnType<typeof hugeGiteeThread>) {
   const page = Number(url.searchParams.get('page') ?? '1')
   const perPage = Number(url.searchParams.get('per_page') ?? '100')
-  const newestFirst = url.searchParams.get('sort') === 'updated' && url.searchParams.get('direction') === 'desc'
+  // Issue comments ignore sort/direction and honor only order=desc; pull request comments honor sort=updated&direction=desc.
+  const newestFirst = url.pathname.includes('/pulls/')
+    ? url.searchParams.get('sort') === 'updated' && url.searchParams.get('direction') === 'desc'
+    : url.searchParams.get('order') === 'desc'
   return (newestFirst ? data.newestFirst : data.oldestFirst).slice((page - 1) * perPage, page * perPage)
 }
 
@@ -215,8 +218,8 @@ describe('gitee source', () => {
       expect(await g.pollGiteeRound(h.ctx)).toBe(60)
       const commentRequests = calls.filter(call => call.url.pathname.endsWith('/issues/I8ABC/comments'))
       expect(commentRequests.length).toBe(2)
-      expect(commentRequests.every(call => call.url.searchParams.get('sort') === 'updated'
-        && call.url.searchParams.get('direction') === 'desc')).toBe(true)
+      expect(commentRequests.every(call => call.url.searchParams.get('order') === 'desc'
+        && call.url.searchParams.get('sort') === null && call.url.searchParams.get('direction') === null)).toBe(true)
       expect(commentRequests.map(call => call.url.searchParams.get('page'))).toEqual(['1', '2'])
       expect(h.receive.mock.calls.map(([trigger]) => trigger.text)).toEqual(['newest @agent-bot'])
       expect(h.health.gitee).toMatchObject({ state: 'ready', detail: '1 new events; next poll ≥ 60s' })
@@ -249,25 +252,59 @@ describe('gitee source', () => {
     } finally { h.close() }
   })
 
-  it('finds a Gitee reply marker newest-first so retries on >1000-comment threads do not duplicate', async () => {
+  it('polls subscribed Gitee Issue Threads with >1000 comments using order=desc', async () => {
+    const g = await load()
+    vi.stubEnv('GITEE_TOKEN', 'gitee-secret')
+    const h = forgeHost(g.giteeKind, g.GiteeConfigSchema.parse({ repository: 'acme/widgets' }))
+    try {
+      const data = hugeGiteeThread()
+      h.store.set(KV.gitee.cursor, '2026-12-30T07:00:00.000Z')
+      h.store.threads.save({ key: 'gitee:issue:I8ABC', ref: { source: 'gitee', id: 'issue:I8ABC' }, createdAt: '2026-12-30T07:00:00Z',
+        subscriptions: ['t1'], correlated: [], pending: [], meta: { number: 'I8ABC', url: 'https://gitee.com/acme/widgets/issues/I8ABC', isPr: false } })
+      const { calls } = stubFetch(({ url }) => {
+        if (url.pathname === '/api/v5/user') return { login: 'agent-bot' }
+        if (url.pathname === '/api/v5/repos/acme/widgets/issues/I8ABC/comments') return giteeCommentsPage(url, data)
+        return []
+      })
+      await g.pollGiteeRound(h.ctx)
+      const commentRequests = calls.filter(call => call.url.pathname.endsWith('/issues/I8ABC/comments'))
+      expect(commentRequests.length).toBe(2)
+      expect(commentRequests.every(call => call.url.searchParams.get('order') === 'desc'
+        && call.url.searchParams.get('sort') === null && call.url.searchParams.get('direction') === null)).toBe(true)
+      expect(h.receive.mock.calls).toHaveLength(105)
+      expect(h.store.threads.get('gitee:issue:I8ABC')?.meta.pollError).toBeUndefined()
+    } finally { h.close() }
+  })
+
+  it('finds Gitee reply markers newest-first on both Issue and PR endpoints', async () => {
     const g = await load()
     vi.stubEnv('GITEE_TOKEN', 'gitee-secret')
     const config = g.GiteeConfigSchema.parse({ repository: 'acme/widgets' })
     const data = hugeGiteeThread()
-    data.newestFirst[0] = comment({ ...data.newestFirst[0]!, body: 'Done\n\n<!-- dsh-superagent:reply-1 -->', user: { login: 'agent-bot' } })
-    const message = { id: 'reply-1', kind: 'reply' as const, text: 'Done', channel: { source: 'gitee', thread: 'gitee:issue:I8ABC',
+    data.newestFirst[0] = comment({ ...data.newestFirst[0]!,
+      body: 'Done\n\n<!-- dsh-superagent:reply-1 -->\n<!-- dsh-superagent:reply-pr -->', user: { login: 'agent-bot' } })
+    const issueMessage = { id: 'reply-1', kind: 'reply' as const, text: 'Done', channel: { source: 'gitee', thread: 'gitee:issue:I8ABC',
       address: { repository: 'acme/widgets', host: 'https://gitee.com', kind: 'issue', number: 'I8ABC' } } }
+    const pullMessage = { id: 'reply-pr', kind: 'reply' as const, text: 'Done', channel: { source: 'gitee', thread: 'gitee:pull:7',
+      address: { repository: 'acme/widgets', host: 'https://gitee.com', kind: 'pull', number: '7' } } }
     const h = forgeHost(g.giteeKind, config)
     try {
       const { calls } = stubFetch(({ method, url }) => {
         if (method === 'POST') return new Error('duplicate reply posted')
-        if (url.pathname === '/api/v5/repos/acme/widgets/issues/I8ABC/comments') return giteeCommentsPage(url, data)
+        if (url.pathname.endsWith('/comments')) return giteeCommentsPage(url, data)
         return []
       })
-      expect(await g.sendGitee(h, message, config)).toBe('sent')
-      expect(calls.map(call => call.method)).toEqual(['GET'])
-      expect(calls[0]!.url.searchParams.get('sort')).toBe('updated')
-      expect(calls[0]!.url.searchParams.get('direction')).toBe('desc')
+      expect(await g.sendGitee(h, issueMessage, config)).toBe('sent')
+      expect(await g.sendGitee(h, pullMessage, config)).toBe('sent')
+      expect(calls.map(call => call.method)).toEqual(['GET', 'GET'])
+      expect(calls[0]!.url.pathname).toContain('/issues/I8ABC/comments')
+      expect(calls[0]!.url.searchParams.get('order')).toBe('desc')
+      expect(calls[0]!.url.searchParams.get('sort')).toBeNull()
+      expect(calls[0]!.url.searchParams.get('direction')).toBeNull()
+      expect(calls[1]!.url.pathname).toContain('/pulls/7/comments')
+      expect(calls[1]!.url.searchParams.get('sort')).toBe('updated')
+      expect(calls[1]!.url.searchParams.get('direction')).toBe('desc')
+      expect(calls[1]!.url.searchParams.get('order')).toBeNull()
     } finally { h.close() }
   })
 

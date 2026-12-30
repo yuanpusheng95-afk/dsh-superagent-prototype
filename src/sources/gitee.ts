@@ -153,8 +153,12 @@ function repoPath(repository: string): string {
 const itemPath = (repository: string, kind: GiteeTargetKind, number: string): string =>
   `${repoPath(repository)}/${kind === 'issue' ? 'issues' : 'pulls'}/${encodeURIComponent(number)}`
 const commentsPath = (repository: string, kind: GiteeTargetKind, number: string): string => `${itemPath(repository, kind, number)}/comments`
-/** Gitee comment lists default to oldest-first; polling and marker checks need newest-first pages. */
-const COMMENT_QUERY = { sort: 'updated', direction: 'desc' } as const
+/**
+ * Gitee comment lists default to oldest-first. Issue comments ignore sort/direction and only honor `order=desc`;
+ * pull request comments support `sort=updated&direction=desc`.
+ */
+const commentQuery = (kind: GiteeTargetKind): Record<string, string> =>
+  kind === 'issue' ? { order: 'desc' } : { sort: 'updated', direction: 'desc' }
 export function giteeApi(config: Pick<GiteeConfig, 'host'>, token: string, options: { fetch?: FetchLike } = {}): ForgeApi {
   return new ForgeApi({ baseUrl: apiBase(config.host, '/api/v5'), headers: { Authorization: `token ${token}`, 'User-Agent': 'dsh-superagent' },
     ...(options.fetch ? { fetch: options.fetch } : {}) })
@@ -206,9 +210,9 @@ export const giteeThreadContext: ThreadContext<GiteeConfig> = {
       ...(status ? { status } : {}) }
   },
 }
-async function hasGiteeMarker(api: ForgeApi, path: string, marker: string): Promise<boolean> {
+async function hasGiteeMarker(api: ForgeApi, path: string, marker: string, kind: GiteeTargetKind): Promise<boolean> {
   for (let page = 1; page <= MAX_LIST_PAGES; page++) {
-    const listed = await api.request(z.array(z.unknown()), 'GET', path, { query: { per_page: 100, page, ...COMMENT_QUERY } })
+    const listed = await api.request(z.array(z.unknown()), 'GET', path, { query: { per_page: 100, page, ...commentQuery(kind) } })
     const comments = validItems(GiteeCommentSchema, listed)
     if (comments.some(comment => (comment.body ?? '').includes(marker))) return true
     if (listed.length < 100) return false
@@ -227,7 +231,7 @@ export async function sendGitee(_host: Pick<SourceContext, 'commands'>, message:
   const marker = `<!-- dsh-superagent:${message.id} -->`
   const path = commentsPath(config.repository, kind, number)
   try {
-    if (await hasGiteeMarker(api, path, marker)) return 'sent'
+    if (await hasGiteeMarker(api, path, marker, kind)) return 'sent'
     await api.request(z.unknown(), 'POST', path, { body: { body: `${message.text}\n\n${marker}` } })
     return 'sent'
   } catch (error) {
@@ -350,7 +354,7 @@ async function emit(ctx: SourceContext, round: GiteeRound, trigger: Trigger): Pr
 async function pollItemComments(ctx: SourceContext, round: GiteeRound, kind: GiteeTargetKind, number: string, parentUrl: string): Promise<void> {
   try {
     const comments = await listSince(round.api, GiteeCommentSchema, {
-      path: commentsPath(round.config.repository, kind, number), since: round.since, updatedAt: commentTime, query: COMMENT_QUERY,
+      path: commentsPath(round.config.repository, kind, number), since: round.since, updatedAt: commentTime, query: commentQuery(kind),
       ...(round.signal ? { signal: round.signal } : {}), tally: round.tally })
     comments.sort((a, b) => (a.created_at ?? a.updated_at ?? '').localeCompare(b.created_at ?? b.updated_at ?? ''))
     for (const comment of comments) {
@@ -409,7 +413,7 @@ async function pollThread(ctx: SourceContext, round: GiteeRound, thread: Thread)
   const url = typeof thread.meta.url === 'string' && thread.meta.url ? thread.meta.url
     : giteePageUrl(round.ref.host, round.config.repository, kind, number)
   const comments = await listSince(round.api, GiteeCommentSchema, {
-    path: commentsPath(round.config.repository, kind, number), since, updatedAt: commentTime, query: COMMENT_QUERY,
+    path: commentsPath(round.config.repository, kind, number), since, updatedAt: commentTime, query: commentQuery(kind),
     ...(round.signal ? { signal: round.signal } : {}), tally: round.tally })
   comments.sort((a, b) => (a.created_at ?? a.updated_at ?? '').localeCompare(b.created_at ?? b.updated_at ?? ''))
   for (const comment of comments) {

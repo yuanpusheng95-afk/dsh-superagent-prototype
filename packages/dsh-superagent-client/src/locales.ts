@@ -1092,6 +1092,8 @@ const TEXT = {
   'duty.noSourcesHint': ['打开来源设置配置 GitHub 或飞书后，新请求才会进入简报。', 'Configure GitHub or Feishu in Source settings so new requests can reach your briefing.'],
   'duty.sourceDesc.github': ['只接受允许名单中的人在这个仓库里 @ 智能体的请求；其他请求被来源过滤。', 'Only requests that mention the agent from an allowed person in this repository get through; others are filtered by the Source.'],
   'duty.sourceDesc.feishu': ['只接受已配置群组里允许名单成员的请求；来源身份不会跨平台映射。', 'Only requests from allowed members in configured chats get through; identities are never mapped across Sources.'],
+  'duty.sourceDesc.gitee': ['只接受允许名单中的人在配置的 Gitee 仓库里 @ 智能体的请求；其他请求被来源过滤。', 'Only requests that mention the agent from an allowed person in the configured Gitee repository get through; others are filtered by the Source.'],
+  'duty.sourceDesc.gitlab': ['只接受允许名单中的人在配置的 GitLab 项目里 @ 智能体的请求；其他请求被来源过滤。', 'Only requests that mention the agent from an allowed person in the configured GitLab project get through; others are filtered by the Source.'],
   'duty.sourceDesc.generic': ['由来源自己判断哪些触发值得进入 Eval。', 'The Source decides which triggers are worth sending to Eval.'],
   'duty.manage': ['管理', 'Manage'],
   'duty.standardsTitle': ['标准与复盘', 'Standards & learning'],

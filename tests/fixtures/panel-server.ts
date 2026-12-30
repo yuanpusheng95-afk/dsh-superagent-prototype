@@ -112,6 +112,8 @@ export interface PanelServer {
   nightly: ApiResponse<'GET nightly'>
   runtimeHealth: ApiResponse<'GET overview'>['health']
   effectiveness: ApiResponse<'GET overview'>['effectiveness']
+  /** Optional custom rows for GET sources, such as Source kinds outside the default GitHub/Feishu fixture. */
+  sourceStatuses?: SourceStatusRow[]
 }
 export let server: PanelServer
 
@@ -147,6 +149,7 @@ function sourceSettings(): SourceView[] {
   })
 }
 function sourceStatuses(): SourceStatusRow[] {
+  if (server.sourceStatuses) return server.sourceStatuses
   return KINDS.map(kind => {
     const enabled = server.settings.sources[kind.kind]?.enabled ?? true
     const health = kind.health.map(name => ({ name, ...healthOf(name) }))
