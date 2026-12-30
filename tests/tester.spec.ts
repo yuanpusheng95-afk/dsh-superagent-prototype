@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { appendTesterEvidence, buildTesterPrompt, latestTesterEvidence, parseTesterVerdict, testerEvidencePasses, testerRecords } from '../src/app/tester.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { appendTesterEvidence, buildTesterPrompt, latestTesterEvidence, parseTesterVerdict, runTesterSession, testerEvidencePasses, testerRecords } from '../src/app/tester.ts'
 import type { TesterEvidence } from '../src/app/tester.ts'
 
 describe('independent acceptance tester evidence', () => {
@@ -31,6 +31,32 @@ describe('independent acceptance tester evidence', () => {
     expect(testerEvidencePasses({ ...base, ui, desktop: { required: true, ran: true, ok: true, head, runner: 'cua',
       evidencePath: '/tmp/desktop.json', screenshot: '/tmp/desktop.png' } }, head)).toBe(true)
     expect(testerEvidencePasses(base as never, head)).toBe(false)
+  })
+  it('gives a tester Session 600 seconds by default before timing out', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const cancel = vi.fn()
+      const agent = { whenIdle: () => new Promise<void>(() => {}), session: { snapshotEvents: () => [] }, cancel }
+      const controller = {
+        create: vi.fn(async () => ({ sessionId: 'tester-1' })),
+        resolveAgent: vi.fn(async () => ({ agent })),
+        prompt: vi.fn(async () => {}),
+        rename: vi.fn(async () => {}),
+      }
+      let error: unknown
+      void runTesterSession({ sessionController: controller } as never, {
+        ticketId: 't1', head: 'a'.repeat(40), title: 'Acceptance', request: 'Fix it', directory: '/tmp/t1',
+      }).catch(value => { error = value })
+      for (let index = 0; index < 10; index++) await Promise.resolve()
+      expect(controller.prompt).toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(error).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(299_999)
+      expect(error).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(error).toEqual(new Error('tester Session did not finish within 600s'))
+      expect(cancel).toHaveBeenCalledWith({ kind: 'user' }, { keepInbox: false })
+    } finally { vi.useRealTimers() }
   })
   it('includes the real UI smoke outcome and evidence path in a UI-change tester prompt', () => {
     const head = 'a'.repeat(40)

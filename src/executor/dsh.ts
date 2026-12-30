@@ -646,6 +646,12 @@ export class DshExecutor implements Executor {
       if (!current || !liveTicket(current) || runningAssignment(current)?.id !== assignment.id) {
         this.continuing.delete(assignment.id); this.continuations.delete(assignment.id); return
       }
+      // A newer turn or an already running worker makes this scheduled continuation stale.
+      const latest = this.turnEnds.get(ticket.id)
+      if (latest?.assignmentId !== assignment.id || latest.seq !== end.seq || latest.kind !== 'max-tokens'
+        || this.host.context.agents.get(workerSessionId(ticket.id) as SessionId)?.status === 'running') {
+        this.continuing.delete(assignment.id); return
+      }
       if (this.host.paused()) { this.after(SLOT_WAIT_MS, go); return }
       const waking = !this.running(current)
       try { if (waking) this.slots.reserve(ticket.id, 'wake') } catch (failure) {
@@ -689,7 +695,11 @@ export class DshExecutor implements Executor {
     if (end?.assignmentId === idle.id && end.kind === 'max-tokens') {
       if (this.continuing.get(idle.id) === end.seq) return
       if (this.continueTruncated(before, idle, end)) return
-    } else this.continuations.delete(idle.id)
+      this.continuing.delete(idle.id)
+    } else {
+      this.continuations.delete(idle.id)
+      this.continuing.delete(idle.id)
+    }
     // A turn a person started in the Session is the person's work, which goes on in the background as any turn's does.
     const report = runningAssignment(before)?.report, person = this.personal.get(ticket.id)
     // The worker read what reached it before a turn that ended: one it handed off with, or one whose background work ended.
