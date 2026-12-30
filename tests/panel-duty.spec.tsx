@@ -86,6 +86,62 @@ it('does not count a Ticket awaiting superagent review as needing you and lists 
   expect(all('.d-filter-chip').find(item => item.textContent?.startsWith(zh['duty.groupReview']))?.textContent).toContain('1')
 })
 
+it('shows refined review phases, who each waits for, and the same state in the Ticket dossier', async () => {
+  const head = (letter: string) => letter.repeat(40)
+  const reviewTicket = (id: string, title: string, action: 'acceptance' | 'acceptance-timeout' | 'acceptance-failed' | 'review' | 'revision' | 'confirm',
+    review: { phase: typeof action; head?: string; prNumber?: number }, updatedAt: string) =>
+    ({ ...ticketSummary({ id, title, summary: `${title} summary`, updatedAt }, { stage: 'review', action }), review })
+  server.tickets.open = [
+    reviewTicket('r-review', '等待审查', 'review', { phase: 'review', head: head('a'), prNumber: 90 }, '2026-09-25T07:00:00Z'),
+    reviewTicket('r-accept', '等待验收', 'acceptance', { phase: 'acceptance', head: head('b'), prNumber: 86 }, '2026-09-25T06:00:00Z'),
+    reviewTicket('r-revision', 'Worker 修订', 'revision', { phase: 'revision', head: head('c'), prNumber: 87 }, '2026-09-25T05:00:00Z'),
+    reviewTicket('r-failed', '验收未通过', 'acceptance-failed', { phase: 'acceptance-failed', head: head('e'), prNumber: 88 }, '2026-09-25T03:00:00Z'),
+    reviewTicket('r-timeout', '验收超时', 'acceptance-timeout', { phase: 'acceptance-timeout', head: head('f'), prNumber: 89 }, '2026-09-25T02:00:00Z'),
+    reviewTicket('r-confirm', '本地确认', 'confirm', { phase: 'confirm', head: head('0'), prNumber: 85 }, '2026-09-25T01:00:00Z'),
+  ]
+  const confirmRow = server.tickets.open[5]!
+  server.ticketDetails['r-confirm'] = { ...server.ticketDetails.t1!, id: confirmRow.id, title: confirmRow.title, stage: 'review',
+    action: 'confirm', review: confirmRow.review, summary: confirmRow.summary, updatedAt: confirmRow.updatedAt }
+  at({ page: 'work' })
+  await mount()
+  const group = all('.d-work-group').find(item => item.querySelector('.d-work-group-title')?.textContent === '审查与验收')
+  expect(group).toBeTruthy()
+  const rows = [...group!.querySelectorAll<HTMLElement>('.d-ticket-row')]
+  expect(rows.map(row => [row.querySelector('.d-ticket-title')?.textContent, row.querySelector('.d-pill')?.textContent])).toEqual([
+    ['本地确认', '等待本地确认'],
+    ['验收超时', '独立验收超时'],
+    ['验收未通过', '独立验收未通过'],
+    ['Worker 修订', '等待 Worker 修订'],
+    ['等待验收', '等待独立验收'],
+    ['等待审查', '等待总管审查'],
+  ])
+  const rowText = (title: string) => rows.find(row => row.querySelector('.d-ticket-title')?.textContent === title)?.textContent ?? ''
+  expect(rowText('本地确认')).toContain('总管已通过审查，等待你本地构建/重启确认后合并')
+  expect(rowText('验收超时')).toContain('独立验收 tester 超时未完成，等待总管退回 Worker 修订')
+  expect(rowText('验收未通过')).toContain('独立验收 tester 未通过当前提交，等待总管退回 Worker 修订')
+  expect(rowText('Worker 修订')).toContain('总管已要求修改，等待 Worker 修订并重新报告 ready')
+  expect(rowText('等待验收')).toContain('独立验收 tester 正在验证当前提交 · bbbbbbbbbbbb')
+  expect(rowText('等待审查')).toContain('等待总管审查当前提交 · aaaaaaaaaaaa')
+  expect(rowText('本地确认')).toContain('本地确认 summary')
+
+  await click(rows.find(row => row.querySelector('.d-ticket-title')?.textContent === '本地确认')!)
+  expect(document.querySelector('.d-title-row .d-pill')?.textContent).toBe('等待本地确认')
+  expect(document.querySelector('.d-sub')?.textContent).toContain('总管已通过审查，等待你本地构建/重启确认后合并')
+
+  at({ page: 'work' })
+  await remount(en)
+  const englishGroup = all('.d-work-group').find(item => item.querySelector('.d-work-group-title')?.textContent === 'Review & acceptance')
+  const englishRows = [...englishGroup!.querySelectorAll<HTMLElement>('.d-ticket-row')]
+  expect(englishRows.map(row => row.querySelector('.d-pill')?.textContent)).toEqual([
+    'Awaiting local confirmation', 'Acceptance timed out', 'Acceptance failed',
+    'Awaiting Worker revision', 'Awaiting independent acceptance', 'Awaiting superagent review',
+  ])
+  expect(englishRows.find(row => row.querySelector('.d-ticket-title')?.textContent === '等待验收')?.textContent)
+    .toContain('The independent acceptance tester is verifying the current head · bbbbbbbbbbbb')
+  expect(englishRows.find(row => row.querySelector('.d-ticket-title')?.textContent === '本地确认')?.textContent)
+    .toContain('Superagent approved; waiting for your local build/restart confirmation before merge')
+})
+
 it('leaves the calm brief unchanged when nothing waits for a person', async () => {
   server.person = []
   at_duty()

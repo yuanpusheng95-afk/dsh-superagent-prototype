@@ -547,6 +547,24 @@ it('relaunches running assignments after a restart with a recovery note', async 
   expect(relays(`worker-${ticket.id}`)).toEqual([{ ticket_id: ticket.id, assignment: 2 }, { text: expect.stringContaining('host restarted') }])
 })
 
+it('serves the refined review phase of a ready Ticket through the management API while the tester is enabled', async () => {
+  const { ticket } = await acceptedTicket()
+  const head = 'a'.repeat(40)
+  const current = runtime.store.tickets.get(ticket.id)!
+  const assignment = current.assignments.at(-1)!
+  runtime.store.tickets.save({ ...current, assignments: current.assignments.map(item => item.id === assignment.id
+    ? { ...item, report: { state: 'ready', summary: 'Ready', at: '2026-12-30T09:00:00Z' } } : item) })
+  runtime.store.set(KV.environment.acceptance(ticket.id), [{ id: 'acc-http', ticketId: ticket.id, assignmentId: assignment.id,
+    createdAt: '2026-12-30T08:59:59.000Z', startedAt: '2026-12-30T08:59:50.000Z', finishedAt: '2026-12-30T08:59:59.000Z',
+    status: 'verified', commit: head, pullRequest: { number: 42, url: 'https://github.com/acme/widgets/pull/42' }, gates: [] }])
+  const stopTester = runtime.startTester()
+  try {
+    const body = (await api('GET', 'tickets?state=open&limit=20')).body as { items: Record<string, unknown>[] }
+    expect(body.items.find(item => item.id === ticket.id)).toMatchObject({ stage: 'review', action: 'acceptance',
+      review: { phase: 'acceptance', head, prNumber: 42 } })
+  } finally { stopTester() }
+})
+
 it('projects read models for the management page and removes thread subscriptions from the Web surface', async () => {
   const { ticket, trigger } = await acceptedTicket()
   const threadKeyValue = `feishu:${CHAT}:om_1`

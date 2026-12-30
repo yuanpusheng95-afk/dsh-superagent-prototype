@@ -8,7 +8,7 @@ import { Icon, type IconName, type TagTone } from './controls.tsx'
 import type { DeploymentForm } from './deployment.tsx'
 import type { DshSuperagentKey } from './locales.ts'
 import { inlines } from './markdown.ts'
-import { ticketMark } from './marks.ts'
+import { reviewWaitText, ticketMark } from './marks.ts'
 import { useAction, usePanel, usePanelData } from './provider.tsx'
 import { DUTY_TABS, preferencesRoute, type DutyRoute, type DutyTab } from './route.ts'
 import { SettingsPage } from './settings.tsx'
@@ -127,7 +127,10 @@ function healthRow(t: T, item: RuntimeHealthItem): { title: string; detail: stri
   switch (item.kind) {
     case 'ticket-stalled': return { title: item.ticket.title, icon: item.action === 'failed' ? 'alert' : item.action === 'blocked' ? 'blocked' : 'inbox',
       detail: `${t(`duty.healthStalled.${item.action}`)}${item.detail ? ` · ${item.detail}` : ''}` }
-    case 'ticket-review': return { title: item.ticket.title, detail: t('duty.healthReview'), icon: 'review' }
+    case 'ticket-review': {
+      const mark = ticketMark(t, { stage: 'review', action: item.review?.phase, ended: undefined })
+      return { title: item.ticket.title, detail: item.review ? `${mark.label} · ${reviewWaitText(t, item.review)}` : t('duty.healthReview'), icon: mark.icon }
+    }
     case 'gate-rejected': {
       const reason = item.reason && !(item.reason === 'gates-failed' && item.gates.failed > 0)
         ? valueLabel(t, 'duty.acceptanceReason', item.reason) : ''
@@ -299,7 +302,7 @@ function DutyHome() {
         {recent.map(ticket => { const mark = ticketMark(t, ticket); return <button type="button" className="d-act-row" key={ticket.id}
           data-clickable="true" onClick={() => navigate({ page: 'dossier', id: ticket.id })}><span className="d-act-time">{when(ticket.updatedAt, language)}</span>
           <span className="d-act-marker" data-tone={markerTone(mark.tone)}><Icon name={mark.icon} size={12} /></span>
-          <span className="d-act-body"><span className="d-act-title">{ticket.title}</span><span className="d-act-desc" style={{ display: 'block' }}>{ticket.note?.text
+          <span className="d-act-body"><span className="d-act-title">{ticket.title}</span><span className="d-act-desc" style={{ display: 'block' }}>{ticket.review ? reviewWaitText(t, ticket.review) : ticket.note?.text
             || ticket.summary.split('\n')[0] || ticket.threads[0]?.title || t('empty')}</span></span>
           <span className="d-act-status" data-tone={mark.tone === 'warning' ? 'amber' : mark.tone === 'danger' ? 'red' : undefined}>{mark.label}</span></button> })}
         {recent.length === 0 && openTickets.data && <div className="d-empty"><span className="d-empty-mark"><Icon name="inbox" size={15} /></span><div><strong>{t('duty.noTickets')}</strong></div></div>}
@@ -355,6 +358,7 @@ function DutyDossier({ id }: { id: string }) {
   const trigger = detail.inputs.find(item => item.kind === 'trigger' && item.trigger?.preview)?.trigger
   const request = detail.decision?.preview || trigger?.preview || detail.threads[0]?.title || t('duty.noRequestPreview')
   const source = detail.threads[0]?.source ?? detail.mandate.actor.source
+  const waiting = detail.review ? reviewWaitText(t, detail.review) : ''
   const events: { at: string; title: string; meta?: string; tone?: string; icon: IconName }[] = [
     { at: detail.createdAt, title: t('duty.trailCreated'), tone: 'mint', icon: 'inbox' },
   ]
@@ -380,7 +384,7 @@ function DutyDossier({ id }: { id: string }) {
     <div className="d-view-head"><button type="button" className="d-back" onClick={back}><Icon name="chevron-left" size={14} />{t('duty.backToDesk')}</button>
       <div className="d-view-eyebrow"><span>{sourceName(t, source)}</span><span>·</span><span>TICKET · {short(detail.id, 12)}</span><span>·</span><span>{t('duty.policy', { version: short(detail.mandate.policyVersion, 8) })}</span></div>
       <div className="d-title-row"><h1 className="d-h1">{detail.title}</h1><span className="d-pill" data-tone={pillTone(mark.tone)}><i />{mark.label}</span></div>
-      <p className="d-sub">{detail.note?.text || t('duty.dossierIntro')}</p>
+      <p className="d-sub">{detail.note?.text || waiting || t('duty.dossierIntro')}</p>
       <div className="d-meta-row"><span><Icon name={sourceIcon(source)} size={12} />{sourceName(t, source)}</span><span><Icon name="user" size={12} />{actorName(t, detail.mandate.actor)} · {valueLabel(t, 'strength', detail.strength)}</span>
         {detail.mandate.scope && <span><Icon name="shield" size={12} />{t('duty.mandateLabel', { scope: detail.mandate.scope })}</span>}<span><Icon name="clock" size={12} />{t('duty.updatedAt', { time: when(detail.updatedAt, language) })}</span></div>
       <div className="d-brief-actions"><a className="d-btn d-btn-primary" href={githubUrl ?? undefined} target="_blank" rel="noreferrer" aria-disabled={!githubUrl}
@@ -428,6 +432,9 @@ function DutyDossier({ id }: { id: string }) {
       </aside></div></div>
 }
 
+const REVIEW_ORDER: Record<string, number> = { confirm: 0, 'acceptance-timeout': 1, 'acceptance-failed': 2,
+  revision: 3, acceptance: 4, review: 5 }
+const reviewRank = (ticket: TicketRow): number => ticket.stage === 'review' ? REVIEW_ORDER[ticket.review?.phase ?? ticket.action ?? 'review'] ?? 9 : 9
 function DutyWork() {
   const { t, call, navigate } = usePanel()
   const open = useDutyPoll(() => call('GET tickets', { query: { state: 'open', limit: 100 } }))
@@ -435,9 +442,11 @@ function DutyWork() {
   const [filter, setFilter] = useState<'all' | 'person' | 'review' | 'working' | 'idle' | 'ended'>('all')
   if (!open.data || !ended.data) return <StateNotice error={open.error ?? ended.error} onRetry={async () => { await Promise.all([open.reload(), ended.reload()]) }} />
   const language = LANG(t)
+  const reviewTickets = open.data.items.filter(ticket => ticket.stage === 'review')
+    .sort((a, b) => reviewRank(a) - reviewRank(b) || b.updatedAt.localeCompare(a.updatedAt))
   const allGroups = [
     { key: 'person' as const, label: t('duty.groupPerson'), items: open.data.items.filter(ticket => ticket.stage === 'person') },
-    { key: 'review' as const, label: t('duty.groupReview'), items: open.data.items.filter(ticket => ticket.stage === 'review') },
+    { key: 'review' as const, label: t('duty.groupReview'), items: reviewTickets },
     { key: 'working' as const, label: t('duty.groupWorking'), items: open.data.items.filter(ticket => ticket.stage === 'working') },
     { key: 'idle' as const, label: t('duty.groupIdle'), items: open.data.items.filter(ticket => ticket.stage === 'idle') },
     { key: 'ended' as const, label: t('duty.groupEnded'), items: ended.data.items },
@@ -450,9 +459,10 @@ function DutyWork() {
     {total > 0 && <div className="d-filter-row" role="group" aria-label={t('duty.workTitle')}>{filters.map(item => <button type="button" key={item.key} className="d-filter-chip" aria-pressed={filter === item.key} onClick={() => setFilter(item.key)}>{item.label}<span>{item.count}</span></button>)}</div>}
     {groups.length === 0 ? <EmptyBlock title={t('duty.noTickets')} text={t('duty.workSub')} /> : groups.map(group => <section className="d-work-group" key={group.key}>
       <div className="d-work-group-head"><span className="d-work-group-title">{group.label}</span><span className="d-work-group-count">{t('duty.ticketCount', { count: String(group.items.length) })}</span></div>
-      {group.items.map(ticket => { const mark = ticketMark(t, ticket); const line = ticket.note?.text || ticket.summary.split('\n')[0] || ticket.threads[0]?.title || ''
+      {group.items.map(ticket => { const mark = ticketMark(t, ticket); const waiting = ticket.review ? reviewWaitText(t, ticket.review) : ''
+        const line = ticket.note?.text || ticket.summary.split('\n')[0] || ticket.threads[0]?.title || ''
         return <button type="button" className="d-ticket-row" key={ticket.id} onClick={() => navigate({ page: 'dossier', id: ticket.id })}><span className="d-act-marker" data-tone={markerTone(mark.tone)}><Icon name={mark.icon} size={12} /></span>
-          <span className="d-ticket-main"><span className="d-ticket-title">{ticket.title}</span><span className="d-ticket-sub">{line.slice(0, 180)}</span></span>
+          <span className="d-ticket-main"><span className="d-ticket-title">{ticket.title}</span>{waiting && <span className="d-ticket-wait">{waiting}</span>}<span className="d-ticket-sub">{line.slice(0, 180)}</span></span>
           <span className="d-ticket-side"><span className="d-pill" data-tone={pillTone(mark.tone)}>{mark.label}</span><span className="d-ticket-time">{when(ticket.updatedAt, language)}</span></span></button> })}
     </section>)}</div>
 }

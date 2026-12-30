@@ -163,7 +163,7 @@ it('localizes gate evidence and acceptance summaries on the Ticket page while ke
 
 it('offers a Ticket awaiting review its review place and Session in the page head', async () => {
   const t1 = server.ticketDetails.t1!
-  server.ticketDetails.t1 = { ...t1, stage: 'review', threads: [threadSummary(),
+  server.ticketDetails.t1 = { ...t1, stage: 'review', action: undefined, threads: [threadSummary(),
     { ...threadSummary({ key: 'github:42', source: 'github', title: '#42 Fix login' }), url: 'https://github.com/acme/widgets/pull/42' }] }
   at({ page: 'execution', id: 't1' })
   await mount()

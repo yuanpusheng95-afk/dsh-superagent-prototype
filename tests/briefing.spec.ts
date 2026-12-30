@@ -9,6 +9,7 @@ import type { AcceptanceEvidence, GateEvidence } from '../src/environment/model.
 import { KV } from '../src/kv.ts'
 import { SettingsSchema } from '../src/policy.ts'
 import { appendReview, newReview } from '../src/reviews.ts'
+import { appendTesterEvidence } from '../src/app/tester.ts'
 import { feishuKind } from '../src/sources/feishu.ts'
 import { githubKind } from '../src/sources/github.ts'
 import { SourceRegistry } from '../src/sources/registry.ts'
@@ -92,7 +93,7 @@ it('surfaces real stalled, review, gate, Source and Nightly problems while keepi
     detail: 'LlmError: no adapter' })
   expect(view.health).toContainEqual({ kind: 'ticket-stalled', tone: 'error', action: 'delivery', ticket: { id: 'delivery', title: 'Undelivered input' },
     detail: 'Input could not be delivered' })
-  expect(view.health).toContainEqual({ kind: 'ticket-review', tone: 'warning', ticket: { id: 'review', title: 'Ready for review' } })
+  expect(view.health).toContainEqual({ kind: 'ticket-review', tone: 'warning', ticket: { id: 'review', title: 'Ready for review' }, review: { phase: 'review' } })
   expect(view.health).toContainEqual({ kind: 'gate-rejected', tone: 'error', ticket: { id: 'rejected', title: 'Gate rejected' },
     reason: 'gates-failed', gates: { total: 2, failed: 1 } })
   expect(view.health).toContainEqual({ kind: 'source-error', tone: 'error', source: { id: 'feishu', title: { zh: '飞书', en: 'Feishu' },
@@ -150,6 +151,35 @@ it('clears older Nightly failures and unpublished warnings after a later success
   // A latest failure older than the seven-day window is still ignored.
   writeRuns([run('2026-12-19T20:00:00.000Z', false, { date: '2026-12-20', error: 'old failure' })])
   expect(nightlyHealth()).toEqual([])
+})
+
+it('refines ready Tickets in runtime health by acceptance, timeout, revision and local confirmation while conflicts stay Working', () => {
+  const now = Date.now()
+  const at = (ms: number) => ago(now, ms)
+  const head = 'a'.repeat(40), pr = { number: 85, url: 'https://github.com/acme/widgets/pull/85' }
+  const ready = ticket('refined', { title: 'Refined review', updatedAt: at(10 * 60_000), follows: [{ thread: 'github:85', own: true }],
+    assignments: [{ id: 'a1', state: 'running', createdAt: at(20 * 60_000), report: { state: 'ready', summary: 'Done', at: at(10 * 60_000) } }] })
+  store.tickets.save(ready)
+  store.threads.save({ key: 'github:85', ref: { source: 'github', id: '85' }, createdAt: at(20 * 60_000), subscriptions: ['refined'],
+    correlated: [], pending: [], meta: { number: 85, isPr: true, facts: {} } })
+  store.set(KV.environment.acceptance('refined'), [{ ...acceptance('acc-refined', 'refined', at(9 * 60_000), 'verified', [gate('test', 'passed')]),
+    commit: head, pullRequest: pr }])
+  const withTester = { ...host(), testerEnabled: () => true }
+  const health = () => overview(withTester, {}, 'v1', LOAD).health.find(item => item.kind === 'ticket-review')
+  expect(health()).toMatchObject({ ticket: { id: 'refined' }, review: { phase: 'acceptance', head, prNumber: 85 } })
+  appendTesterEvidence(store, { ticketId: 'refined', head, verdict: 'fail', summary: 'Acceptance tester failed: tester Session did not finish within 600s',
+    checks: [], failures: ['tester Session did not finish within 600s'], at: at(8 * 60_000), error: 'tester Session did not finish within 600s' })
+  expect(health()).toMatchObject({ review: { phase: 'acceptance-timeout', head, prNumber: 85 } })
+  appendReview(store, newReview({ ticketId: 'refined', prNumber: 85, head, verdict: 'request_changes', summary: 'Fix it',
+    sessionId: 'master', hostAcceptanceId: 'acc-refined', createdAt: at(7 * 60_000) }))
+  expect(health()).toMatchObject({ review: { phase: 'revision', head, prNumber: 85 } })
+  store.tickets.save({ ...ready, follows: [{ thread: 'github:85', own: true, merge: { conflict: true, observedAt: at(7 * 60_000) } }] })
+  expect(health()).toBeUndefined()
+  store.tickets.save(ready)
+  appendTesterEvidence(store, { ticketId: 'refined', head, verdict: 'pass', summary: 'Verified', checks: [], failures: [], at: at(6 * 60_000) })
+  appendReview(store, newReview({ ticketId: 'refined', prNumber: 85, head, verdict: 'approve', summary: 'Approved',
+    sessionId: 'master', hostAcceptanceId: 'acc-refined', createdAt: at(5 * 60_000) }))
+  expect(health()).toMatchObject({ review: { phase: 'confirm', head, prNumber: 85 } })
 })
 
 it('keeps the runtime health list empty when nothing needs attention', () => {
@@ -215,7 +245,7 @@ it('serves runtime health and effectiveness through the management GET overview 
       sessionId: 's', hostAcceptanceId: 'acc-api', createdAt: at(10 * 60_000) }))
     const response = await h.api('GET', 'overview')
     expect(response.status).toBe(200)
-    expect(response.body.health).toEqual([{ kind: 'ticket-review', tone: 'warning', ticket: { id: 'api-1', title: 'API ticket' } }])
+    expect(response.body.health).toEqual([{ kind: 'ticket-review', tone: 'warning', ticket: { id: 'api-1', title: 'API ticket' }, review: { phase: 'confirm', prNumber: 7 } }])
     expect(response.body.effectiveness).toEqual({ windowDays: 7, tickets: { opened: 1, merged: 0, openNow: 1 },
       assignments: { total: 1, rework: 0 }, gates: { verified: 1, rejected: 0, passed: 1, failed: 0, skipped: 0 },
       reviews: { approved: 1, changesRequested: 0 }, nightly: { reports: 0, lessons: 0, ruleCandidates: 0, gateCandidates: 0, testCandidates: 0 } })

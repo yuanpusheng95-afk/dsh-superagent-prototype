@@ -20,10 +20,12 @@ The tabs follow the workflow: **Overview**, **Source**, **Trigger**, **Eval**, *
 | Source | Source state, setup problems and non-zero counts. Filtered Triggers and dropped messages cover the same 24-hour window as Overview |
 | Trigger | Threads filtered by Subscribed, Evaluating, New Triggers in 24 h, or All Threads. Each Thread shows its Triggers newest first, Decisions and Subscriptions |
 | Eval | Decisions with their reason and matched rules |
-| Execution | Executor state, Pause processing, and Tickets filtered by Open, Pending, awaiting superagent review, Working, Waiting for a Trigger or Ended. Working labels distinguish waiting for a prerequisite PR, conflict rebase, and main synchronization. Ticket details show actions, authorization, the pull request merge queue (state, dependency order and sync requirement), waiting Inputs, Subscriptions and Assignments |
+| Execution | Executor state, Pause processing, and Tickets filtered by Open, Pending, Review & acceptance, Working, Waiting for a Trigger or Ended. Working labels distinguish waiting for a prerequisite PR, conflict rebase, and main synchronization. Ticket details show actions, authorization, the pull request merge queue (state, dependency order and sync requirement), waiting Inputs, Subscriptions and Assignments |
 | Settings | Sources, Eval, Execution, Prompts and Deployment. Each group includes its save history |
 
 ### Reading individual records
+
+A Ticket in the review stage shows its refined phase instead of one generic label: awaiting independent acceptance, acceptance timed out or failed, awaiting superagent review, awaiting Worker revision, or awaiting local build/restart confirmation. A conflicting PR or unresolved prerequisite appears as its own Working label instead. The Work list shows the review phase and a sentence naming whom or what it waits for, ordered with local confirmation and failed acceptance first.
 
 A dropped message links to its Ticket, or to its Thread when it has no Ticket. The Source page explains whether its conversation disappeared or the Source stopped listening to it.
 

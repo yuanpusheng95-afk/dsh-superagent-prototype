@@ -23,6 +23,23 @@ A `person` stage means the Ticket cannot continue without human input. A new hum
 
 A `review` Ticket has reported `ready`. The superagent reviews the deliverable and merges its pull request, so it is not waiting for a person and does not count as needing one. It leaves `review` once the latest Report is no longer `ready`, or the Ticket ends.
 
+### Review phases
+
+The review stage is refined by the persisted acceptance, independent-tester and superagent-review records. Read this table from top to bottom; the first matching row wins.
+
+| Phase | Condition | Panel label |
+| --- | --- | --- |
+| `revision` | The latest superagent review was `request_changes` at or after the latest `ready` Report for the current head | Awaiting Worker revision |
+| `confirm` | The latest superagent review was `approve` at or after the latest `ready` Report for the current head | Awaiting local confirmation |
+| `acceptance-timeout` | The independent tester is enabled, host acceptance is verified for the current head, and its latest tester evidence failed by timing out | Acceptance timed out |
+| `acceptance-failed` | The independent tester is enabled, host acceptance is verified for the current head, and its latest tester evidence failed for another reason | Acceptance failed |
+| `acceptance` | The independent tester is enabled, host acceptance is verified for the current head, and no tester evidence exists for that head yet | Awaiting independent acceptance |
+| `review` | Otherwise, including tester pass, disabled tester, or legacy records without structured evidence | Awaiting superagent review |
+
+The latest **accepted** host acceptance record (not a rejected ready claim) supplies the current head and pull request number. A review older than the latest `ready` Report, or for another head, no longer describes the current submission: a Worker that reports `ready` again returns to `acceptance` or `review`.
+
+`revision` means the superagent has sent findings back and the Worker is revising; `confirm` shows an approved review that has not merged yet, which in the local build/restart flow is waiting for the operator's confirmation. `acceptance-timeout` and `acceptance-failed` show a tester result that the superagent still needs to return to the Worker. These phases describe the same `review` stage: they never count as needing a person in the Briefing.
+
 An `idle` Ticket has finished its turn without an outstanding question. A Trigger on a subscribed Thread can continue it.
 
 ## The Executor
