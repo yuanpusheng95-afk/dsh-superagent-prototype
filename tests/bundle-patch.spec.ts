@@ -33,10 +33,20 @@ it('includes the Worker Workspace grouping component enabled by default in the u
   expect(row?.disabled).toBeFalsy()
 })
 
+it('includes the Gitee and GitLab Source components enabled by default in the umbrella bundle', async () => {
+  const rows = await patched()
+  for (const [id, name] of [['dsh-superagent-gitee', 'dsh-superagent-gitee-watch'], ['dsh-superagent-gitlab', 'dsh-superagent-gitlab-watch']] as const) {
+    const row = rows.find(row => row.id === id)
+    expect(row).toMatchObject({ name })
+    expect(row?.disabled).toBeFalsy()
+  }
+})
+
 it('defines the worker preset Executor Sessions run under, with a shell that moves long commands to the background', async () => {
   const rows = await patched()
-  expect(rows.map(row => row.id)).toEqual(['dsh-superagent', 'dsh-superagent-github', 'dsh-superagent-feishu', 'dsh-superagent-nightly',
-    'dsh-superagent-github-pr-watch', 'dsh-superagent-client', 'dsh-superagent-review', 'dsh-superagent-merge', 'dsh-superagent-tester', 'dsh-superagent-worker-workspace',
+  expect(rows.map(row => row.id)).toEqual(['dsh-superagent', 'dsh-superagent-github', 'dsh-superagent-gitee', 'dsh-superagent-gitlab',
+    'dsh-superagent-feishu', 'dsh-superagent-nightly', 'dsh-superagent-github-pr-watch', 'dsh-superagent-client', 'dsh-superagent-review',
+    'dsh-superagent-merge', 'dsh-superagent-tester', 'dsh-superagent-worker-workspace',
     'dsh-superagent-worker-preset', 'dsh-superagent-tester-preset', 'dsh-superagent-router-preset'])
   const preset = presetOf(rows, WORKER_PRESET)
   expect(preset.id).toBe(WORKER_PRESET)

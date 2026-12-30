@@ -55,6 +55,8 @@
     "dsh-superagent-github-pr-watch": "file:packages/dsh-superagent-github-pr-watch",
     "dsh-superagent-client": "file:packages/dsh-superagent-client",
     "dsh-superagent-github-watch": "file:packages/dsh-superagent-github-watch",
+    "dsh-superagent-gitee-watch": "file:packages/dsh-superagent-gitee-watch",
+    "dsh-superagent-gitlab-watch": "file:packages/dsh-superagent-gitlab-watch",
     "dsh-superagent-feishu-watch": "file:packages/dsh-superagent-feishu-watch",
     "dsh-superagent-merge": "file:packages/dsh-superagent-merge",
     "dsh-superagent-worker-workspace": "file:packages/dsh-superagent-worker-workspace",

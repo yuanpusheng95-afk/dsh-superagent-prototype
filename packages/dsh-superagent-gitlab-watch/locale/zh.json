@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "GitLab 来源",
+    "description": "接收配置项目的 GitLab Issue、Merge Request、评论和 @ 智能体的消息。"
+  }
+}

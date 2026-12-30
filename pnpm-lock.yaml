@@ -14,12 +14,18 @@ importers:
       dsh-superagent-feishu-watch:
         specifier: file:packages/dsh-superagent-feishu-watch
         version: file:packages/dsh-superagent-feishu-watch
+      dsh-superagent-gitee-watch:
+        specifier: file:packages/dsh-superagent-gitee-watch
+        version: file:packages/dsh-superagent-gitee-watch
       dsh-superagent-github-pr-watch:
         specifier: file:packages/dsh-superagent-github-pr-watch
         version: file:packages/dsh-superagent-github-pr-watch
       dsh-superagent-github-watch:
         specifier: file:packages/dsh-superagent-github-watch
         version: file:packages/dsh-superagent-github-watch
+      dsh-superagent-gitlab-watch:
+        specifier: file:packages/dsh-superagent-gitlab-watch
+        version: file:packages/dsh-superagent-gitlab-watch
       dsh-superagent-merge:
         specifier: file:packages/dsh-superagent-merge
         version: file:packages/dsh-superagent-merge
@@ -1246,12 +1252,20 @@ packages:
     resolution: {directory: packages/dsh-superagent-feishu-watch, type: directory}
     engines: {dsh: ^0.4.0-rc.1}
 
+  dsh-superagent-gitee-watch@file:packages/dsh-superagent-gitee-watch:
+    resolution: {directory: packages/dsh-superagent-gitee-watch, type: directory}
+    engines: {dsh: ^0.4.0-rc.1}
+
   dsh-superagent-github-pr-watch@file:packages/dsh-superagent-github-pr-watch:
     resolution: {directory: packages/dsh-superagent-github-pr-watch, type: directory}
     engines: {dsh: ^0.4.0-rc.1}
 
   dsh-superagent-github-watch@file:packages/dsh-superagent-github-watch:
     resolution: {directory: packages/dsh-superagent-github-watch, type: directory}
+    engines: {dsh: ^0.4.0-rc.1}
+
+  dsh-superagent-gitlab-watch@file:packages/dsh-superagent-gitlab-watch:
+    resolution: {directory: packages/dsh-superagent-gitlab-watch, type: directory}
     engines: {dsh: ^0.4.0-rc.1}
 
   dsh-superagent-merge@file:packages/dsh-superagent-merge:
@@ -2969,9 +2983,13 @@ snapshots:
 
   dsh-superagent-feishu-watch@file:packages/dsh-superagent-feishu-watch: {}
 
+  dsh-superagent-gitee-watch@file:packages/dsh-superagent-gitee-watch: {}
+
   dsh-superagent-github-pr-watch@file:packages/dsh-superagent-github-pr-watch: {}
 
   dsh-superagent-github-watch@file:packages/dsh-superagent-github-watch: {}
+
+  dsh-superagent-gitlab-watch@file:packages/dsh-superagent-gitlab-watch: {}
 
   dsh-superagent-merge@file:packages/dsh-superagent-merge: {}
 

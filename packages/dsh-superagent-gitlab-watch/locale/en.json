@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "GitLab Source",
+    "description": "Receives GitLab Issues, merge requests, comments and mentions for the configured project."
+  }
+}

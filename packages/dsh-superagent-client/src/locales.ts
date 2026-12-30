@@ -32,8 +32,12 @@ const TEXT = {
   'source.feishu': ['飞书', 'Feishu'],
   'source.github': ['GitHub', 'GitHub'],
   'source.github-issue': ['GitHub Issue', 'GitHub Issue'],
+  'source.gitee': ['Gitee', 'Gitee'],
+  'source.gitlab': ['GitLab', 'GitLab'],
   'health.github': ['GitHub 来源', 'GitHub Source'],
   'health.feishu': ['飞书来源', 'Feishu Source'],
+  'health.gitee': ['Gitee 来源', 'Gitee Source'],
+  'health.gitlab': ['GitLab 来源', 'GitLab Source'],
   'health.history': ['飞书补收', 'Feishu recovery'],
   'health.runtime': ['dsh-superagent', 'dsh-superagent'],
   'health.models': ['模型服务', 'Model service'],
@@ -914,6 +918,7 @@ const TEXT = {
   'healthCode.sourceOff': ['已关闭', HEALTH_TEXT.sourceOff],
   'healthCode.feishuCliUnset': ['来源已打开，还没有设置机器人的 lark-cli', HEALTH_TEXT.feishuCliUnset],
   'healthCode.feishuBotMissing': ['等待飞书机器人', HEALTH_TEXT.feishuBotMissing],
+  'healthCode.configMissing': ['来源已打开，必需设置还没有填完', HEALTH_TEXT.configMissing],
   'healthCode.pollFailures': ['连续 {count} 次轮询失败，最近一次：{error}', HEALTH_TEXT.pollFailures],
 
   // Duty Desk: the attention-first daily surface and its read-only views.
