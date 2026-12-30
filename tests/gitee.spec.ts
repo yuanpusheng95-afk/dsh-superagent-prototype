@@ -217,10 +217,10 @@ describe('gitee source', () => {
       })
       expect(await g.pollGiteeRound(h.ctx)).toBe(60)
       const commentRequests = calls.filter(call => call.url.pathname.endsWith('/issues/I8ABC/comments'))
-      expect(commentRequests.length).toBe(2)
+      expect(commentRequests.length).toBe(22)
       expect(commentRequests.every(call => call.url.searchParams.get('order') === 'desc'
         && call.url.searchParams.get('sort') === null && call.url.searchParams.get('direction') === null)).toBe(true)
-      expect(commentRequests.map(call => call.url.searchParams.get('page'))).toEqual(['1', '2'])
+      expect(commentRequests.map(call => call.url.searchParams.get('page'))).toEqual(Array.from({ length: 22 }, (_, index) => String(index + 1)))
       expect(h.receive.mock.calls.map(([trigger]) => trigger.text)).toEqual(['newest @agent-bot'])
       expect(h.health.gitee).toMatchObject({ state: 'ready', detail: '1 new events; next poll ≥ 60s' })
       expect(Date.parse(h.store.get(KV.gitee.cursor) ?? '')).toBeGreaterThan(Date.parse('2026-12-30T07:00:00Z'))
@@ -268,12 +268,104 @@ describe('gitee source', () => {
       })
       await g.pollGiteeRound(h.ctx)
       const commentRequests = calls.filter(call => call.url.pathname.endsWith('/issues/I8ABC/comments'))
-      expect(commentRequests.length).toBe(2)
+      expect(commentRequests.length).toBe(22)
       expect(commentRequests.every(call => call.url.searchParams.get('order') === 'desc'
         && call.url.searchParams.get('sort') === null && call.url.searchParams.get('direction') === null)).toBe(true)
+      expect(commentRequests.map(call => call.url.searchParams.get('page'))).toEqual(Array.from({ length: 22 }, (_, index) => String(index + 1)))
       expect(h.receive.mock.calls).toHaveLength(105)
       expect(h.store.threads.get('gitee:issue:I8ABC')?.meta.pollError).toBeUndefined()
     } finally { h.close() }
+  })
+
+  it('keeps renamed or case-different Gitee Issue URLs aligned between Triggers and thread context', async () => {
+    const g = await load()
+    vi.stubEnv('GITEE_TOKEN', 'gitee-secret')
+    const canonical = 'https://gitee.com/chinabugotech/HuTool/issues/IL022U'
+    const config = g.GiteeConfigSchema.parse({ repository: 'dromara/hutool' })
+    const h = forgeHost(g.giteeKind, config)
+    try {
+      h.store.set(KV.gitee.cursor, '2026-12-30T07:00:00.000Z')
+      const issueData = issue({ number: 'IL022U', title: 'Canonical issue', body: 'please @agent-bot look', html_url: canonical,
+        created_at: '2026-12-30T07:01:00Z', updated_at: '2026-12-30T07:02:00Z' })
+      const noteData = comment({ id: 77, body: '@agent-bot comment', html_url: undefined, user: { login: 'bob' },
+        created_at: '2026-12-30T07:02:00Z', updated_at: '2026-12-30T07:02:00Z' })
+      stubFetch(({ url }) => {
+        if (url.pathname === '/api/v5/user') return { login: 'agent-bot' }
+        if (url.pathname === '/api/v5/repos/dromara/hutool/issues') return [issueData]
+        if (url.pathname === '/api/v5/repos/dromara/hutool/issues/IL022U') return issueData
+        if (url.pathname === '/api/v5/repos/dromara/hutool/issues/IL022U/comments') {
+          const page = Number(url.searchParams.get('page') ?? '1')
+          return page === 1 ? [noteData] : [comment({ id: 78, body: 'page two', html_url: undefined, user: { login: 'bob' },
+            created_at: '2026-12-30T07:03:00Z', updated_at: '2026-12-30T07:03:00Z' })]
+        }
+        return []
+      })
+      await g.pollGiteeRound(h.ctx)
+      const triggers = h.receive.mock.calls.map(([trigger]) => trigger)
+      expect(triggers.map(trigger => trigger.url)).toEqual([canonical, `${canonical}#note_77`])
+      const noteTrigger = triggers[1]!
+      const context = await g.giteeThreadContext.read(h.commands, noteTrigger, 'thread', undefined, config)
+      expect(context.messages.map(message => message.id)).toEqual([canonical, `${canonical}#note_77`])
+      expect(context.messages.map(message => message.id)).toContain(g.giteeThreadContext.messageId(noteTrigger))
+      const second = await g.giteeThreadContext.read(h.commands, noteTrigger, 'thread', '2', config)
+      expect(second.messages.map(message => message.id)).toEqual([`${canonical}#note_78`])
+    } finally { h.close() }
+  })
+
+  it('emits an edited older Gitee Issue comment from a later created_at page and on subscribed Threads', async () => {
+    const g = await load()
+    vi.stubEnv('GITEE_TOKEN', 'gitee-secret')
+    const config = g.GiteeConfigSchema.parse({ repository: 'acme/widgets' })
+    const pageOne = Array.from({ length: 100 }, (_, index) => {
+      const at = new Date(Date.parse('2026-12-30T06:59:59Z') - index * 1000).toISOString()
+      return comment({ id: 1000 + index, body: `recent unedited ${index}`, created_at: at, updated_at: at, user: { login: 'bob' }, html_url: undefined })
+    })
+    const pageTwo = [
+      comment({ id: 500, body: 'old edited @agent-bot', created_at: '2025-01-01T00:00:00Z', updated_at: '2026-12-30T07:05:00Z',
+        user: { login: 'bob' }, html_url: undefined }),
+      comment({ id: 501, body: 'old unedited', created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z',
+        user: { login: 'bob' }, html_url: undefined }),
+    ]
+    const pages = (url: URL) => {
+      const page = Number(url.searchParams.get('page') ?? '1')
+      return page === 1 ? pageOne : page === 2 ? pageTwo : []
+    }
+    const editedId = key('gitee-comment', 'acme/widgets', 'issue', 'IEDIT', '500', '2026-12-30T07:05:00Z')
+    const h = forgeHost(g.giteeKind, config)
+    try {
+      h.store.set(KV.gitee.cursor, '2026-12-30T07:00:00.000Z')
+      stubFetch(({ url }) => {
+        if (url.pathname === '/api/v5/user') return { login: 'agent-bot' }
+        if (url.pathname === '/api/v5/repos/acme/widgets/issues') return [
+          issue({ number: 'IEDIT', title: 'Edited old comment', body: 'tracking', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-12-30T07:05:00Z' }),
+        ]
+        if (url.pathname === '/api/v5/repos/acme/widgets/issues/IEDIT/comments') return pages(url)
+        return []
+      })
+      await g.pollGiteeRound(h.ctx)
+      expect(h.receive.mock.calls.map(([trigger]) => trigger.id)).toEqual([editedId])
+      expect(h.receive.mock.calls[0]![0]).toMatchObject({ text: 'old edited @agent-bot', addressed: 'mention' })
+      expect(h.health.gitee).toMatchObject({ state: 'ready', detail: '1 new events; next poll ≥ 60s' })
+      expect(Date.parse(h.store.get(KV.gitee.cursor) ?? '')).toBeGreaterThan(Date.parse('2026-12-30T07:00:00Z'))
+    } finally { h.close() }
+
+    const threadHost = forgeHost(g.giteeKind, config)
+    try {
+      threadHost.receive.mockClear()
+      threadHost.store.set(KV.gitee.cursor, '2026-12-30T07:00:00.000Z')
+      threadHost.store.threads.save({ key: 'gitee:issue:IEDIT', ref: { source: 'gitee', id: 'issue:IEDIT' }, createdAt: '2026-12-30T07:00:00Z',
+        subscriptions: ['t1'], correlated: [], pending: [], meta: { number: 'IEDIT', url: 'https://gitee.com/acme/widgets/issues/IEDIT', isPr: false } })
+      const { calls } = stubFetch(({ url }) => {
+        if (url.pathname === '/api/v5/user') return { login: 'agent-bot' }
+        if (url.pathname === '/api/v5/repos/acme/widgets/issues/IEDIT/comments') return pages(url)
+        return []
+      })
+      await g.pollGiteeRound(threadHost.ctx)
+      expect(calls.filter(call => call.url.pathname.endsWith('/issues/IEDIT/comments')).map(call => call.url.searchParams.get('page')))
+        .toEqual(['1', '2'])
+      expect(threadHost.receive.mock.calls.map(([trigger]) => trigger.id)).toEqual([editedId])
+      expect(threadHost.store.threads.get('gitee:issue:IEDIT')?.meta.pollError).toBeUndefined()
+    } finally { threadHost.close() }
   })
 
   it('finds Gitee reply markers newest-first on both Issue and PR endpoints', async () => {

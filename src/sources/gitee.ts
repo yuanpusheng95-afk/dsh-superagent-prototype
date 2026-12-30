@@ -165,6 +165,32 @@ export function giteeApi(config: Pick<GiteeConfig, 'host'>, token: string, optio
 }
 const triggerKind = (trigger: Trigger): GiteeTargetKind => trigger.meta.target === 'pull' || trigger.meta.kind === 'pull' ? 'pull' : 'issue'
 const commentTime = (comment: GiteeComment): string | null | undefined => comment.updated_at ?? comment.created_at
+const MAX_ISSUE_COMMENT_PAGES = 100
+/**
+ * Issue comments only support `order=desc`, which Gitee sorts by `created_at` rather than `updated_at`. An edited
+ * older comment therefore stays on a later page with a newer `updated_at`; scan to the end of the pagination and filter
+ * locally instead of early-stopping on timestamps that are not monotonic in the API's order.
+ */
+async function listGiteeIssueComments(api: ForgeApi, path: string, since: string, signal?: AbortSignal, tally?: Tally): Promise<GiteeComment[]> {
+  const sinceMs = Date.parse(since)
+  const items: GiteeComment[] = []
+  const seen = new Set<string>()
+  for (let page = 1; page <= MAX_ISSUE_COMMENT_PAGES; page++) {
+    const listed = await api.request(z.array(z.unknown()), 'GET', path, {
+      query: { per_page: 100, page, ...commentQuery('issue') }, ...(signal ? { signal } : {}) })
+    if (!listed.length) return items
+    for (const comment of validItems(GiteeCommentSchema, listed, tally)) {
+      const at = Date.parse(commentTime(comment) ?? '')
+      if (Number.isFinite(at) && at < sinceMs) continue
+      const id = String(comment.id)
+      if (seen.has(id)) continue
+      seen.add(id)
+      items.push(comment)
+    }
+    if (listed.length < 100) return items
+  }
+  throw new Error(`More than ${MAX_ISSUE_COMMENT_PAGES} pages of Gitee Issue comments on ${path}; increase polling frequency`)
+}
 const commentMessage = (comment: GiteeComment, parentUrl: string): ContextMessage => {
   const user = userOf(comment.user)
   const url = comment.html_url ?? `${parentUrl}#note_${String(comment.id)}`
@@ -173,22 +199,25 @@ const commentMessage = (comment: GiteeComment, parentUrl: string): ContextMessag
     ...(user.bot ? { bot: true as const } : {}), url,
     ...(comment.path ? { path: comment.path, ...(line != null ? { line } : {}) } : {}) }
 }
-async function giteeConversationPage(api: ForgeApi, config: GiteeConfig, kind: GiteeTargetKind, number: string, page: number) {
+async function giteeConversationPage(api: ForgeApi, config: GiteeConfig, kind: GiteeTargetKind, number: string, page: number, parentHint?: string) {
   const messages: ContextMessage[] = []
-  if (page === 1) {
+  let parentUrl = parentHint
+  if (page === 1 || !parentUrl) {
     const path = itemPath(config.repository, kind, number)
     const item: GiteeIssue | GiteePull = kind === 'issue'
       ? await api.request(GiteeIssueSchema, 'GET', path)
       : await api.request(GiteePullSchema, 'GET', path)
-    const user = userOf(item.user)
-    const url = item.html_url ?? giteePageUrl(config.host, config.repository, kind, number)
-    messages.push({ id: url, from: user.login, at: issueTime(item), text: `${item.title ?? ''}\n\n${item.body ?? ''}`.trim(),
-      ...(user.bot ? { bot: true as const } : {}), url })
+    parentUrl ??= item.html_url ?? giteePageUrl(config.host, config.repository, kind, number)
+    if (page === 1) {
+      const user = userOf(item.user)
+      messages.push({ id: parentUrl, from: user.login, at: issueTime(item), text: `${item.title ?? ''}\n\n${item.body ?? ''}`.trim(),
+        ...(user.bot ? { bot: true as const } : {}), url: parentUrl })
+    }
   }
+  const baseUrl = parentUrl ?? giteePageUrl(config.host, config.repository, kind, number)
   const listed = await api.request(z.array(z.unknown()), 'GET', commentsPath(config.repository, kind, number), { query: { per_page: 100, page } })
-  const parentUrl = giteePageUrl(config.host, config.repository, kind, number)
   const comments = validItems(GiteeCommentSchema, listed).sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''))
-  messages.push(...comments.map(comment => commentMessage(comment, parentUrl)))
+  messages.push(...comments.map(comment => commentMessage(comment, baseUrl)))
   return { messages, ...(listed.length === 100 ? { next: String(page + 1) } : {}) }
 }
 /** Thread context reader for Gitee Issues and pull requests: the description followed by comment pages. */
@@ -202,7 +231,8 @@ export const giteeThreadContext: ThreadContext<GiteeConfig> = {
     if (!number) throw new Error('Gitee trigger has no Issue or pull request number')
     const page = Number(cursor ?? '1')
     if (!Number.isInteger(page) || page < 1) throw new Error('Invalid Gitee thread page cursor')
-    const listed = await giteeConversationPage(giteeApi(config, token), config, triggerKind(trigger), number, page)
+    const parentHint = trigger.url ? trigger.url.split('#')[0] : undefined
+    const listed = await giteeConversationPage(giteeApi(config, token), config, triggerKind(trigger), number, page, parentHint)
     const messages = part === 'thread' ? listed.messages : page === 1 ? listed.messages.slice(0, 1) : []
     const next = part === 'thread' ? listed.next : undefined
     const status = part === 'root' ? 'thread_root' : part === 'parent' ? 'thread_parent' : undefined
@@ -353,9 +383,12 @@ async function emit(ctx: SourceContext, round: GiteeRound, trigger: Trigger): Pr
 }
 async function pollItemComments(ctx: SourceContext, round: GiteeRound, kind: GiteeTargetKind, number: string, parentUrl: string): Promise<void> {
   try {
-    const comments = await listSince(round.api, GiteeCommentSchema, {
-      path: commentsPath(round.config.repository, kind, number), since: round.since, updatedAt: commentTime, query: commentQuery(kind),
-      ...(round.signal ? { signal: round.signal } : {}), tally: round.tally })
+    const path = commentsPath(round.config.repository, kind, number)
+    const comments = kind === 'issue'
+      ? await listGiteeIssueComments(round.api, path, round.since, round.signal, round.tally)
+      : await listSince(round.api, GiteeCommentSchema, {
+        path, since: round.since, updatedAt: commentTime, query: commentQuery(kind),
+        ...(round.signal ? { signal: round.signal } : {}), tally: round.tally })
     comments.sort((a, b) => (a.created_at ?? a.updated_at ?? '').localeCompare(b.created_at ?? b.updated_at ?? ''))
     for (const comment of comments) {
       if (stopped(ctx, round)) throw new Error('The Gitee Source stopped during the poll')
@@ -412,9 +445,12 @@ async function pollThread(ctx: SourceContext, round: GiteeRound, thread: Thread)
   const since = ctx.state.get(checkpoint) ?? (thread.createdAt || round.started)
   const url = typeof thread.meta.url === 'string' && thread.meta.url ? thread.meta.url
     : giteePageUrl(round.ref.host, round.config.repository, kind, number)
-  const comments = await listSince(round.api, GiteeCommentSchema, {
-    path: commentsPath(round.config.repository, kind, number), since, updatedAt: commentTime, query: commentQuery(kind),
-    ...(round.signal ? { signal: round.signal } : {}), tally: round.tally })
+  const path = commentsPath(round.config.repository, kind, number)
+  const comments = kind === 'issue'
+    ? await listGiteeIssueComments(round.api, path, since, round.signal, round.tally)
+    : await listSince(round.api, GiteeCommentSchema, {
+      path, since, updatedAt: commentTime, query: commentQuery(kind),
+      ...(round.signal ? { signal: round.signal } : {}), tally: round.tally })
   comments.sort((a, b) => (a.created_at ?? a.updated_at ?? '').localeCompare(b.created_at ?? b.updated_at ?? ''))
   for (const comment of comments) {
     if (stopped(ctx, round)) throw new Error('The Gitee Source stopped during the poll')
