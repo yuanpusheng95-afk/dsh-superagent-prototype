@@ -72,3 +72,12 @@ The result manifest records `head`, `expectedHead`, `worktreeDirty`, and a `veri
 The schema, Coding lane manifest, isolated DSH Web UI smoke harness, the plan-selective `web-ui-smoke` Environment Pack gate and the Computer Use `desktop-smoke` tester layer are implemented. The browser gate is active in the Environment Pack: Host acceptance runs it only when the Verification Plan selects the layer from the change set, and skips it otherwise with an explicit gate message; the harness can also be run directly with `pnpm test:e2e:web`. For desktop/runtime changes the independent Tester must invoke `cua_run_code` on the currently packaged DSH Desktop window and record AX markers, Environment Pack status, screenshot and restoration before it can pass. The live-GitHub recipe remains `planned`; no planned layer is silently treated as passed.
 
 A gate command that does not apply to a change set ends its stdout with a structured marker such as `DSH_GATE_RESULT {"status":"skipped","reason":"web-ui-smoke is not selected for this change set"}`. Host acceptance records that gate as `skipped` with `skipReason` instead of `passed` or `failed`: it does not reject the ready claim, and review/merge accepts it as coverage for the current Environment Pack gate while the Ticket view and effectiveness metrics display it separately from passed and failed gates. An explicit marker on a non-zero exit remains a failure.
+
+## Reading skipped gates in the Briefing and Ticket dossier
+
+A gate that exits 0 after reporting `DSH_GATE_RESULT {"status":"skipped","reason":"..."}` is recorded as `skipped`, not `passed` or `failed`, with its skip reason stored as `skipReason`.
+
+- **Briefing**: The decision brief's **Verified** fact shows the passed gate count and appends a separate skipped count when the latest host acceptance is verified with skipped gates. In **Effectiveness**, the **Gates** metric lists passed, failed and skipped counts separately.
+- **Ticket dossier**: Under **Host acceptance evidence**, a skipped gate shows the status `skipped` with a dash (`–`) instead of a pass or fail mark, and its skip reason appears in the gate's output area.
+
+Review and merge still require a verified host acceptance for the exact head. A skipped gate counts only for the applicable Environment Pack gate that produced it (matching gate id and command), not for any other gate; a marker on a non-zero exit remains a failure.
