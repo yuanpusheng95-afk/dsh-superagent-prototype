@@ -230,7 +230,7 @@ async function main() {
     }
     const patchPath = join(profile, 'cordis.patch.yml')
     let patch = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : '[]\n'
-    if (!patch.includes('\n- id: dsh-superagent\n')) patch += `\n- id: dsh-superagent\n  config:\n    stateDir: ${stateDir}\n  disabled: false\n- id: dsh-superagent-github\n  disabled: true\n- id: dsh-superagent-feishu\n  disabled: true\n`
+    if (!patch.includes('\n- id: dsh-superagent\n')) patch += `\n- id: dsh-superagent\n  config:\n    stateDir: ${stateDir}\n  disabled: false\n- id: dsh-superagent-github\n  disabled: true\n- id: dsh-superagent-feishu\n  disabled: true\n- id: dsh-superagent-codeup\n  disabled: true\n`
     writeFileSync(patchPath, patch)
 
     const started = await startServer({ dshHome, env: { ...env, DSH_PROFILE_DIR: profile } })
