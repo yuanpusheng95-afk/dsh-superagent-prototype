@@ -109,14 +109,16 @@ function runtimeHealth(host: ViewHost, health: HealthMap, setup: SetupState, acc
     items.push({ kind: 'source-error', tone: 'error', source: { id: source.id, title: source.title,
       health: source.health.filter(part => part.state === 'error'), ...source.problem ? { problem: source.problem } : {} } })
   }
-  for (const run of nightly?.runs ?? []) {
-    if (run.startedAt < since) continue
-    const base = { startedAt: run.startedAt, ...run.date ? { date: run.date } : {} }
-    if (!run.ok) items.push({ kind: 'nightly-failed', tone: 'error', run: { ...base, ...run.error ? { error: run.error } : {} } })
-    else if (run.publication && !run.publication.ok) items.push({ kind: 'nightly-unpublished', tone: 'warning',
-      run: { ...base, ...run.publication.error ? { error: run.publication.error } : {} } })
+  // `readNightlyView` returns runs newest first: only the latest run is current state, so a later success clears earlier
+  // failure/unpublished alerts while a still-failing latest run stays visible.
+  const latestNightly = nightly?.runs[0]
+  if (latestNightly && latestNightly.startedAt >= since) {
+    const base = { startedAt: latestNightly.startedAt, ...latestNightly.date ? { date: latestNightly.date } : {} }
+    if (!latestNightly.ok) items.push({ kind: 'nightly-failed', tone: 'error', run: { ...base, ...latestNightly.error ? { error: latestNightly.error } : {} } })
+    else if (latestNightly.publication && !latestNightly.publication.ok) items.push({ kind: 'nightly-unpublished', tone: 'warning',
+      run: { ...base, ...latestNightly.publication.error ? { error: latestNightly.publication.error } : {} } })
   }
-  // Errors before warnings; a stable sort keeps Ticket order (newest first) and Nightly order (newest first) within a kind.
+  // Errors before warnings; a stable sort keeps Ticket order (newest first) within a kind.
   return items.sort((a, b) => a.tone === b.tone ? HEALTH_ORDER[a.kind] - HEALTH_ORDER[b.kind] : a.tone === 'error' ? -1 : 1)
 }
 

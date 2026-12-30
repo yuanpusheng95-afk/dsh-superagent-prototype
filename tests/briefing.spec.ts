@@ -98,14 +98,57 @@ it('surfaces real stalled, review, gate, Source and Nightly problems while keepi
     health: [{ name: 'feishu', state: 'error', detail: 'socket closed' }] } })
   expect(view.health.filter(item => item.kind === 'nightly-failed')).toEqual([{ kind: 'nightly-failed', tone: 'error',
     run: { startedAt: expect.any(String), date: at(2 * HOUR).slice(0, 10), error: 'nightly review failed' } }])
-  expect(view.health.filter(item => item.kind === 'nightly-unpublished')).toEqual([{ kind: 'nightly-unpublished', tone: 'warning',
-    run: { startedAt: expect.any(String), date: at(DAY + HOUR).slice(0, 10), error: 'git push timed out' } }])
+  // The newer failed run supersedes the older unpublished run; only the latest Nightly run is current health.
+  expect(view.health.filter(item => item.kind === 'nightly-unpublished')).toEqual([])
   // Fixed gates, ended Tickets and old Nightly failures do not linger in the health list.
   expect(view.health.filter(item => 'ticket' in item).map(item => item.ticket.id).sort())
     .toEqual(['blocked', 'delivery', 'failed', 'rejected', 'review'])
   // Errors come before warnings, so the most severe problems render first.
   expect(view.health.map(item => item.tone)).toEqual([...Array(view.health.filter(item => item.tone === 'error').length).fill('error'),
     ...Array(view.health.filter(item => item.tone === 'warning').length).fill('warning')])
+})
+
+it('clears older Nightly failures and unpublished warnings after a later successful run while surfacing a still-failing latest run', () => {
+  const now = Date.parse('2026-12-29T12:00:00.000Z')
+  const nightly = join(directory, 'nightly'); mkdirSync(nightly)
+  const run = (startedAt: string, ok: boolean, extra: Record<string, unknown> = {}) => ({ startedAt, finishedAt: startedAt, ok, stages: [], ...extra })
+  const writeRuns = (runs: ReturnType<typeof run>[]) => writeFileSync(join(nightly, 'nightly-runs.jsonl'),
+    runs.map(item => JSON.stringify(item)).join('\n') + '\n')
+  const nightlyHealth = () => overview(host(), {}, 'v1', LOAD, undefined, { stateDir: directory, now: () => now })
+    .health.filter(item => item.kind === 'nightly-failed' || item.kind === 'nightly-unpublished')
+  // The reported case: the 2026-12-26 failure was followed by successful runs on 12-27, 12-28 and 12-29.
+  writeRuns([
+    run('2026-12-25T20:17:17.833Z', false, { date: '2026-12-26', error: 'DSH nightly Session did not finish within 180s' }),
+    run('2026-12-26T20:05:47.394Z', true, { date: '2026-12-27' }),
+    run('2026-12-27T20:32:48.752Z', true, { date: '2026-12-28' }),
+    run('2026-12-28T19:47:59.494Z', true, { date: '2026-12-29' }),
+  ])
+  expect(nightlyHealth()).toEqual([])
+  // A later successful run also clears an earlier unpublished warning.
+  writeRuns([
+    run('2026-12-26T20:05:47.394Z', true, { date: '2026-12-27', publication: { ok: false, error: 'git push timed out' } }),
+    run('2026-12-27T20:32:48.752Z', true, { date: '2026-12-28', publication: { ok: true } }),
+  ])
+  expect(nightlyHealth()).toEqual([])
+  // A later run clears an earlier failure; if the latest run could not publish, only that warning remains.
+  writeRuns([
+    run('2026-12-26T20:05:47.394Z', false, { date: '2026-12-27', error: 'nightly review failed' }),
+    run('2026-12-27T20:32:48.752Z', true, { date: '2026-12-28', publication: { ok: false, error: 'git push timed out' } }),
+  ])
+  expect(nightlyHealth()).toEqual([{ kind: 'nightly-unpublished', tone: 'warning',
+    run: { startedAt: '2026-12-27T20:32:48.752Z', date: '2026-12-28', error: 'git push timed out' } }])
+  // A still-failing latest run stays visible after earlier successes and failures, showing the latest failure only.
+  writeRuns([
+    run('2026-12-25T20:17:17.833Z', true, { date: '2026-12-26', publication: { ok: true } }),
+    run('2026-12-26T20:05:47.394Z', false, { date: '2026-12-27', error: 'first failure' }),
+    run('2026-12-27T20:32:48.752Z', false, { date: '2026-12-28', error: 'earlier failure' }),
+    run('2026-12-28T19:47:59.494Z', false, { date: '2026-12-29', error: 'DSH nightly Session did not finish within 180s' }),
+  ])
+  expect(nightlyHealth()).toEqual([{ kind: 'nightly-failed', tone: 'error',
+    run: { startedAt: '2026-12-28T19:47:59.494Z', date: '2026-12-29', error: 'DSH nightly Session did not finish within 180s' } }])
+  // A latest failure older than the seven-day window is still ignored.
+  writeRuns([run('2026-12-19T20:00:00.000Z', false, { date: '2026-12-20', error: 'old failure' })])
+  expect(nightlyHealth()).toEqual([])
 })
 
 it('keeps the runtime health list empty when nothing needs attention', () => {
