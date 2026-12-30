@@ -8,7 +8,7 @@ import { runFeishu } from '../src/sources/feishu-loops.ts'
 import { commentTrigger, githubAddress, githubChannel, issueTrigger, type GithubComment, type GithubIssue } from '../src/sources/github-trigger.ts'
 import { claimPull, observePull, pullEndNotices, pullOf, ticketBranch, type Pull } from '../src/sources/github-pull.ts'
 import { ciCounts, ciFact, ciSummary } from '../src/sources/github-read.ts'
-import { apply as applyGithub, githubKind, pollFailure, pollRound } from '../src/sources/github.ts'
+import { apply as applyGithub, GITHUB_POLL_ROUND_TIMEOUT_MS, GITHUB_WATCH_RESTART_DELAY_MS, githubKind, pollFailure, pollRound } from '../src/sources/github.ts'
 import { pollThreads as pollGithubThreads } from '../src/sources/github.ts'
 import { SourceRegistry } from '../src/sources/registry.ts'
 import { cursorAt, POLL_HORIZON_MS } from '../src/sources/poll.ts'
@@ -825,6 +825,64 @@ describe('github source', () => {
     await vi.waitFor(() => expect(value.health.github).toMatchObject({ state: 'error', detail: expect.stringContaining('lock held') }))
     for (const dispose of disposers) await dispose()
     value.store.close()
+  })
+  it('keeps watching while setup is pending and starts polling after it becomes configured', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let configured = false
+      let calls = 0
+      const run = vi.spyOn(Commands.prototype, 'run').mockImplementation(async (_program, args) => {
+        calls++
+        return args[1]?.includes('/notifications?') ? 'HTTP/2.0 200 OK\r\n\r\n[]' : JSON.stringify(args.includes('--slurp') ? [[]] : [])
+      })
+      const board = new HealthBoard()
+      const sources = new SourceRegistry(() => SettingsSchema.parse({ sources: { github: { enabled: true, config: {} } } }), board)
+      healthOf.set(sources, board)
+      const value = host({ sources, configured: () => configured })
+      const disposers: (() => unknown)[] = []
+      applyGithub({ orchestrator: value, effect: (effect: () => () => unknown) => { disposers.push(effect()) } } as never)
+      await vi.waitFor(() => expect(value.health.github).toMatchObject({ state: 'paused', code: 'setupPending' }))
+      expect(calls).toBe(0)
+      configured = true
+      await vi.advanceTimersByTimeAsync(GITHUB_WATCH_RESTART_DELAY_MS)
+      await vi.waitFor(() => expect(value.health.github).toMatchObject({ state: 'ready' }))
+      expect(calls).toBeGreaterThan(0)
+      for (const dispose of disposers) await dispose()
+      value.store.close()
+      run.mockRestore()
+    } finally { vi.useRealTimers() }
+  })
+  it('times out a hung polling round and automatically starts the next one', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let calls = 0
+      const run = vi.spyOn(Commands.prototype, 'run').mockImplementation(async function (this: Commands, _program, args) {
+        calls++
+        if (calls === 1) {
+          return await new Promise<never>((_, reject) => {
+            const signal = (this as unknown as { signal: AbortSignal }).signal
+            if (signal.aborted) reject(new Error('aborted'))
+            else signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+          })
+        }
+        return args[1]?.includes('/notifications?') ? 'HTTP/2.0 200 OK\r\n\r\n[]' : JSON.stringify(args.includes('--slurp') ? [[]] : [])
+      })
+      const board = new HealthBoard()
+      const sources = new SourceRegistry(() => SettingsSchema.parse({ sources: { github: { enabled: true, config: { failuresBeforeError: 1 } } } }), board)
+      healthOf.set(sources, board)
+      const value = host({ sources })
+      const disposers: (() => unknown)[] = []
+      applyGithub({ orchestrator: value, effect: (effect: () => () => unknown) => { disposers.push(effect()) } } as never)
+      await vi.waitFor(() => expect(calls).toBe(1))
+      await vi.advanceTimersByTimeAsync(GITHUB_POLL_ROUND_TIMEOUT_MS)
+      await vi.waitFor(() => expect(value.health.github).toMatchObject({ state: 'error', code: 'pollFailures' }))
+      await vi.advanceTimersByTimeAsync(60_000)
+      await vi.waitFor(() => expect(value.health.github).toMatchObject({ state: 'ready' }))
+      expect(calls).toBeGreaterThanOrEqual(2)
+      for (const dispose of disposers) await dispose()
+      value.store.close()
+      run.mockRestore()
+    } finally { vi.useRealTimers() }
   })
   /** An Issue as GitHub returns it, opened by alice. */
   const issue = (number: number, fields: Partial<GithubIssue> = {}): GithubIssue => ({ id: 1000 + number, number, title: 'Login fails',

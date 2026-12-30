@@ -255,7 +255,7 @@ function initial(): PanelServer {
   return {
     health: {}, runtimeHealth: [],
     effectiveness: { windowDays: 7, tickets: { opened: 2, merged: 1, openNow: 2 }, assignments: { total: 3, rework: 1 },
-      gates: { verified: 1, rejected: 0, passed: 4, failed: 0 }, reviews: { approved: 1, changesRequested: 0 },
+      gates: { verified: 1, rejected: 0, passed: 4, failed: 0, skipped: 0 }, reviews: { approved: 1, changesRequested: 0 },
       nightly: { reports: 1, lessons: 1, ruleCandidates: 1, gateCandidates: 0, testCandidates: 0 } },
     down: false, pending: 0, opened: [], requests: [], misuse: [], queued: new Set(), dropped: [], failing: [],
     setup: { machine: MACHINE, problem: null, feishuProblem: null,

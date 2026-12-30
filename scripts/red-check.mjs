@@ -35,7 +35,11 @@ async function main() {
   const workdir = option('--workdir'), base = option('--base'), head = option('--head')
   if (!workdir || !base || !head) throw new Error('Usage: node scripts/red-check.mjs --workdir <repo> --base <sha> --head <sha>')
   const files = testFiles(workdir, base, head)
-  if (!files.length) { console.log('red-check: no added or modified test files to verify'); return }
+  if (!files.length) {
+    console.log('red-check: no added or modified test files to verify')
+    console.log(`DSH_GATE_RESULT ${JSON.stringify({ status: 'skipped', reason: 'no added or modified test files to verify' })}`)
+    return
+  }
   const temp = mkdtempSync(join(tmpdir(), 'dsh-red-check-'))
   const baseDir = join(temp, 'base')
   let added = false
@@ -54,7 +58,11 @@ async function main() {
       writeFileSync(target, shown.stdout)
       safeFiles.push(file)
     }
-    if (!safeFiles.length) { console.log('red-check: only deleted test files changed; nothing to red-check'); return }
+    if (!safeFiles.length) {
+      console.log('red-check: only deleted test files changed; nothing to red-check')
+      console.log(`DSH_GATE_RESULT ${JSON.stringify({ status: 'skipped', reason: 'only deleted test files changed; nothing to red-check' })}`)
+      return
+    }
     const env = { ...process.env, CI: '1', PATH: `/usr/local/bin:/usr/bin:/bin:/Users/zzsy/Library/pnpm:${process.env.PATH ?? ''}` }
     delete env.GIT_CONFIG_GLOBAL
     delete env.GIT_CONFIG_NOSYSTEM

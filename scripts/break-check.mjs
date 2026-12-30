@@ -104,7 +104,11 @@ async function main() {
   const changedPaths = changed.stdout.split('\n').map(line => line.trim()).filter(Boolean)
   const tests = changedPaths.filter(path => TEST_FILE.test(path))
   const production = changedPaths.filter(path => PRODUCTION_SOURCE.test(path) && !TEST_FILE.test(path))
-  if (!tests.length || !production.length) { console.log('break-check: no changed test + production source pair to mutation-check'); return }
+  if (!tests.length || !production.length) {
+    console.log('break-check: no changed test + production source pair to mutation-check')
+    console.log(`DSH_GATE_RESULT ${JSON.stringify({ status: 'skipped', reason: 'no changed test + production source pair to mutation-check' })}`)
+    return
+  }
   const diff = git(workdir, ['diff', '--unified=0', `${base}...${head}`, '--', ...production])
   if (diff.status !== 0) throw new Error(`break-check could not read production diff: ${diff.stderr || diff.stdout}`)
   const added = addedLinesFromDiff(diff.stdout)
@@ -116,7 +120,11 @@ async function main() {
     if (source.status !== 0) continue
     for (const candidate of mutationCandidates(source.stdout, file, lines)) candidates.push({ ...candidate, file, original: source.stdout })
   }
-  if (!candidates.length) { console.log('break-check: no supported semantic operator on an added production line'); return }
+  if (!candidates.length) {
+    console.log('break-check: no supported semantic operator on an added production line')
+    console.log(`DSH_GATE_RESULT ${JSON.stringify({ status: 'skipped', reason: 'no supported semantic operator on an added production line' })}`)
+    return
+  }
   const temp = mkdtempSync(join(tmpdir(), 'dsh-break-check-'))
   const dir = join(temp, 'repo')
   let addedWorktree = false

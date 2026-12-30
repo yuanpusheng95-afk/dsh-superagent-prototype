@@ -28,7 +28,8 @@ const ticket = (id: string, fields: Partial<Ticket> = {}): Ticket => ({
   updatedAt: ago(Date.now(), HOUR), mandate, origin: { triggerId: `e-${id}`, triggerIds: [`e-${id}`] }, assignments: [], inputs: [], ...fields,
 })
 const gate = (gateId: string, status: GateEvidence['status']): GateEvidence => ({
-  gateId, name: gateId, command: 'pnpm test', status, exitCode: status === 'passed' ? 0 : 1,
+  gateId, name: gateId, command: 'pnpm test', status, exitCode: status === 'passed' || status === 'skipped' ? 0 : 1,
+  ...(status === 'skipped' ? { skipReason: 'not selected for this change' } : {}),
   startedAt: '2026-12-29T00:00:00.000Z', finishedAt: '2026-12-29T00:00:01.000Z', durationMs: 1000,
   stdoutTail: '', stderrTail: '', stdoutTruncated: false, stderrTruncated: false,
 })
@@ -169,7 +170,7 @@ it('computes recent effectiveness counts only from persisted Tickets, Assignment
   store.tickets.save(ticket('old-merged', { createdAt: at(20 * DAY), ended: { at: at(9 * DAY), by: 'executor', outcome: 'merged' } }))
   store.tickets.save(ticket('closed', { createdAt: at(2 * DAY), ended: { at: at(12 * HOUR), by: 'executor', outcome: 'closed' } }))
   store.set(KV.environment.acceptance('merged'), [acceptance('acc-1', 'merged', at(2 * DAY), 'verified',
-    [gate('lint', 'passed'), gate('test', 'passed')])])
+    [gate('lint', 'passed'), gate('test', 'passed'), gate('ui', 'skipped')])])
   store.set(KV.environment.acceptance('new-open'), [acceptance('acc-2', 'new-open', at(DAY), 'rejected',
     [gate('lint', 'failed'), gate('test', 'passed')], 'gates-failed')])
   store.set(KV.environment.acceptance('old-merged'), [acceptance('acc-old', 'old-merged', at(9 * DAY), 'verified', [gate('test', 'passed')])])
@@ -195,7 +196,7 @@ it('computes recent effectiveness counts only from persisted Tickets, Assignment
     windowDays: 7,
     tickets: { opened: 3, merged: 1, openNow: 2 },
     assignments: { total: 3, rework: 2 },
-    gates: { verified: 1, rejected: 1, passed: 3, failed: 1 },
+    gates: { verified: 1, rejected: 1, passed: 3, failed: 1, skipped: 1 },
     reviews: { approved: 1, changesRequested: 1 },
     nightly: { reports: 2, lessons: 3, ruleCandidates: 1, gateCandidates: 1, testCandidates: 2 },
   })
@@ -216,7 +217,7 @@ it('serves runtime health and effectiveness through the management GET overview 
     expect(response.status).toBe(200)
     expect(response.body.health).toEqual([{ kind: 'ticket-review', tone: 'warning', ticket: { id: 'api-1', title: 'API ticket' } }])
     expect(response.body.effectiveness).toEqual({ windowDays: 7, tickets: { opened: 1, merged: 0, openNow: 1 },
-      assignments: { total: 1, rework: 0 }, gates: { verified: 1, rejected: 0, passed: 1, failed: 0 },
+      assignments: { total: 1, rework: 0 }, gates: { verified: 1, rejected: 0, passed: 1, failed: 0, skipped: 0 },
       reviews: { approved: 1, changesRequested: 0 }, nightly: { reports: 0, lessons: 0, ruleCandidates: 0, gateCandidates: 0, testCandidates: 0 } })
   } finally { await h.stop() }
 })

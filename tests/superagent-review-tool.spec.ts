@@ -52,6 +52,34 @@ it('refuses to record a review when the head does not match verified host accept
     .rejects.toThrow('does not match the verified host acceptance head')
 })
 
+it('accepts verified host acceptance whose non-applicable gates were explicitly skipped', async () => {
+  const ticket = { id: 'ticket-1', execution: { directory: '/tmp/ticket-1' } }
+  let history: unknown[] = []
+  const store = {
+    tickets: new Map([['ticket-1', ticket]]),
+    get: (key: string) => key === 'review-record:ticket-1' ? history : undefined,
+    set: (key: string, value: unknown) => { if (key === 'review-record:ticket-1') history = value as unknown[] },
+    atomic: <T>(run: () => T) => run(),
+  }
+  const host = {
+    store,
+    acceptance: {
+      latestAcceptance: () => ({ id: 'accept-1', status: 'verified', commit: head, pullRequest: { number: 13, url: 'https://example.test/13' },
+        gates: [{ gateId: 'repo-check', status: 'passed', command: 'pnpm check' },
+          { gateId: 'web-ui-smoke', status: 'skipped', command: 'node scripts/ui-smoke-gate.mjs', skipReason: 'not selected for this change set' }] }),
+      effectiveGates: () => [{ id: 'repo-check', command: 'pnpm check' }, { id: 'web-ui-smoke', command: 'node scripts/ui-smoke-gate.mjs' }],
+    },
+    commands: {
+      api: async (_schema: unknown, path: string) => path === 'pulls/13' ? { number: 13, state: 'open', draft: false, title: 'Docs PR',
+        user: { login: 'yuanps' }, head: { sha: head }, base: { ref: 'main' } } : [],
+      deployment: { repository: 'acme/widgets', github: { login: 'yuanps' } },
+    },
+  } as unknown as MainToolsHost
+  const review = reviewTool(host, { id: 'orchestrator-main' } as Agent)
+  await expect(review.execute({ ticket_id: 'ticket-1', head, verdict: 'approve', summary: 'Docs-only change.' }, new AbortController().signal))
+    .resolves.toMatchObject({ recorded: true, verdict: 'approve' })
+})
+
 
 it('orchestrator_merge_pr refuses without an approved review for the exact head', async () => {
   const store = { tickets: new Map([['ticket-1', { id: 'ticket-1', execution: { directory: '/tmp/ticket-1' } }]]), get: () => undefined }

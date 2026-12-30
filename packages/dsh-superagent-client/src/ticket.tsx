@@ -171,10 +171,16 @@ export function TicketPage({ id }: { id: string }) {
           <Tag tone={item.status === 'verified' ? 'success' : item.status === 'rejected' ? 'danger' : 'neutral'}>{t(`envAcceptanceStatus.${item.status}`)}</Tag>
           {' '}<When at={item.finishedAt} />{item.commit && <> · <code className="dt-mono">{item.commit.slice(0, 12)}</code></>}
           <div className="dt-hint">{item.message ?? item.reason ?? ''}</div>
-          {item.gates.map(gate => <div key={gate.gateId} className="dt-hint">
-            {gate.status === 'passed' ? '✓' : '✗'} {gate.name}: {gate.status} · {gate.durationMs}ms · {gate.command}
-            {gate.status !== 'passed' && (gate.stderrTail || gate.stdoutTail) && <pre className="dt-mono" style={{ whiteSpace: 'pre-wrap' }}>{(gate.stderrTail || gate.stdoutTail).slice(-1500)}</pre>}
-          </div>)}
+          {item.gates.map(gate => {
+            const skipped = gate.status === 'skipped'
+            const mark = gate.status === 'passed' ? '✓' : skipped ? '–' : '✗'
+            const status = gate.status === 'passed' ? t('duty.gatePassed') : skipped ? t('duty.gateSkipped') : gate.status === 'failed' ? t('duty.gateFailed') : gate.status
+            return <div key={gate.gateId} className="dt-hint">
+              {mark} {gate.name}: {status} · {gate.durationMs}ms · {gate.command}
+              {skipped && gate.skipReason && <span> · {gate.skipReason}</span>}
+              {!skipped && gate.status !== 'passed' && (gate.stderrTail || gate.stdoutTail) && <pre className="dt-mono" style={{ whiteSpace: 'pre-wrap' }}>{(gate.stderrTail || gate.stdoutTail).slice(-1500)}</pre>}
+            </div>
+          })}
         </li>)}</ul>
       </Details>}
       {data.environment.length > 0 && <Details icon="settings" title={t('term.environment')}>

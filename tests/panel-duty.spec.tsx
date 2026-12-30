@@ -105,6 +105,19 @@ it('renders accepted and rejected host evidence, commit and gate receipts in the
   expect(document.querySelector('.d-evidence[data-state="rejected"]')?.textContent).toContain('exit 1')
 })
 
+it('renders a skipped host gate with its reason instead of a failure', async () => {
+  server.ticketDetails.t1 = { ...server.ticketDetails.t1!, acceptance: [{ ...evidence(), id: 'acc-skip',
+    gates: [{ ...evidence().gates[0]!, status: 'skipped', exitCode: 0, skipReason: 'web-ui-smoke is not selected for this change set' }] }] }
+  at({ page: 'dossier', id: 't1' })
+  await mount()
+  const row = document.querySelector('.d-gate-row[data-skipped="true"]')
+  expect(row).not.toBeNull()
+  expect(row?.getAttribute('data-ok')).toBe('false')
+  expect(row?.textContent).toContain('已跳过')
+  expect(row?.textContent).toContain('web-ui-smoke is not selected for this change set')
+  expect(document.querySelector('.d-gate-row[data-skipped="true"] .d-gate-status')?.textContent).toContain('已跳过')
+})
+
 it('keeps work, sources and standards on real endpoints and embeds Settings in the new shell without legacy tabs', async () => {
   at_duty()
   await mount()

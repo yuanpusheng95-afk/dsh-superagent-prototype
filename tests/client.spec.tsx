@@ -45,7 +45,7 @@ const serve = () => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
   if (path === 'overview') return Response.json({ problems: [], person: [], executor: { running: 0, queued: 0, maxWorkers: 3, idle: 0 },
     flow: { triggers: 0, filtered: 0, judged: 0, accepted: 0, evaluating: 0 }, policyVersion: 'v', health: [],
     effectiveness: { windowDays: 7, tickets: { opened: 0, merged: 0, openNow: 0 }, assignments: { total: 0, rework: 0 },
-      gates: { verified: 0, rejected: 0, passed: 0, failed: 0 }, reviews: { approved: 0, changesRequested: 0 },
+      gates: { verified: 0, rejected: 0, passed: 0, failed: 0, skipped: 0 }, reviews: { approved: 0, changesRequested: 0 },
       nightly: { reports: 0, lessons: 0, ruleCandidates: 0, gateCandidates: 0, testCandidates: 0 } } })
   if (path === 'state') return Response.json({ masterId: 'master', settings: SettingsSchema.parse({}), revisions: { policy: 0, eval: 0, executor: 0 }, sources: [], policy_version: 'v', health: {}, outgoing: [], load: { running: 0, queued: 0 },
     setup: { machine: { stateDir: '/srv/state', worktreeRoot: '/srv/state/worktrees', blockedCommands: [], promptMaxChars: 100000, admissionContextMaxPages: 10, admissionContextTimeoutMs: 15000 }, problem: null, feishuProblem: null, accounts: null } })

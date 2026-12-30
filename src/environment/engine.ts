@@ -38,6 +38,20 @@ export interface ReadyClaim {
 
 const OUTPUT_TAIL = 4000
 const MAX_ACCEPTANCE_HISTORY = 30
+const GATE_RESULT_PREFIX = 'DSH_GATE_RESULT '
+interface GateResultMarker { status?: unknown; reason?: unknown }
+/** Reads the last structured gate marker from stdout; malformed or unrelated lines are ignored. */
+function parseGateResult(stdout: string): GateResultMarker | undefined {
+  for (const line of stdout.split('\n').reverse()) {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith(GATE_RESULT_PREFIX)) continue
+    try {
+      const value: unknown = JSON.parse(trimmed.slice(GATE_RESULT_PREFIX.length))
+      if (value && typeof value === 'object' && !Array.isArray(value)) return value as GateResultMarker
+    } catch { /* ignore an incomplete marker */ }
+  }
+  return undefined
+}
 const MutableCandidateInput = z.object({
   title: z.string().trim().min(1).max(200),
   rationale: z.string().trim().min(1).max(4000),
@@ -150,6 +164,7 @@ export class EnvironmentPack {
       && ['gates-failed', 'gate-error', 'dirty-worktree', 'head-moved'].includes(record.reason)
     if (!verified && !rejected) return
     const kind: EnvironmentCaseKind = verified ? 'gate_verified' : 'gate_rejected'
+    const skipped = record.gates.filter(gate => gate.status === 'skipped').length
     const snapshot = record.commit && currentTicket.execution?.directory && record.reason !== 'dirty-worktree'
       ? { directory: currentTicket.execution.directory, commit: record.commit, ...(record.branch ? { branch: record.branch } : {}) }
       : undefined
@@ -158,7 +173,8 @@ export class EnvironmentPack {
       createdAt: iso(this.now()),
       kind,
       title: `${verified ? 'Verified' : 'Ready rejected'}: ${currentTicket.title}`,
-      summary: record.message ?? (verified ? 'All acceptance gates passed.' : 'Acceptance gates rejected a ready claim.'),
+      summary: record.message ?? (verified ? (skipped ? 'Host acceptance verified; some gates were skipped.' : 'All acceptance gates passed.')
+        : 'Acceptance gates rejected a ready claim.'),
       ...(record.reason ? { reason: record.reason } : {}),
       tags: ['acceptance', record.status, ...new Set(record.gates.map(gate => gate.gateId))],
       ticketId: record.ticketId,
@@ -456,17 +472,21 @@ export class EnvironmentPack {
       }
       if (outer.aborted) throw new DOMException('Acceptance verification was cancelled', 'AbortError')
       const timedOut = timeout.aborted
-      const status: GateEvidence['status'] = timedOut ? 'timed_out' : result.error !== undefined ? 'error' : result.exitCode === 0 ? 'passed' : 'failed'
+      const marker = parseGateResult(result.stdout)
+      const skipped = !timedOut && result.error === undefined && result.exitCode === 0 && marker?.status === 'skipped'
+      const status: GateEvidence['status'] = timedOut ? 'timed_out' : result.error !== undefined ? 'error' : result.exitCode === 0 ? (skipped ? 'skipped' : 'passed') : 'failed'
+      const skipReason = skipped ? (typeof marker?.reason === 'string' && marker.reason.trim() ? marker.reason.trim() : 'Not applicable to this change set') : undefined
       const stdout = tail(result.stdout), stderr = tail(result.stderr)
       const finishedAt = iso(this.now())
       evidence.push({
         gateId: gate.id, name: gate.name, command: gate.command, status, exitCode: result.exitCode,
         startedAt: iso(gateStarted), finishedAt, durationMs: Math.max(0, this.now() - gateStarted),
+        ...(skipReason ? { skipReason } : {}),
         stdoutTail: stdout.text, stderrTail: stderr.text, stdoutTruncated: stdout.truncated || result.stdoutTruncated,
         stderrTruncated: stderr.truncated || result.stderrTruncated,
         ...(result.error ? { message: result.error } : {}), ...(timedOut ? { message: `Timed out after ${gate.timeoutSeconds}s.` } : {}),
       })
-      if (status !== 'passed') {
+      if (status !== 'passed' && status !== 'skipped') {
         failure = status === 'error' ? 'gate-error' : 'gates-failed'
         failureMessage = `Acceptance gate "${gate.name}" ${status === 'timed_out' ? `timed out after ${gate.timeoutSeconds}s` : status === 'error' ? `could not run: ${result.error}` : `exited with ${result.exitCode}`}. Fix the failure and report ready again; ready was not recorded.`
         break
@@ -484,7 +504,13 @@ export class EnvironmentPack {
       return finish({ status: 'rejected', reason: 'head-moved', commit: head, ...(branch ? { branch } : {}), gates: evidence,
         message: 'A gate changed the checked-out revision; acceptance evidence must describe one immutable commit. Restore the revision and report ready again.' })
     }
+    const passedGates = evidence.filter(gate => gate.status === 'passed')
+    const skippedGates = evidence.filter(gate => gate.status === 'skipped')
+    const gateSummary = skippedGates.length === 0
+      ? `${evidence.length} acceptance gate(s) passed (${evidence.map(gate => gate.name).join(', ')})`
+      : `${passedGates.length} acceptance gate(s) passed${passedGates.length ? ` (${passedGates.map(gate => gate.name).join(', ')})` : ''}`
+        + `; ${skippedGates.length} skipped (${skippedGates.map(gate => gate.name).join(', ')})`
     return finish({ status: 'verified', commit: head, ...(branch ? { branch } : {}), gates: evidence,
-      message: `Verified by the host at commit ${head.slice(0, 12)}: ${evidence.length} acceptance gate(s) passed (${evidence.map(gate => gate.name).join(', ')}).` })
+      message: `Verified by the host at commit ${head.slice(0, 12)}: ${gateSummary}.` })
   }
 }

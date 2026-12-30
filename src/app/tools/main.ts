@@ -69,7 +69,7 @@ export function reviewTool(host: MainToolsHost, agent: Agent): Tool {
       if (!pullNumber) throw new UserError('reviewNeedsPullRequest')
       const effective = host.acceptance.effectiveGates()
       if (!effective.length || !effective.every(gate => acceptance.gates.some(evidence =>
-        evidence.gateId === gate.id && evidence.status === 'passed' && evidence.command === gate.command))) {
+        evidence.gateId === gate.id && (evidence.status === 'passed' || evidence.status === 'skipped') && evidence.command === gate.command))) {
         throw new UserError('reviewNeedsCurrentHostGates')
       }
       const pull = await host.commands.api(z.looseObject({ number: z.number(), state: z.string(), draft: z.boolean().nullish(),

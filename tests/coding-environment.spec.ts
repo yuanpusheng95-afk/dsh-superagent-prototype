@@ -81,6 +81,26 @@ it('does not record a ready claim when a host gate fails, records the evidence a
   expect(h.runtime.environment.acceptanceHistory(ticket.id).map(item => item.status)).toEqual(['rejected', 'verified'])
 })
 
+it('records an explicitly skipped gate separately from passed and failed gates', async () => {
+  configureGates([gate('unit', 'pnpm unit'), gate('ui', 'pnpm ui')])
+  const { ticket, sessionId } = await readyTicket()
+  installProcesses(h, {
+    'pnpm unit': { exitCode: 0, stdout: '3 passed\n' },
+    'pnpm ui': { exitCode: 0, stdout: 'ui smoke not applicable\nDSH_GATE_RESULT {"status":"skipped","reason":"web-ui-smoke is not selected for 2 changed path(s) at ready phase"}\n' },
+  })
+  const accepted = await h.runTool(sessionId, 'orchestrator_report', { state: 'ready', summary: 'Documented only.' })
+  expect(accepted).toMatchObject({ reported: true, acceptance: { status: 'verified',
+    gates: [
+      { gateId: 'unit', status: 'passed', exitCode: 0 },
+      { gateId: 'ui', status: 'skipped', exitCode: 0, skipReason: 'web-ui-smoke is not selected for 2 changed path(s) at ready phase' },
+    ] } })
+  expect(h.runtime.store.tickets.get(ticket.id)!.assignments.at(-1)!.report).toMatchObject({
+    state: 'ready', summary: expect.stringContaining('Host acceptance evidence: Verified by the host at commit aaaaaaaaaaaa: 1 acceptance gate(s) passed (unit gate); 1 skipped (ui gate).') })
+  const record = h.runtime.environment.latestAcceptance(ticket.id)!
+  expect(record.gates.map(item => [item.gateId, item.status])).toEqual([['unit', 'passed'], ['ui', 'skipped']])
+  expect(h.runtime.environment.cases().map(item => item.kind)).toEqual(['gate_verified'])
+})
+
 it('rejects uncommitted work before running any gate, and requires a gate configuration when requireGates is on', async () => {
   configureGates([gate('unit')])
   const first = await readyTicket()

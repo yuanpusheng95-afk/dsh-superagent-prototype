@@ -108,7 +108,7 @@ export interface EnvironmentCase {
   snapshot?: EnvironmentCaseSnapshot
 }
 
-export type GateStatus = 'passed' | 'failed' | 'timed_out' | 'error'
+export type GateStatus = 'passed' | 'failed' | 'timed_out' | 'error' | 'skipped'
 export interface GateEvidence {
   gateId: string
   name: string
@@ -118,6 +118,8 @@ export interface GateEvidence {
   startedAt: string
   finishedAt: string
   durationMs: number
+  /** Present when the gate command explicitly reported that it did not apply to this change set. */
+  skipReason?: string
   stdoutTail: string
   stderrTail: string
   stdoutTruncated: boolean

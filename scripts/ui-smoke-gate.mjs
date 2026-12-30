@@ -41,6 +41,7 @@ function main() {
   const layer = selectVerificationLayers(plan, { phase: 'ready', changedPaths }).find(item => item.id === 'web-ui-smoke')
   if (!layer || layer.kind !== 'browser-e2e' || layer.status !== 'active') {
     console.log(`ui-smoke gate skipped: web-ui-smoke is not selected for ${changedPaths.length} changed path(s) at ready phase`)
+    console.log(`DSH_GATE_RESULT ${JSON.stringify({ status: 'skipped', reason: `web-ui-smoke is not selected for ${changedPaths.length} changed path(s) at ready phase` })}`)
     return
   }
   const env = { ...process.env }

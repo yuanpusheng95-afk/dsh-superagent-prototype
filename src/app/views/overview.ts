@@ -32,7 +32,7 @@ export interface EffectivenessView {
   windowDays: number
   tickets: { opened: number; merged: number; openNow: number }
   assignments: { total: number; rework: number }
-  gates: { verified: number; rejected: number; passed: number; failed: number }
+  gates: { verified: number; rejected: number; passed: number; failed: number; skipped: number }
   reviews: { approved: number; changesRequested: number }
   nightly: { reports: number; lessons: number; ruleCandidates: number; gateCandidates: number; testCandidates: number }
 }
@@ -102,7 +102,7 @@ function runtimeHealth(host: ViewHost, health: HealthMap, setup: SetupState, acc
     // Only the latest host decision matters: an earlier rejection fixed by a later verified acceptance is quiet.
     if (!ticket || !liveTicket(ticket) || latest?.status !== 'rejected') continue
     items.push({ kind: 'gate-rejected', tone: 'error', ticket: { id: ticket.id, title: ticket.title }, ...latest.reason ? { reason: latest.reason } : {},
-      gates: { total: latest.gates.length, failed: latest.gates.filter(gate => gate.status !== 'passed').length } })
+      gates: { total: latest.gates.length, failed: latest.gates.filter(gate => gate.status !== 'passed' && gate.status !== 'skipped').length } })
   }
   for (const source of sourcesStatus(host, health, setup)) {
     if (source.state !== 'error') continue
@@ -137,12 +137,16 @@ function effectivenessOf(store: Store, acceptance: ReturnType<typeof acceptanceH
       if (index > 0) rework++
     })
   }
-  let verified = 0, rejected = 0, passed = 0, failed = 0
+  let verified = 0, rejected = 0, passed = 0, failed = 0, skipped = 0
   for (const { records } of acceptance) for (const record of records) {
     if (record.createdAt < since) continue
     if (record.status === 'verified') verified++
     else if (record.status === 'rejected') rejected++
-    for (const gate of record.gates) { if (gate.status === 'passed') passed++; else failed++ }
+    for (const gate of record.gates) {
+      if (gate.status === 'passed') passed++
+      else if (gate.status === 'skipped') skipped++
+      else failed++
+    }
   }
   let approved = 0, changesRequested = 0
   for (const review of recordedReviews(store)) {
@@ -160,7 +164,7 @@ function effectivenessOf(store: Store, acceptance: ReturnType<typeof acceptanceH
     testCandidates += report.reflection?.testCandidates?.length ?? report.testCandidates?.length ?? 0
   }
   return { windowDays: EFFECTIVENESS_WINDOW_DAYS, tickets: { opened, merged, openNow }, assignments: { total: assignments, rework },
-    gates: { verified, rejected, passed, failed }, reviews: { approved, changesRequested },
+    gates: { verified, rejected, passed, failed, skipped }, reviews: { approved, changesRequested },
     nightly: { reports: reports.length, lessons, ruleCandidates, gateCandidates, testCandidates } }
 }
 

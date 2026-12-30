@@ -18,7 +18,7 @@ const scenario = () => {
     { kind: 'nightly-unpublished', tone: 'warning', run: { startedAt: '2026-12-27T03:17:00.000Z', date: '2026-12-27', error: 'git push timed out' } },
   ]
   server.effectiveness = { windowDays: 7, tickets: { opened: 5, merged: 3, openNow: 2 }, assignments: { total: 8, rework: 2 },
-    gates: { verified: 4, rejected: 1, passed: 11, failed: 1 }, reviews: { approved: 4, changesRequested: 1 },
+    gates: { verified: 4, rejected: 1, passed: 11, failed: 1, skipped: 2 }, reviews: { approved: 4, changesRequested: 1 },
     nightly: { reports: 3, lessons: 6, ruleCandidates: 2, gateCandidates: 1, testCandidates: 2 } }
   server.ticketDetails.t5 = { ...server.ticketDetails.t1!, id: 't5', title: '优化工作区' }
 }
@@ -62,6 +62,7 @@ it('renders runtime health problems prominently and compact persisted effectiven
   expect(metrics).toContain('1 拒绝')
   expect(metrics).toContain('11 通过')
   expect(metrics).toContain('1 失败')
+  expect(metrics).toContain('2 跳过')
   expect(metrics).toContain('4 批准')
   expect(metrics).toContain('1 要求修改')
   expect(metrics).toContain('6 条经验')
@@ -94,7 +95,7 @@ it('routes health items to their Ticket dossier, Sources and Nightly report, plu
 it('keeps a healthy runtime quiet and shows zero persisted counts without estimating missing records', async () => {
   server.runtimeHealth = []
   server.effectiveness = { windowDays: 7, tickets: { opened: 0, merged: 0, openNow: 0 }, assignments: { total: 0, rework: 0 },
-    gates: { verified: 0, rejected: 0, passed: 0, failed: 0 }, reviews: { approved: 0, changesRequested: 0 },
+    gates: { verified: 0, rejected: 0, passed: 0, failed: 0, skipped: 0 }, reviews: { approved: 0, changesRequested: 0 },
     nightly: { reports: 0, lessons: 0, ruleCandidates: 0, gateCandidates: 0, testCandidates: 0 } }
   at({ page: 'duty' })
   await mount()

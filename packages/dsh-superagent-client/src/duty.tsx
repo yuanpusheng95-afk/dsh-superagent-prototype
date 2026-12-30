@@ -90,7 +90,7 @@ function acceptanceText(t: T, item: AcceptanceEvidence): string {
   const reason = reasonLabel(t, item.reason)
   if (reason) return reason
   const label = t(`duty.acceptance.${item.status}`)
-  return item.gates.length > 0 && item.status === 'rejected' ? `${label} · ${t('duty.gatesRejected', { count: String(item.gates.filter(g => g.status !== 'passed').length) })}` : label
+  return item.gates.length > 0 && item.status === 'rejected' ? `${label} · ${t('duty.gatesRejected', { count: String(item.gates.filter(g => g.status !== 'passed' && g.status !== 'skipped').length) })}` : label
 }
 /** Card copy is inline plain text: unwrap Markdown markers while keeping the whole message. */
 function inlineText(text: string): string {
@@ -114,7 +114,7 @@ function waitingReason(t: T, ticket: TicketRow): string {
   return whyText(t, ticket).lead
 }
 function gateMeta(t: T, gate: AcceptanceEvidence['gates'][number]): string {
-  const status = gate.status === 'passed' ? t('duty.gatePassed') : t('duty.gateFailed')
+  const status = gate.status === 'passed' ? t('duty.gatePassed') : gate.status === 'skipped' ? t('duty.gateSkipped') : t('duty.gateFailed')
   return gate.exitCode === null || gate.exitCode === undefined
     ? t('duty.gateMetaNoCode', { status, duration: String(gate.durationMs) })
     : t('duty.gateMeta', { status, duration: String(gate.durationMs), code: String(gate.exitCode) })
@@ -195,7 +195,7 @@ function BriefingHealthOverview({ health, effectiveness }: { health: RuntimeHeal
           <div className="d-metric"><dt>{t('duty.metricTickets')}</dt><dd><b>{effectiveness.tickets.opened}</b> {t('duty.metricOpened')} · <b>{effectiveness.tickets.merged}</b> {t('duty.metricMerged')} · <b>{effectiveness.tickets.openNow}</b> {t('duty.metricOpenNow')}</dd></div>
           <div className="d-metric"><dt>{t('duty.metricAssignments')}</dt><dd><b>{effectiveness.assignments.total}</b> {t('duty.metricAssignmentsUnit')} · <b>{effectiveness.assignments.rework}</b> {t('duty.metricRework')}</dd></div>
           <div className="d-metric"><dt>{t('duty.metricAcceptance')}</dt><dd><b>{effectiveness.gates.verified}</b> {t('duty.metricVerified')} · <b>{effectiveness.gates.rejected}</b> {t('duty.metricRejected')}</dd></div>
-          <div className="d-metric"><dt>{t('duty.metricGates')}</dt><dd><b>{effectiveness.gates.passed}</b> {t('duty.metricGatePassed')} · <b>{effectiveness.gates.failed}</b> {t('duty.metricGateFailed')}</dd></div>
+          <div className="d-metric"><dt>{t('duty.metricGates')}</dt><dd><b>{effectiveness.gates.passed}</b> {t('duty.metricGatePassed')} · <b>{effectiveness.gates.failed}</b> {t('duty.metricGateFailed')} · <b>{effectiveness.gates.skipped}</b> {t('duty.metricGateSkipped')}</dd></div>
           <div className="d-metric"><dt>{t('duty.metricReviews')}</dt><dd><b>{effectiveness.reviews.approved}</b> {t('duty.metricApproved')} · <b>{effectiveness.reviews.changesRequested}</b> {t('duty.metricChangesRequested')}</dd></div>
           <div className="d-metric"><dt>{t('duty.metricNightly')}</dt><dd><b>{effectiveness.nightly.lessons}</b> {t('duty.metricLessons')} · <b>{nightlyCandidates}</b> {t('duty.metricCandidates')}{effectiveness.nightly.testCandidates > 0 ? ` · ${effectiveness.nightly.testCandidates} ${t('duty.metricTestCandidates')}` : ''}</dd></div>
         </dl>
@@ -236,12 +236,14 @@ function DutyHome() {
   const githubChannel = focusDetail?.channels.find(item => item.source === 'github')?.url
   const githubUrl = pr?.url ?? githubChannel ?? focus?.threads.find(item => item.source === 'github')?.url
   const latestPassed = latest?.gates.filter(gate => gate.status === 'passed').length ?? 0
+  const latestSkipped = latest?.gates.filter(gate => gate.status === 'skipped').length ?? 0
   const sourceId = focus?.threads[0]?.source
   const focusSource = sourceId ? sourceName(t, sourceId) : undefined
   const verifiedLabel = latest
     ? latest.gates.length > 0
       ? `${t(`duty.acceptance.${latest.status}`)} · ${t(latest.status === 'verified' ? 'duty.gatesPassed' : 'duty.gatesRejected',
-        { count: String(latest.status === 'verified' ? latestPassed : latest.gates.length - latestPassed) })}`
+        { count: String(latest.status === 'verified' ? latestPassed : latest.gates.length - latestPassed - latestSkipped) })}`
+        + (latest.status === 'verified' && latestSkipped > 0 ? ` · ${t('duty.gatesSkipped', { count: String(latestSkipped) })}` : '')
       : t(`duty.acceptance.${latest.status}`)
     : t('duty.noHostEvidence')
   const aside = latest?.status === 'verified'
@@ -337,9 +339,9 @@ function DutyHome() {
 
 function GateRows({ item }: { item: AcceptanceEvidence }) {
   const { t } = usePanel()
-  return <div className="d-gate-list">{item.gates.map(gate => { const ok = gate.status === 'passed'
-    const output = (gate.stderrTail || gate.stdoutTail || gate.message || '').trim()
-    return <div className="d-gate-row" data-ok={ok} key={`${item.id}-${gate.gateId}`}><span className="d-gate-icon"><Icon name={ok ? 'check' : 'close'} size={11} /></span>
+  return <div className="d-gate-list">{item.gates.map(gate => { const ok = gate.status === 'passed', skipped = gate.status === 'skipped'
+    const output = (skipped ? gate.skipReason ?? '' : gate.stderrTail || gate.stdoutTail || gate.message || '').trim()
+    return <div className="d-gate-row" data-ok={ok} data-skipped={skipped ? 'true' : undefined} key={`${item.id}-${gate.gateId}`}><span className="d-gate-icon">{skipped ? '–' : <Icon name={ok ? 'check' : 'close'} size={11} />}</span>
       <div><div className="d-gate-name">{gate.name} <code>{gate.gateId}</code></div><div className="d-gate-command">{gate.command}</div>
         {!ok && output && <pre className="d-gate-output">{output.slice(0, 600)}</pre>}</div><span className="d-gate-status">{gateMeta(t, gate)}</span></div> })}
   </div>

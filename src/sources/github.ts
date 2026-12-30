@@ -112,8 +112,20 @@ export const inject = ['orchestrator']
 /** Poll a registered GitHub Source; shared by the legacy Cordis entry and the Runtime's github-watch package API. */
 export function startGithubWatch(host: SourceHost, signal: AbortSignal): Promise<void> {
   const source = sourceContext(host, githubKind)
-  // Unhandled rejections terminate the DSH process, so a failure escaping the polling loop is reported as source health instead.
-  return watch(source, signal).catch((error: unknown) => { source.report('github', { state: 'error', detail: String(error) }) })
+  // Unhandled rejections terminate the DSH process, and an unexpected loop failure must not stop polling until a manual reload.
+  return (async () => {
+    while (!signal.aborted) {
+      try {
+        await watch(source, signal)
+        if (signal.aborted) return
+        source.report('github', health('error', 'pollFailures', { count: '1', error: 'GitHub polling loop stopped unexpectedly; restarting' }))
+      } catch (error) {
+        if (signal.aborted) return
+        source.report('github', health('error', 'pollFailures', { count: '1', error: String(error) }))
+      }
+      await pause(GITHUB_WATCH_RESTART_DELAY_MS, signal)
+    }
+  })()
 }
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.orchestrator.sources.register(githubKind), 'github: source kind')
@@ -127,24 +139,47 @@ export function apply(ctx: Context): void {
 export function pollFailure(failures: number, threshold: number, error: unknown): Health | undefined {
   return failures >= threshold ? health('error', 'pollFailures', { count: String(failures), error: String(error) }) : undefined
 }
+/** A polling round can wait for many sequential GitHub reads, but must not stay in flight forever after a network/sleep stall. */
+export const GITHUB_POLL_ROUND_TIMEOUT_MS = 5 * 60_000
+export const GITHUB_WATCH_RESTART_DELAY_MS = 5_000
+async function pollGithubRound(ctx: SourceContext, signal: AbortSignal): Promise<number> {
+  const timeout = new AbortController()
+  const timer = setTimeout(() => timeout.abort(), GITHUB_POLL_ROUND_TIMEOUT_MS)
+  timer.unref?.()
+  try {
+    const interval = await pollRound(ctx, AbortSignal.any([signal, timeout.signal]))
+    if (timeout.signal.aborted) throw new Error(`GitHub poll round timed out after ${GITHUB_POLL_ROUND_TIMEOUT_MS / 1000}s`)
+    return interval
+  } finally { clearTimeout(timer) }
+}
 async function watch(ctx: SourceContext, signal: AbortSignal): Promise<void> {
   let interval = 60
   let failures = 0
+  let pollSeconds = 60
   await ctx.ready
-  // Setup restarts dsh-superagent once it resolves the accounts; until then nothing is polled.
-  if (!ctx.configured()) { ctx.report('github', health('paused', 'setupPending')); return }
   while (!signal.aborted) {
-    const config = ctx.config<GithubConfig>(SOURCE)
+    let config: GithubConfig | undefined
     try {
-      if (config) interval = await pollRound(ctx, signal)
-      else ctx.report('github', health('paused', 'sourceOff'))
-      failures = 0
+      // Setup may resolve after this watcher mounts; keep checking instead of returning permanently.
+      if (!ctx.configured()) {
+        ctx.report('github', health('paused', 'setupPending'))
+        await pause(GITHUB_WATCH_RESTART_DELAY_MS, signal)
+        continue
+      }
+      config = ctx.config<GithubConfig>(SOURCE)
+      if (config) {
+        pollSeconds = Math.max(60, Number(config.pollSeconds) || 60)
+        interval = await pollGithubRound(ctx, signal)
+        failures = 0
+      } else {
+        ctx.report('github', health('paused', 'sourceOff'))
+      }
     } catch (error) {
       failures += 1
       const failed = pollFailure(failures, config?.failuresBeforeError ?? 1, error)
       if (!signal.aborted && failed) ctx.report('github', failed)
     }
-    await pause(Math.max(interval, ctx.config<GithubConfig>(SOURCE)?.pollSeconds ?? 60) * 1000, signal)
+    await pause(Math.max(interval, pollSeconds) * 1000, signal)
   }
 }
 interface Round {
