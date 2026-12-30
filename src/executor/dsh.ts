@@ -513,8 +513,10 @@ export class DshExecutor implements Executor {
       if (ticketId === undefined || this.host.closing()) return
       if (event.type === 'turn/end') {
         const ticket = this.host.store.tickets.get(ticketId)
-        this.turnEnds.set(ticketId, { assignmentId: ticket && runningAssignment(ticket)?.id, turn: event.data.turn,
-          seq: event.seq, kind: event.data.reason.kind })
+        if (ticket && liveTicket(ticket)) {
+          this.turnEnds.set(ticketId, { assignmentId: runningAssignment(ticket)?.id, turn: event.data.turn,
+            seq: event.seq, kind: event.data.reason.kind })
+        } else this.turnEnds.delete(ticketId)
         return
       }
       if (event.type !== 'user/message' || event.data.source.kind !== 'dsh-superagent') return
