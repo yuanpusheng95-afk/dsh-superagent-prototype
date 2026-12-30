@@ -108,6 +108,42 @@ it('links a question to its Channel, folds consecutive automated messages among 
   expect(document.querySelector('[role="tooltip"]')).toBeNull()
 })
 
+it('localizes gate evidence and acceptance summaries on the Ticket page while keeping raw commands and output', async () => {
+  const rawCommand = 'export CI=true; pnpm check'
+  const rawOutput = 'build failed\nDSH_GATE_RESULT {"status":"failed","reason":"boom"}'
+  const acceptance = {
+    id: 'acc-1', ticketId: 't1', assignmentId: 'a1', createdAt: '2026-09-23T00:10:00Z', startedAt: '2026-09-23T00:09:00Z',
+    finishedAt: '2026-09-23T00:10:00Z', status: 'rejected' as const, reason: 'gates-failed' as const,
+    commit: '7c4de82f6b3c1a90d2e4f8c7b6a5c4d3e2f1a0b9', pullRequest: { number: 37, url: 'https://example.test/37' },
+    message: 'Acceptance gate "Repository check: install, tests, typecheck, build" exited with 1. Fix the failure and report ready again; ready was not recorded.',
+    gates: [{
+      gateId: 'repo-check', name: 'Repository check: install, tests, typecheck, build', command: rawCommand, status: 'failed' as const, exitCode: 1,
+      startedAt: '2026-09-23T00:09:00Z', finishedAt: '2026-09-23T00:10:00Z', durationMs: 1200,
+      stdoutTail: rawOutput, stderrTail: '', stdoutTruncated: false, stderrTruncated: false,
+    }],
+  }
+  const t1 = server.ticketDetails.t1!
+  server.ticketDetails.t1 = { ...t1, acceptance: [acceptance] }
+  at({ page: 'execution', id: 't1' })
+  await mount()
+  const disclosure = all('.dt-disclosure').find(item => item.querySelector('.dt-disclosure-title')?.textContent?.includes(zh.envAcceptanceEvidence))
+  expect(disclosure).toBeTruthy()
+  expect(disclosure?.textContent).toContain('验收门禁“仓库检查：安装、测试、类型检查、构建”未通过（退出码 1）。修复后重新报告 ready；本次 ready 未记录。')
+  expect(disclosure?.textContent).toContain('仓库检查：安装、测试、类型检查、构建')
+  expect(disclosure?.textContent).not.toContain('Repository check: install')
+  expect(disclosure?.textContent).toContain('失败 · 1200 ms · 退出码 1')
+  expect(disclosure?.textContent).toContain(rawCommand)
+  expect(disclosure?.querySelector('pre')?.textContent).toBe(rawOutput)
+  expect(disclosure?.querySelector('pre')?.textContent).toContain('DSH_GATE_RESULT {"status":"failed","reason":"boom"}')
+
+  await remount(en)
+  const english = all('.dt-disclosure').find(item => item.querySelector('.dt-disclosure-title')?.textContent?.includes(en.envAcceptanceEvidence))
+  expect(english?.textContent).toContain('Acceptance gate "Repository check: install, tests, typecheck, build" failed (exit 1). Fix the failure and report ready again; ready was not recorded.')
+  expect(english?.textContent).toContain('Repository check: install, tests, typecheck, build')
+  expect(english?.textContent).toContain('failed · 1200 ms · exit 1')
+  expect(english?.querySelector('pre')?.textContent).toBe(rawOutput)
+})
+
 it('offers a Ticket awaiting review its review place and Session in the page head', async () => {
   const t1 = server.ticketDetails.t1!
   server.ticketDetails.t1 = { ...t1, stage: 'review', threads: [threadSummary(),

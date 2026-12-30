@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // The Environment settings group: active pack overview, cases, candidate replay/approval, history and rollback controls.
 import { expect, it } from 'vitest'
-import { zh } from '../packages/dsh-superagent-client/src/locales.ts'
-import { usePanel, mount, all, click, settle, text, at, find } from './fixtures/panel.tsx'
+import { en, zh } from '../packages/dsh-superagent-client/src/locales.ts'
+import { usePanel, mount, remount, all, click, settle, text, at, find } from './fixtures/panel.tsx'
 import { server } from './fixtures/panel-server.ts'
 
 usePanel()
@@ -84,6 +84,20 @@ it('organizes the active pack as a hero card with metric cards, a guards panel, 
   expect(text()).toContain('pnpm test --coverage')
   await click(zh.envBackOverview)
   expect(document.querySelector('.dt-env-revision')?.textContent).toBe('r1')
+})
+
+it('localizes built-in gate names in the active pack by gate id and keeps custom gate names as written', async () => {
+  const pack = { revision: 1, createdAt: '2026-09-23T00:00:00Z', source: 'candidate' as const, rules: [], gates: [
+    { id: 'red-check', name: 'Red-check: changed tests must fail on base', command: 'node scripts/red-check.mjs', timeoutSeconds: 600 },
+    { id: 'custom-lint', name: 'Custom Lint Gate', command: 'pnpm run lint', timeoutSeconds: 30 },
+  ] }
+  server.environment = { pack, history: [pack], cases: [], candidates: [] }
+  at({ page: 'settings', query: { group: 'environment' } })
+  await mount()
+  expect(all('.dt-env-row-name').map(item => item.textContent)).toEqual(['红测检查：变更的测试必须在基线上失败', 'Custom Lint Gate'])
+  expect(all('.dt-env-row-code').map(item => item.textContent)).toEqual(['node scripts/red-check.mjs', 'pnpm run lint'])
+  await remount(en)
+  expect(all('.dt-env-row-name').map(item => item.textContent)).toEqual(['Red-check: changed tests must fail on base', 'Custom Lint Gate'])
 })
 
 it('shows the pending-candidate empty state and a muted zero count when nothing waits for review', async () => {

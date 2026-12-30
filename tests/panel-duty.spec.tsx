@@ -1,18 +1,22 @@
 // @vitest-environment jsdom
 // The Briefing (Duty Desk route): real overview → decision brief, ticket dossier, work, sources, standards, and the real main Session.
 import { expect, it } from 'vitest'
-import { zh } from '../packages/dsh-superagent-client/src/locales.ts'
-import { at, all, click, find, mount, settle, text, usePanel } from './fixtures/panel.tsx'
+import type { AcceptanceEvidence, GateEvidence } from '../src/environment/model.ts'
+import { en, zh } from '../packages/dsh-superagent-client/src/locales.ts'
+import { at, all, click, find, mount, remount, settle, text, usePanel } from './fixtures/panel.tsx'
 import { server, ticketSummary } from './fixtures/panel-server.ts'
 
 usePanel()
 const at_duty = () => at({ page: 'duty' })
-const evidence = () => ({
+const gate = (fields: Partial<GateEvidence> = {}): GateEvidence => ({
+  gateId: 'unit-regression', name: 'Regression suite', command: 'pnpm test', status: 'passed', exitCode: 0,
+  startedAt: '2026-09-23T00:09:00Z', finishedAt: '2026-09-23T00:10:00Z', durationMs: 8240, stdoutTail: '', stderrTail: '',
+  stdoutTruncated: false, stderrTruncated: false, ...fields,
+})
+const evidence = (): AcceptanceEvidence => ({
   id: 'acc-1', ticketId: 't1', assignmentId: 'a1', createdAt: '2026-09-23T00:10:00Z', startedAt: '2026-09-23T00:09:00Z',
-  finishedAt: '2026-09-23T00:10:00Z', status: 'verified' as const, commit: '7c4de82f6b3c1a90d2e4f8c7b6a5c4d3e2f1a0b9',
-  gates: [{ gateId: 'unit-regression', name: 'Regression suite', command: 'pnpm test', status: 'passed' as const, exitCode: 0,
-    startedAt: '2026-09-23T00:09:00Z', finishedAt: '2026-09-23T00:10:00Z', durationMs: 8240, stdoutTail: '', stderrTail: '',
-    stdoutTruncated: false, stderrTruncated: false }],
+  finishedAt: '2026-09-23T00:10:00Z', status: 'verified', commit: '7c4de82f6b3c1a90d2e4f8c7b6a5c4d3e2f1a0b9',
+  gates: [gate()],
 })
 
 it('opens on the Duty Desk, shows one real decision brief from the overview, and opens its ticket dossier', async () => {
@@ -93,7 +97,7 @@ it('leaves the calm brief unchanged when nothing waits for a person', async () =
 it('renders accepted and rejected host evidence, commit and gate receipts in the dossier', async () => {
   server.ticketDetails.t1 = { ...server.ticketDetails.t1!, acceptance: [evidence(), {
     ...evidence(), id: 'acc-0', createdAt: '2026-09-23T00:05:00Z', status: 'rejected', reason: 'gates-failed', commit: '9f2c1a4e2b6d8c7a1bc0e5d6f7a8b9c0d1e2f3a4',
-    gates: [{ ...evidence().gates[0]!, status: 'failed', exitCode: 1, stderrTail: 'AssertionError: expected false to be true', durationMs: 7120 }],
+    gates: [gate({ status: 'failed', exitCode: 1, stderrTail: 'AssertionError: expected false to be true', durationMs: 7120 })],
   }] }
   at({ page: 'dossier', id: 't1' })
   await mount()
@@ -102,20 +106,166 @@ it('renders accepted and rejected host evidence, commit and gate receipts in the
   expect(document.querySelector('.d-evidence')?.textContent).toContain('7c4de82f6b3c')
   expect(document.querySelector('.d-evidence[data-state="rejected"]')?.textContent).toContain('AssertionError: expected false to be true')
   expect(document.querySelector('.d-evidence[data-state="rejected"]')?.textContent).toContain('Regression suite')
-  expect(document.querySelector('.d-evidence[data-state="rejected"]')?.textContent).toContain('exit 1')
+  expect(document.querySelector('.d-evidence[data-state="rejected"]')?.textContent).toContain('退出码 1')
 })
 
-it('renders a skipped host gate with its reason instead of a failure', async () => {
+it('renders a skipped host gate with its localized reason instead of a failure', async () => {
   server.ticketDetails.t1 = { ...server.ticketDetails.t1!, acceptance: [{ ...evidence(), id: 'acc-skip',
-    gates: [{ ...evidence().gates[0]!, status: 'skipped', exitCode: 0, skipReason: 'web-ui-smoke is not selected for this change set' }] }] }
+    gates: [gate({ gateId: 'web-ui-smoke', name: 'Web UI smoke: isolated DSH Web when Verification Plan selects it',
+      command: 'node scripts/ui-smoke-gate.mjs', status: 'skipped', exitCode: 0, durationMs: 12,
+      skipReason: 'web-ui-smoke is not selected for 2 changed path(s) at ready phase' })] }] }
   at({ page: 'dossier', id: 't1' })
   await mount()
   const row = document.querySelector('.d-gate-row[data-skipped="true"]')
   expect(row).not.toBeNull()
   expect(row?.getAttribute('data-ok')).toBe('false')
   expect(row?.textContent).toContain('已跳过')
-  expect(row?.textContent).toContain('web-ui-smoke is not selected for this change set')
-  expect(document.querySelector('.d-gate-row[data-skipped="true"] .d-gate-status')?.textContent).toContain('已跳过')
+  expect(row?.textContent).toContain('Web UI 冒烟测试：由验证计划选中时运行隔离的 DSH Web')
+  expect(row?.textContent).toContain('web-ui-smoke 未在 ready 阶段被选中（变更路径 2 个）')
+  expect(row?.textContent).not.toContain('web-ui-smoke is not selected for 2 changed path(s) at ready phase')
+  expect(row?.textContent).toContain('node scripts/ui-smoke-gate.mjs')
+  expect(document.querySelector('.d-gate-row[data-skipped="true"] .d-gate-status')?.textContent).toBe('已跳过 · 12 ms · 退出码 0')
+})
+
+it('localizes built-in gate titles, statuses, acceptance summaries and review verdicts while keeping raw commands, output and stored review text', async () => {
+  const rawCommand = 'export CI=true; pnpm install --frozen-lockfile --prefer-offline && pnpm check'
+  const rawOutput = 'build failed\nDSH_GATE_RESULT {"status":"failed","reason":"boom"}'
+  const englishMessage = 'Acceptance gate "Repository check: install, tests, typecheck, build" exited with 1. Fix the failure and report ready again; ready was not recorded.'
+  const verifiedMessage = 'Verified by the host at commit 7c4de82f6b3c: 1 acceptance gate(s) passed (Repository check: install, tests, typecheck, build), 1 skipped (Web UI smoke: isolated DSH Web when Verification Plan selects it).'
+  const review = (fields: { id: string; verdict: 'approve' | 'request_changes'; summary: string; createdAt: string }) => ({
+    ...fields, ticketId: 't1', prNumber: 37, head: 'a'.repeat(40), findings: [], reviewer: 'superagent' as const,
+    sessionId: 'master', hostAcceptanceId: 'acc-verified',
+  })
+  server.ticketDetails.t1 = { ...server.ticketDetails.t1!, acceptance: [{
+    ...evidence(), id: 'acc-verified', createdAt: '2026-09-23T00:10:00Z', status: 'verified', message: verifiedMessage,
+    gates: [
+      gate({ gateId: 'repo-check', name: 'Repository check: install, tests, typecheck, build', command: 'pnpm check', status: 'passed', exitCode: 0, durationMs: 8240 }),
+      gate({ gateId: 'web-ui-smoke', name: 'Web UI smoke: isolated DSH Web when Verification Plan selects it',
+        command: 'node scripts/ui-smoke-gate.mjs', status: 'skipped', exitCode: 0, durationMs: 12,
+        skipReason: 'web-ui-smoke is not selected for 2 changed path(s) at ready phase' }),
+    ],
+  }, {
+    ...evidence(), id: 'acc-rejected', createdAt: '2026-09-23T00:05:00Z', status: 'rejected', reason: 'gates-failed',
+    commit: '9f2c1a4e2b6d8c7a1bc0e5d6f7a8b9c0d1e2f3a4', message: englishMessage,
+    gates: [gate({ gateId: 'repo-check', name: 'Repository check: install, tests, typecheck, build', command: rawCommand,
+      status: 'failed', exitCode: 1, durationMs: 1200, stdoutTail: rawOutput })],
+  }], reviews: [
+    review({ id: 'rev-approve', verdict: 'approve', summary: 'Approved summary stays verbatim.', createdAt: '2026-09-23T00:11:00Z' }),
+    review({ id: 'rev-changes', verdict: 'request_changes', summary: '请补充回归测试。', createdAt: '2026-09-23T00:09:00Z' }),
+  ] }
+  at({ page: 'dossier', id: 't1' })
+  await mount()
+  const verified = document.querySelector('.d-evidence[data-state="verified"]')!
+  const rejected = document.querySelector('.d-evidence[data-state="rejected"]')!
+  expect(verified.querySelector('.d-evidence-summary')?.textContent).toBe('主机已在提交 7c4de82f6b3c 验证通过：1 个门禁通过，1 个跳过')
+  expect(rejected.querySelector('.d-evidence-summary')?.textContent).toBe('验收门禁“仓库检查：安装、测试、类型检查、构建”未通过（退出码 1）。修复后重新报告 ready；本次 ready 未记录。')
+  expect(text()).not.toContain('Verified by the host')
+  expect(text()).not.toContain('Acceptance gate "Repository check')
+  const passed = verified.querySelector('.d-gate-row')!
+  expect(passed.querySelector('.d-gate-name')?.textContent).toContain('仓库检查：安装、测试、类型检查、构建')
+  expect(passed.querySelector('.d-gate-name')?.textContent).toContain('repo-check')
+  expect(passed.querySelector('.d-gate-name')?.textContent).not.toContain('Repository check: install')
+  expect(passed.querySelector('.d-gate-status')?.textContent).toBe('通过 · 8240 ms · 退出码 0')
+  expect(passed.querySelector('.d-gate-command')?.textContent).toBe('pnpm check')
+  const skipped = verified.querySelector('.d-gate-row[data-skipped="true"]')!
+  expect(skipped.querySelector('.d-gate-name')?.textContent).toContain('Web UI 冒烟测试：由验证计划选中时运行隔离的 DSH Web')
+  expect(skipped.querySelector('.d-gate-status')?.textContent).toBe('已跳过 · 12 ms · 退出码 0')
+  expect(skipped.querySelector('.d-gate-output')?.textContent).toBe('web-ui-smoke 未在 ready 阶段被选中（变更路径 2 个）')
+  const failed = rejected.querySelector('.d-gate-row')!
+  expect(failed.querySelector('.d-gate-status')?.textContent).toBe('失败 · 1200 ms · 退出码 1')
+  expect(failed.querySelector('.d-gate-command')?.textContent).toBe(rawCommand)
+  expect(failed.querySelector('.d-gate-output')?.textContent).toBe(rawOutput)
+  expect(failed.querySelector('.d-gate-output')?.textContent).toContain('DSH_GATE_RESULT {"status":"failed","reason":"boom"}')
+  const badges = all('.d-evidence-badge').map(item => item.textContent)
+  expect(badges).toContain('批准合并')
+  expect(badges).toContain('要求修改')
+  expect(text()).toContain('Approved summary stays verbatim.')
+  expect(text()).toContain('请补充回归测试。')
+  expect(all('.d-exec-title').map(item => item.textContent)).toContain('总管审查 · 批准合并')
+
+  await remount(en)
+  const verifiedEn = document.querySelector('.d-evidence[data-state="verified"]')!
+  const rejectedEn = document.querySelector('.d-evidence[data-state="rejected"]')!
+  expect(verifiedEn.querySelector('.d-evidence-summary')?.textContent).toBe('Verified by the host at commit 7c4de82f6b3c: 1 gate(s) passed, 1 skipped')
+  expect(rejectedEn.querySelector('.d-evidence-summary')?.textContent).toBe('Acceptance gate "Repository check: install, tests, typecheck, build" failed (exit 1). Fix the failure and report ready again; ready was not recorded.')
+  expect(verifiedEn.querySelector('.d-gate-row .d-gate-name')?.textContent).toContain('Repository check: install, tests, typecheck, build')
+  expect(verifiedEn.querySelector('.d-gate-row .d-gate-status')?.textContent).toBe('passed · 8240 ms · exit 0')
+  expect(verifiedEn.querySelector('.d-gate-row[data-skipped="true"] .d-gate-name')?.textContent)
+    .toContain('Web UI smoke: isolated DSH Web when Verification Plan selects it')
+  expect(verifiedEn.querySelector('.d-gate-row[data-skipped="true"] .d-gate-output')?.textContent)
+    .toBe('web-ui-smoke is not selected for 2 changed path(s) at ready phase')
+  expect(rejectedEn.querySelector('.d-gate-row .d-gate-status')?.textContent).toBe('failed · 1200 ms · exit 1')
+  expect(rejectedEn.querySelector('.d-gate-row .d-gate-command')?.textContent).toBe(rawCommand)
+  expect(rejectedEn.querySelector('.d-gate-row .d-gate-output')?.textContent).toBe(rawOutput)
+  expect(all('.d-evidence-badge').map(item => item.textContent)).toEqual(expect.arrayContaining(['Approved to merge', 'Changes requested']))
+  expect(text()).toContain('Approved summary stays verbatim.')
+  expect(text()).toContain('请补充回归测试。')
+})
+
+it('localizes timed_out and error gate statuses and their acceptance summaries', async () => {
+  server.ticketDetails.t1 = { ...server.ticketDetails.t1!, acceptance: [{
+    ...evidence(), id: 'acc-timeout', createdAt: '2026-09-23T00:06:00Z', status: 'rejected', reason: 'gates-failed',
+    message: 'Acceptance gate "Break-check..." timed out after 600s.', gates: [gate({ gateId: 'break-check',
+      name: 'Break-check: changed tests detect mutations of added production operators', status: 'timed_out', exitCode: null, durationMs: 600000 })],
+  }, {
+    ...evidence(), id: 'acc-error', createdAt: '2026-09-23T00:05:00Z', status: 'rejected', reason: 'gate-error',
+    message: 'Acceptance gate "repo-check" could not run: spawn ENOENT', gates: [gate({ gateId: 'repo-check',
+      name: 'Repository check: install, tests, typecheck, build', status: 'error', exitCode: null, durationMs: 50, message: 'spawn ENOENT' })],
+  }] }
+  at({ page: 'dossier', id: 't1' })
+  await mount()
+  const [timeoutEvidence, errorEvidence] = all('.d-evidence')
+  expect(timeoutEvidence?.querySelector('.d-gate-status')?.textContent).toBe('超时 · 600000 ms')
+  expect(timeoutEvidence?.querySelector('.d-gate-output')?.textContent).toBe('超时')
+  expect(timeoutEvidence?.querySelector('.d-evidence-summary')?.textContent)
+    .toBe('验收门禁“破坏性检查：变更的测试必须能检测新增生产代码运算符的变异”超时。修复后重新报告 ready；本次 ready 未记录。')
+  expect(errorEvidence?.querySelector('.d-gate-status')?.textContent).toBe('出错 · 50 ms')
+  expect(errorEvidence?.querySelector('.d-gate-output')?.textContent).toBe('spawn ENOENT')
+  expect(errorEvidence?.querySelector('.d-evidence-summary')?.textContent)
+    .toBe('验收门禁“仓库检查：安装、测试、类型检查、构建”无法运行。修复后重新报告 ready；本次 ready 未记录。')
+})
+
+it('localizes a not-git acceptance summary while preserving the raw git error detail', async () => {
+  server.ticketDetails.t1 = { ...server.ticketDetails.t1!, acceptance: [{
+    ...evidence(), id: 'acc-not-git', status: 'rejected', reason: 'not-git', gates: [],
+    message: 'Acceptance requires a git worktree with a committed revision: fatal: not a git repository (or any parent)',
+  }] }
+  at({ page: 'dossier', id: 't1' })
+  await mount()
+  const summary = document.querySelector('.d-evidence-summary')?.textContent ?? ''
+  expect(summary).toContain('验收需要包含已提交修订的 Git 工作树。')
+  expect(summary).toContain('fatal: not a git repository (or any parent)')
+  await remount(en)
+  expect(document.querySelector('.d-evidence-summary')?.textContent)
+    .toContain('Acceptance requires a git worktree with a committed revision. fatal: not a git repository (or any parent)')
+})
+
+it('keeps unknown operator-defined gate names and skip reasons as written', async () => {
+  server.ticketDetails.t1 = { ...server.ticketDetails.t1!, acceptance: [{ ...evidence(), id: 'acc-custom',
+    gates: [gate({ gateId: 'custom-lint', name: 'Custom Lint Gate', command: 'pnpm run lint',
+      status: 'skipped', exitCode: 0, skipReason: 'operator says skip' })] }] }
+  at({ page: 'dossier', id: 't1' })
+  await mount()
+  const row = document.querySelector('.d-gate-row[data-skipped="true"]')
+  expect(row?.querySelector('.d-gate-name')?.textContent).toContain('Custom Lint Gate')
+  expect(row?.querySelector('.d-gate-output')?.textContent).toBe('operator says skip')
+})
+
+it('localizes built-in gate names in the Standards guards list and keeps custom names', async () => {
+  const pack = { revision: 1, createdAt: '2026-09-23T00:00:00Z', source: 'candidate' as const, rules: [], gates: [
+    { id: 'break-check', name: 'Break-check: changed tests detect mutations of added production operators', command: 'node scripts/break-check.mjs', timeoutSeconds: 600 },
+    { id: 'custom-lint', name: 'Custom Lint Gate', command: 'pnpm run lint', timeoutSeconds: 30 },
+  ] }
+  server.environment = { pack, history: [pack], cases: [], candidates: [] }
+  at({ page: 'standards' })
+  await mount()
+  expect(all('.d-guard-name').map(item => item.textContent)).toEqual([
+    '破坏性检查：变更的测试必须能检测新增生产代码运算符的变异', 'Custom Lint Gate',
+  ])
+  await remount(en)
+  expect(all('.d-guard-name').map(item => item.textContent)).toEqual([
+    'Break-check: changed tests detect mutations of added production operators', 'Custom Lint Gate',
+  ])
 })
 
 it('keeps work, sources and standards on real endpoints and embeds Settings in the new shell without legacy tabs', async () => {

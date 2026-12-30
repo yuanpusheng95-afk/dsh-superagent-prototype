@@ -31,6 +31,15 @@ A human follow-up still owned by an Executor is marked **Delivered to Ticket**, 
 
 Ticket details show the originating Trigger, Decision and reason, scope and Policy version. Assignments and secondary details are folded below the immediate actions. **Retry** is available for failed Input delivery or a Ticket waiting for a person after a blocked or failed Report. Ended Tickets show outcomes such as **Pull request merged** or **Stopped by a person**.
 
+## Language and localization
+
+The Superagent panel follows the DSH interface language through `@deepseek-ai/dsh-client-locale`; there is no separate Superagent language setting. Switch it in **DSH Settings → General → Language** (中文 / English). The active locale applies to the panel immediately; DSH stores the preference.
+
+- Built-in Coding-lane gate titles/descriptions (`repo-check`, `red-check`, `break-check`, `web-ui-smoke`) are localized by gate id in the Briefing dossier, Ticket dossier/Ticket page, Standards guards and Environment pack views. Custom gates or other operator-defined gate ids keep their configured `name` as written.
+- Gate status labels (passed, failed, timed out, error, skipped), the gate meta line (`exit` / `退出码`) and host acceptance summaries are built from the structured acceptance record in the active language; known skip explanations from `DSH_GATE_RESULT` are localized as well, while unknown/custom reasons stay as written. Superagent review verdict badges and the execution-trail review entries follow the panel language.
+- Raw gate commands, stdout/stderr tails and `DSH_GATE_RESULT` machine markers are rendered verbatim and are never translated.
+- AI-generated superagent review summaries and findings are stored text. **Policy:** the main Session writes them in the language of the source request/PR (stated in the `orchestrator_review` tool schema), and the panel shows the stored text verbatim in either UI language without machine translation. Localized chrome and verdict labels surround that stored text.
+
 ## Settings groups
 
 - **Sources:** one card per Source with its switch, fields and verified account facts. GitHub also offers receive-all switches for new Issues, pull requests, comments and default-branch CI. Polling and read limits are under Advanced.

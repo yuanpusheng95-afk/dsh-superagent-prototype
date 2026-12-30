@@ -5,6 +5,14 @@ import { newReview, reviewsForTicket } from '../src/reviews.ts'
 import { appendTesterEvidence } from '../src/app/tester.ts'
 
 const head = '62b1b4d6c6888602389c8ea366d0a9340fa25317'
+it('documents the stored source-language policy on review summaries and findings', () => {
+  const review = reviewTool({} as MainToolsHost, { id: 'orchestrator-main' } as Agent)
+  const shape = (review.schema as unknown as { shape: Record<string, { description?: string }> }).shape
+  expect(shape.summary?.description).toContain('source request/PR language')
+  expect(shape.summary?.description).toContain('stored')
+  expect(shape.findings?.description).toContain('source request/PR language')
+})
+
 it('request_changes records the head-bound review and wakes the Worker with actionable findings', async () => {
   const ticket = { id: 'ticket-1', execution: { directory: '/tmp/ticket-1' } }
   let history: unknown[] = []
