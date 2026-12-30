@@ -14,6 +14,11 @@ export interface PublishNightlyInput {
 
 export const nightlyBranchName = (date: string, commit: string): string => `nightly/${date}-${commit.slice(0, 8)}`
 
+/** Git push credentials for Nightly branches: use the repository owner so branch-protection last-push approval can come from the agent account. */
+export function nightlyPushEnvironment(env: NodeJS.ProcessEnv, ghConfig: string, ownerToken: string): NodeJS.ProcessEnv {
+  return { ...env, GH_CONFIG_DIR: ghConfig, ...(ownerToken ? { GH_TOKEN: ownerToken } : {}) }
+}
+
 interface RunResult { code: number | null; stdout: string; stderr: string; error?: string }
 function run(command: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv; input?: string; timeoutMs?: number }): Promise<RunResult> {
   return new Promise(resolveRun => {
@@ -102,7 +107,7 @@ export async function publishNightlyBranch(input: PublishNightlyInput): Promise<
     let commit = checked(await run(git, ['-C', temp, 'rev-parse', 'HEAD'], { cwd: temp, env }), 'git rev-parse HEAD')
     let branch = nightlyBranchName(input.date, commit)
     const push = await run(git, ['-C', temp, '-c', 'http.version=HTTP/1.1', '-c', 'credential.helper=', '-c', `credential.helper=!${gh} auth git-credential`,
-      'push', 'origin', `HEAD:refs/heads/${branch}`], { cwd: temp, env: { ...env, GH_CONFIG_DIR: ghConfig } })
+      'push', 'origin', `HEAD:refs/heads/${branch}`], { cwd: temp, env: nightlyPushEnvironment(env, ghConfig, token) })
     if (push.code !== 0 || push.error) {
       const pushError = (push.error ?? push.stderr ?? push.stdout).trim().slice(-1500)
       try {

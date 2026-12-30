@@ -46,11 +46,11 @@ PR #42（Show all waiting Tickets in the Briefing）在 head 99d12ae6da15 上完
 
 ## 2026-12-30
 
-### CUA acceptance retries on PR #76 were environmental blockers
+### CUA acceptance failures exposed tester infrastructure gaps
 
 Seen: 1 day. Evidence: Nightly digest rework signals for 2026-12-28→2026-12-29; PR #76 head bf3245a3d5c5; gate_verified cases c594ed00addb5e6f6c69ef50d21277fc, ad9a658c920b4e5a86ed7219731bd671, dc4cac2ec06dae057c340637a68e48c8, a8a1822e5b5dd885a98eb750fa8c38c1, a16ce8e28041aff3939da555f65915ea.
 
-PR #76 required three request_changes rounds before approval. The failures were an independent acceptance tester timeout at 300s, a second timeout at 600s, and a SESSION_LOCK failure because the macOS session was locked—not code or test regressions. Even as a documentation diff, it still depended on the independent CUA acceptance environment. Treat locked desktops and tester timeouts as missing infrastructure evidence, rerun after the environment is recovered, and do not edit product code to satisfy infrastructure failures.
+PR #76 required three request_changes rounds before approval. The first two were defects in the independent acceptance tooling rather than regressions in the PR: a 300s tester timeout that needed a 600s desktop budget, and an `EPERM` when `cua_run_code` wrote evidence directly under `~/.dsh/state` (fixed by staging under `/tmp` and exporting validated artifacts from the trusted runtime). The third was a genuinely environmental `SESSION_LOCKED` because the macOS session was locked. Fix deterministic acceptance-tooling defects in product code, but treat locked desktops or unavailable windows as missing environment evidence and rerun after recovery instead of editing product code to satisfy them. No new rule, gate, or test candidate was justified by this window.
 
 ### All six merges had complete host-gate and review evidence
 
