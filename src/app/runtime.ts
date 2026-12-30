@@ -66,7 +66,9 @@ import { Outbox } from './outbox.ts'
 import { Passes } from './passes.ts'
 import { Setup } from './setup.ts'
 import { feishuKind, feishuSettings, startFeishuWatch } from '../sources/feishu.ts'
+import { giteeKind, startGiteeWatch } from '../sources/gitee.ts'
 import { githubKind, startGithubWatch } from '../sources/github.ts'
+import { gitlabKind, startGitlabWatch } from '../sources/gitlab.ts'
 import { health, type Health, type SourceContext, type SourceHost } from '../sources/host.ts'
 import { Sessions } from './sessions.ts'
 import { WorkerWorkspace } from './worker-workspace.ts'
@@ -424,6 +426,26 @@ export class Runtime extends Service implements SourceHost {
     const unregister = this.sources.register(feishuKind)
     const controller = new AbortController()
     const running = startFeishuWatch(this, controller.signal)
+    return () => { controller.abort(); unregister(); void running }
+  }
+
+  /** Start the Gitee Source watch loop for the standalone dsh-superagent-gitee-watch package. */
+  async startGiteeSource(): Promise<() => void> {
+    await this.ready
+    if (this.closing()) return () => {}
+    const unregister = this.sources.register(giteeKind)
+    const controller = new AbortController()
+    const running = startGiteeWatch(this, controller.signal)
+    return () => { controller.abort(); unregister(); void running }
+  }
+
+  /** Start the GitLab Source watch loop for the standalone dsh-superagent-gitlab-watch package. */
+  async startGitlabSource(): Promise<() => void> {
+    await this.ready
+    if (this.closing()) return () => {}
+    const unregister = this.sources.register(gitlabKind)
+    const controller = new AbortController()
+    const running = startGitlabWatch(this, controller.signal)
     return () => { controller.abort(); unregister(); void running }
   }
 

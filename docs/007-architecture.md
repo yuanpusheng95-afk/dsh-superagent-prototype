@@ -256,7 +256,7 @@ Each model request binds the Session to the current prompt revision. The revisio
 | `src/app/http.ts`, `src/app/views/`, `src/app/api.ts` | HTTP requests into calls, and Store reads into the panel's views; `api.ts` types every route for the panel |
 | `src/app/merge-cli.ts` | Host-owned execution of the deployment's mechanical merge CLI for the main Session tool |
 | `src/app/resources.ts`, `src/app/links.ts`, `src/app/cards.ts` | Resource names into reads, source messages into links, records into compact cards for models |
-| `src/sources/github*.ts`, `src/sources/feishu*.ts`, `src/sources/poll.ts` | GitHub and Feishu payloads into Triggers and Thread facts, and messages into CLI calls |
+| `src/sources/github*.ts`, `src/sources/feishu*.ts`, `src/sources/gitee.ts`, `src/sources/gitlab.ts`, `src/sources/hosting.ts`, `src/sources/poll.ts` | GitHub, Feishu, Gitee and GitLab payloads into Triggers and Thread facts, and messages into CLI or HTTP calls |
 | `src/deployment.ts`, `src/setup.ts`, `src/infra/` | Setup probes and problems, CLI transport, the agent's process environment |
 
 ## Dependency rules
@@ -395,6 +395,9 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/sources/feishu-loops.ts` | The Feishu loops: the event consumer, history recovery, chat names and polling of subscribed topics |
 | `src/sources/feishu-channel.ts` | The Feishu Channel: topic replies, `sent` or `gone` |
 | `src/sources/feishu-read.ts` | The `feishu/` reads of a Trigger's message, its root, parent and topic, and `feishuThreadContext`, which gives them to assessments with their images |
+| `src/sources/hosting.ts` | Shared token-authenticated JSON HTTP client, token resolution from an environment variable or file, and event helpers for API-backed code-hosting Sources |
+| `src/sources/gitee.ts` | The Gitee kind and watch loop: Issue, pull request and comment Triggers polled through the Gitee API, idempotent comment replies, paginated thread context, Policy rows and execution environment variables |
+| `src/sources/gitlab.ts` | The GitLab kind and watch loop: Issue, merge request and note Triggers polled through the GitLab API, idempotent note replies, paginated thread context, Policy rows and execution environment variables |
 | `src/sources/admission-context.ts` | The bounded window an assessment starts from: the first pages of a Trigger's Thread, read through its kind, and the messages around the Trigger |
 | `src/sources/feishu-image.ts` | Reads a Feishu message's image as an attachment for the assessing Session |
 | `packages/dsh-superagent-client/src/index.tsx` | The client plugin entry: the sidebar entry, the main panel and the page in DeepSeek Harness's Plugin Manager |
@@ -422,7 +425,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `packages/dsh-superagent-client/src/locales.ts` | All copy in both languages, and the glossary of [001 Domain model](001-domain.md) |
 | `packages/dsh-superagent-client/src/client.css`, `duty.css`, `css.d.ts` | The panel's stylesheets, loaded as text; the Duty Desk styles map its own variables onto DeepSeek Harness tokens |
 
-`src/sources/github.ts` and `src/sources/feishu.ts` retain the shared polling implementations; the component packages `packages/dsh-superagent-github-watch` and `packages/dsh-superagent-feishu-watch` are their Cordis entry points and call the Runtime's `startGithubSource()` / `startFeishuSource()` APIs. The Worker Workspace grouping component, `packages/dsh-superagent-worker-workspace`, likewise calls the Runtime's `startWorkerWorkspace()` API. The optional Nightly, GitHub PR watcher, client, review, and merge components are also plain component packages under `packages/`; each has its own `package.json`, `index.js`, and localized metadata (the client also has `dsh.client`), injects the shared `orchestrator` service, and is a dependency of the main `dsh-superagent` package instead of a separate top-level bundle. The worker and router preset rows live in the main bundle's `cordis.patch.yml`. The umbrella bundle's `cordis.patch.yml` inserts all component rows (with Feishu disabled), so Plugin Manager shows one `Superagent` bundle and its component rows can be enabled or disabled individually.
+`src/sources/github.ts`, `src/sources/feishu.ts`, `src/sources/gitee.ts` and `src/sources/gitlab.ts` retain the shared polling implementations; the component packages `packages/dsh-superagent-github-watch`, `packages/dsh-superagent-feishu-watch`, `packages/dsh-superagent-gitee-watch` and `packages/dsh-superagent-gitlab-watch` are their Cordis entry points and call the Runtime's `startGithubSource()`, `startFeishuSource()`, `startGiteeSource()` and `startGitlabSource()` APIs. The Worker Workspace grouping component, `packages/dsh-superagent-worker-workspace`, likewise calls the Runtime's `startWorkerWorkspace()` API. The optional Nightly, GitHub PR watcher, client, review, and merge components are also plain component packages under `packages/`; each has its own `package.json`, `index.js`, and localized metadata (the client also has `dsh.client`), injects the shared `orchestrator` service, and is a dependency of the main `dsh-superagent` package instead of a separate top-level bundle. The worker and router preset rows live in the main bundle's `cordis.patch.yml`. The umbrella bundle's `cordis.patch.yml` inserts all component rows (with Feishu disabled), so Plugin Manager shows one `Superagent` bundle and its component rows can be enabled or disabled individually.
 
 ## Tests
 
@@ -433,6 +436,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/policy.spec.ts` | Source scope, the gate, the admission table, Mandate revalidation, the Policy version, settings migrations and assessment outcomes |
 | `tests/registry.spec.ts` | `SourceRegistry`: instances, validation, Policy parts, Channels and Thread context |
 | `tests/sources.spec.ts` | The Feishu and GitHub Sources on a `SourceContext`: translation, polls and read positions, the pull request rules, health |
+| `tests/gitee.spec.ts`, `tests/gitlab.spec.ts` | The Gitee and GitLab Sources on a `SourceContext`: trigger translation, API polling and cursors, replies, thread context, Policy rows, executor variables, health and component package lifecycle |
 | `tests/commands.spec.ts` | CLI calls as the deployment's accounts, the Channels' answers, and repository-scoped GitHub calls |
 | `tests/feishu-read.spec.ts`, `tests/github-read.spec.ts` | Feishu and GitHub reads |
 | `tests/admission-context.spec.ts`, `tests/feishu-image.spec.ts` | The Thread window of assessments, and Feishu image reads |

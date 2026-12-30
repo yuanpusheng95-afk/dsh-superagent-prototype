@@ -13,6 +13,7 @@ export const HEALTH_TEXT = {
   sourceOff: 'Off',
   feishuCliUnset: 'The Source is on, and its bot lark-cli is not set',
   feishuBotMissing: 'Waiting for the Feishu bot',
+  configMissing: 'The Source is on, and its required settings are not complete',
   pollFailures: '{count} consecutive failed polls; last: {error}',
 } as const
 export type HealthCode = keyof typeof HEALTH_TEXT
@@ -28,6 +29,10 @@ export interface SourceHost {
   startGithubSource?(): Promise<() => void>
   /** Starts the Feishu Source component and returns its unregister/stop disposer. */
   startFeishuSource?(): Promise<() => void>
+  /** Starts the Gitee Source component and returns its unregister/stop disposer. */
+  startGiteeSource?(): Promise<() => void>
+  /** Starts the GitLab Source component and returns its unregister/stop disposer. */
+  startGitlabSource?(): Promise<() => void>
   /** Starts the Worker Workspace grouping component and returns its stop disposer. */
   startWorkerWorkspace?(): Promise<() => void>
   /** Enables orchestrator_review for this Runtime while the returned disposer is active. */

@@ -73,6 +73,18 @@ describe('Source registry', () => {
     expect(await sources.send(message('quiet'), commands)).toBe('gone')
     expect(sources.threadContext({ ...trigger, source: 'quiet' })).toBeUndefined()
   })
+  it('passes the resolved instance configuration to a channel send that asks for it', async () => {
+    const settings = SettingsSchema.parse({ sources: { probe: { enabled: true, config: { interval: 7 } } } })
+    const sources = new SourceRegistry(() => settings)
+    let received: { interval: number } | undefined
+    sources.register({ ...probe, channel: {
+      send: async (_host, _message, config) => { received = config; return 'sent' },
+      link: () => ({ url: '', label: { zh: '', en: '' } }),
+    } })
+    const message: OutboundMessage = { id: 'r1', channel: { source: 'probe', thread: 'probe:1', address: {} }, text: 'hi', kind: 'reply' }
+    expect(await sources.send(message, {} as Commands)).toBe('sent')
+    expect(received).toEqual({ interval: 7 })
+  })
   it('refuses a kind that declares a health entry another kind or dsh-superagent itself reports, and gives up its entries at unregister', () => {
     const board = new HealthBoard()
     // Pre-claim built-in health entries; sync:* entries are reserved for settings sync.

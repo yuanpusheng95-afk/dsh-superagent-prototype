@@ -46,6 +46,17 @@ Both presets run with `danger-full-access` as the operator's OS user and read me
 
    Sign in as the agent account; the last command prints its login. dsh-superagent reads the login the same way.
 
+### Gitee and GitLab Sources (optional)
+
+The bundle includes Gitee and GitLab Source components. Each stays paused until its repository or project and an API token are configured on its Source card in **Settings → Sources**:
+
+1. Create a personal access token with permission to read repositories and post Issue/PR (Gitee) or Issue/MR (GitLab) comments. For GitLab, use the `api` scope.
+2. Put the token in a mode-600 file outside the state directory, such as `~/.config/dsh-superagent/gitlab-token`, and set **API token file** on the Source card, or export `GITEE_TOKEN` / `GITLAB_TOKEN` (or the environment variable name set on the card). Tokens are never stored in the settings database or passed to Worker Sessions.
+3. Enter the repository as `owner/name` for Gitee or the project as `group/project` (or `group/subgroup/project`) for GitLab; set the host for self-hosted GitLab.
+4. Enable **Receive new Issues**, **Receive new pull requests/MRs**, or **Receive comments** to admit unaddressed events; without them the Source still polls for mentions and subscribed Thread comments.
+
+Gitee and GitLab Sources provide Trigger intake, replies, thread context, Policy parts and executor context variables. The deployment's Worker checkout, pull request lifecycle binding, CI checks and mechanical merge remain GitHub-specific.
+
 ### Feishu bot (optional)
 
 1. Create a self-built app with the bot capability. Grant it the permissions to receive message events, read and send chat messages, and read chat members, then publish the app version.

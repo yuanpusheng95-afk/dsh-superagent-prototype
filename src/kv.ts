@@ -58,6 +58,10 @@ export const KV = {
   feishu: { chats: record<Record<string, boolean>>('feishu-chats'), history: family<string, [chat: string]>('feishu-history:'),
     topics: family<Record<string, string>, [chat: string]>('feishu-history-threads:'),
     seen: family<string[], [thread: string]>('thread-seen:'), initialized: family<boolean, [thread: string]>('thread-initialized:') },
+  /** Gitee Source: repository-wide update cursor and per-Thread comment cursor. */
+  gitee: { cursor: record<string>('gitee-cursor'), thread: family<string, [thread: string]>('gitee-thread-cursor:') },
+  /** GitLab Source: project-wide update cursor and per-Thread note cursor. */
+  gitlab: { cursor: record<string>('gitlab-cursor'), thread: family<string, [thread: string]>('gitlab-thread-cursor:') },
   /** Coding Environment Pack: active immutable pack revision, recorded acceptance evidence and cases, and governed candidates. */
   environment: {
     packRevision: record<number>('environment:pack-revision'),

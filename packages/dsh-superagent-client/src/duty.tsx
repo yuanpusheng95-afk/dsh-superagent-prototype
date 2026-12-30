@@ -462,6 +462,8 @@ function DutySources() {
     }
     if (source.id === 'github') return t('duty.sourceDesc.github')
     if (source.id === 'feishu') return t('duty.sourceDesc.feishu')
+    if (source.id === 'gitee') return t('duty.sourceDesc.gitee')
+    if (source.id === 'gitlab') return t('duty.sourceDesc.gitlab')
     return t('duty.sourceDesc.generic')
   }
   return <div className="d-view"><div className="d-view-head"><div className="d-view-eyebrow"><span>SOURCES</span></div>

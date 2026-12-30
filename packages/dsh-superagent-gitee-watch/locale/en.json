@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Gitee Source",
+    "description": "Receives Gitee Issues, pull requests, comments and mentions for the configured repository."
+  }
+}
