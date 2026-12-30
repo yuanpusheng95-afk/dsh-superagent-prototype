@@ -14,8 +14,8 @@ import { SourceRegistry } from '../src/sources/registry.ts'
 import { testDeployment } from './fixtures/deployment.ts'
 import {
   apply as applyCodeup, automatedBody, codeupChannel, codeupKey, codeupKind, CodeupConfigSchema, codeupThread, configComplete,
-  DEFAULT_API_BASE, mergeRequestCommentTrigger, mergeRequestTrigger, normalizeComment, normalizeMergeRequest, normalizeRepository,
-  pollCodeupRound, readToken, sendCodeup, watchCodeup, type CodeupConfig,
+  DEFAULT_API_BASE, latestMergeSourcePatchset, mergeRequestCommentTrigger, mergeRequestTrigger, normalizeComment, normalizeMergeRequest,
+  normalizePatchset, normalizeRepository, pollCodeupRound, readToken, sendCodeup, watchCodeup, type CodeupConfig,
 } from '../packages/dsh-superagent-codeup-watch/index.js'
 
 const ORG = 'org1'
@@ -46,6 +46,11 @@ const commentRaw = (overrides: Record<string, unknown> = {}) => ({
   comment_biz_id: '10', content: '@agent please fix', author: authorRaw('bob', 'Bob'),
   comment_time: '2026-12-30T07:01:00Z', last_edit_time: '2026-12-30T07:01:00Z',
   comment_type: 'GLOBAL_COMMENT', resolved: false, ...overrides,
+})
+const patchsetRaw = (overrides: Record<string, unknown> = {}) => ({
+  commitId: '45ede4680536406d793e0e629bc771cb9fcaa153', createTime: '2026-12-30T07:00:00Z',
+  patchSetBizId: 'patchset-source', patchSetName: '版本 1', ref: 'null', relatedMergeItemType: 'MERGE_SOURCE',
+  shortId: '45ede468', versionNo: 1, ...overrides,
 })
 const mr = () => normalizeMergeRequest(mrRaw())!
 const comment = (overrides: Record<string, unknown> = {}) => normalizeComment(commentRaw(overrides))!
@@ -100,6 +105,7 @@ const changeRequestsPath = orgPath('/changeRequests')
 const apiPath = (suffix = '') => `${orgPath(`/repositories/${REPO_ID}`)}${suffix}`
 const commentsListPath = apiPath('/changeRequests/7/comments/list')
 const commentsCreatePath = apiPath('/changeRequests/7/comments')
+const patchesPath = apiPath('/changeRequests/7/diffs/patches')
 const options = (fetchImpl: typeof fetch) => ({ fetch: fetchImpl, env: { [TOKEN_ENV]: TOKEN } })
 
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
@@ -329,7 +335,7 @@ describe('Codeup replies and thread context', () => {
     } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 
-  it('posts one idempotent merge request comment with the documented global-comment body and drops only a gone target', async () => {
+  it('posts one idempotent merge request comment with the latest MERGE_SOURCE patchset and documented global-comment body', async () => {
     vi.stubEnv(TOKEN_ENV, TOKEN)
     const config = configValue()
     const message = { id: 'reply-1', channel: codeupChannel(ORG, REPO_ID, 7, `https://codeup.aliyun.com/${ORG}/${REPO}/change/7`, REPO),
@@ -342,24 +348,52 @@ describe('Codeup replies and thread context', () => {
     expect(await sendCodeup({} as never, message, config)).toBe('sent')
     expect(calls.map(call => call.method)).toEqual(['POST'])
     const created: Call[] = []
+    const patches = [
+      patchsetRaw({ patchSetBizId: 'source-old', versionNo: 1, createTime: '2026-12-30T07:00:00Z' }),
+      patchsetRaw({ patchSetBizId: 'target-newest', relatedMergeItemType: 'MERGE_TARGET', versionNo: 5, createTime: '2026-12-30T08:00:00Z' }),
+      patchsetRaw({ patchSetBizId: 'source-latest', versionNo: 3, createTime: '2026-12-30T07:30:00Z' }),
+    ]
+    expect(latestMergeSourcePatchset(patches.map(raw => normalizePatchset(raw)!))).toBe('source-latest')
     const createFetch = mockFetch({
       [`POST ${commentsListPath}`]: [],
+      [`GET ${patchesPath}`]: patches,
       [`POST ${commentsCreatePath}`]: commentRaw({ comment_biz_id: '99', content: 'Done\n\n<!-- dsh-superagent:reply-1 -->' }),
     }, created)
     vi.stubGlobal('fetch', createFetch)
     expect(await sendCodeup({} as never, message, config)).toBe('sent')
-    expect(created.map(call => call.method)).toEqual(['POST', 'POST'])
+    expect(created.map(call => `${call.method} ${call.path}`)).toEqual([
+      `POST ${commentsListPath}`, `GET ${patchesPath}`, `POST ${commentsCreatePath}`,
+    ])
     expect(created[0]).toMatchObject({ path: commentsListPath, body: {} })
-    expect(created[1]!.body).toEqual({ comment_type: 'GLOBAL_COMMENT', content: 'Done\n\n<!-- dsh-superagent:reply-1 -->',
-      draft: false, resolved: false })
-    expect((created[1]!.body as Record<string, unknown>).comment_type).toBe('GLOBAL_COMMENT')
-    expect(created[1]!.headers['x-yunxiao-token']).toBe(TOKEN)
-    expect(created[1]!.url).not.toContain(TOKEN)
+    expect(created[1]!.method).toBe('GET')
     expect(created[1]!.query).not.toHaveProperty('accessToken')
+    expect(created[2]!.body).toEqual({ comment_type: 'GLOBAL_COMMENT', content: 'Done\n\n<!-- dsh-superagent:reply-1 -->',
+      draft: false, resolved: false, patchset_biz_id: 'source-latest' })
+    expect(created[2]!.body).toMatchObject({ comment_type: 'GLOBAL_COMMENT', patchset_biz_id: 'source-latest' })
+    expect(created[2]!.headers['x-yunxiao-token']).toBe(TOKEN)
+    expect(created[2]!.url).not.toContain(TOKEN)
+    expect(created[2]!.query).not.toHaveProperty('accessToken')
     vi.stubGlobal('fetch', mockFetch({ [`POST ${commentsListPath}`]: { status: 404, payload: { errorMessage: 'gone' } } }))
     expect(await sendCodeup({} as never, message, config)).toBe('gone')
     vi.stubGlobal('fetch', mockFetch({ [`POST ${commentsListPath}`]: { status: 500, payload: { errorMessage: 'boom' } } }))
     await expect(sendCodeup({} as never, message, config)).rejects.toThrow('boom')
+  })
+
+  it('fails without posting when a merge request has no MERGE_SOURCE patchset', async () => {
+    vi.stubEnv(TOKEN_ENV, TOKEN)
+    const config = configValue()
+    const message = { id: 'reply-2', channel: codeupChannel(ORG, REPO_ID, 7, `https://codeup.aliyun.com/${ORG}/${REPO}/change/7`, REPO),
+      text: 'Done', kind: 'reply' as const }
+    for (const patches of [[], [patchsetRaw({ patchSetBizId: 'target-only', relatedMergeItemType: 'MERGE_TARGET', versionNo: 4 })]]) {
+      const calls: Call[] = []
+      vi.stubGlobal('fetch', mockFetch({
+        [`POST ${commentsListPath}`]: [],
+        [`GET ${patchesPath}`]: patches,
+        [`POST ${commentsCreatePath}`]: commentRaw({ comment_biz_id: '99' }),
+      }, calls))
+      await expect(sendCodeup({} as never, message, config)).rejects.toThrow('MERGE_SOURCE')
+      expect(calls.map(call => `${call.method} ${call.path}`)).toEqual([`POST ${commentsListPath}`, `GET ${patchesPath}`])
+    }
   })
 
   it('reads merge request description and comments, the replied-to comment, and its message id', async () => {

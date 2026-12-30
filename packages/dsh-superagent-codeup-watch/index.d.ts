@@ -35,6 +35,10 @@ export interface CodeupComment {
   id: string; content: string; author: CodeupAuthor; createdAt: string; updatedAt: string
   parentId?: string; deleted?: true; path: string; line: number | null; webUrl: string
 }
+export interface CodeupPatchset {
+  patchSetBizId: string; patchSetName: string; commitId: string; createTime: string
+  relatedMergeItemType: string; versionNo: number | null; shortId: string; ref: string
+}
 export interface CodeupRepo { organizationId: string; repositoryId: string; repository: string; pathWithNamespace: string; webUrl: string }
 export interface CodeupClient {
   readonly config: CodeupConfig & { repositoryId?: string }
@@ -43,7 +47,9 @@ export interface CodeupClient {
   getMergeRequest(localId: number): Promise<CodeupMergeRequest | undefined>
   listComments(localId: number): Promise<CodeupComment[]>
   listAllComments(localId: number): Promise<CodeupComment[]>
-  createComment(localId: number, content: string): Promise<unknown>
+  listPatchsets(localId: number): Promise<CodeupPatchset[]>
+  latestPatchsetBizId(localId: number): Promise<string>
+  createComment(localId: number, content: string, patchsetBizId: string): Promise<unknown>
 }
 export const CodeupClient: {
   new (config: CodeupConfig & { repositoryId?: string }, options?: { fetch?: typeof fetch; env?: Record<string, string | undefined>; signal?: AbortSignal }): CodeupClient
@@ -51,6 +57,8 @@ export const CodeupClient: {
 export function normalizeRepository(raw: unknown): { id: string; pathWithNamespace: string; webUrl: string; defaultBranch: string } | undefined
 export function normalizeMergeRequest(raw: unknown): CodeupMergeRequest | undefined
 export function normalizeComment(raw: unknown): CodeupComment | undefined
+export function normalizePatchset(raw: unknown): CodeupPatchset | undefined
+export function latestMergeSourcePatchset(patches: readonly CodeupPatchset[]): string | undefined
 export function readToken(config: Partial<CodeupConfig> | undefined, env?: Record<string, string | undefined>): Promise<string>
 export function normalizeAuthor(raw: unknown): CodeupAuthor | undefined
 export function codeupKey(...values: string[]): string

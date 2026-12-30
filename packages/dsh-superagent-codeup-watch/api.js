@@ -87,6 +87,28 @@ export function normalizeMergeRequest(raw) {
     sourceBranch: value.sourceBranch ?? value.source_branch ?? '', targetBranch: value.targetBranch ?? value.target_branch ?? '' }
 }
 
+const RawPatchsetSchema = z.looseObject({
+  patchSetBizId: z.string().min(1), patchSetName: z.string().nullish(), commitId: z.string().nullish(),
+  createTime: z.string().nullish(), relatedMergeItemType: z.string().nullish(), versionNo: z.number().int().nullish(),
+  shortId: z.string().nullish(), ref: z.string().nullish(),
+})
+export function normalizePatchset(raw) {
+  const parsed = RawPatchsetSchema.safeParse(raw)
+  if (!parsed.success) return undefined
+  const value = parsed.data
+  return { patchSetBizId: value.patchSetBizId, patchSetName: value.patchSetName ?? '', commitId: value.commitId ?? '',
+    createTime: value.createTime ?? '', relatedMergeItemType: value.relatedMergeItemType ?? '', versionNo: value.versionNo ?? null,
+    shortId: value.shortId ?? '', ref: value.ref ?? '' }
+}
+/** Picks the newest MERGE_SOURCE patch set by version number (then creation time), which a global comment must target. */
+export function latestMergeSourcePatchset(patches) {
+  const sources = patches.filter(patch => patch.patchSetBizId
+    && String(patch.relatedMergeItemType ?? '').toUpperCase() === 'MERGE_SOURCE')
+  if (!sources.length) return undefined
+  return [...sources].sort((left, right) => (Number(right.versionNo) || 0) - (Number(left.versionNo) || 0)
+    || (Date.parse(right.createTime) || 0) - (Date.parse(left.createTime) || 0))[0].patchSetBizId
+}
+
 const RawCommentSchema = z.looseObject({
   id: ID.optional(), comment_biz_id: ID.optional(),
   content: z.string().nullish(), body: z.string().nullish(), note: z.string().nullish(), text: z.string().nullish(),
@@ -242,10 +264,24 @@ export class CodeupClient {
     return this.listComments(localId)
   }
 
-  async createComment(localId, content) {
+  async listPatchsets(localId) {
+    const { organizationId, repositoryId } = this.config
+    const payload = await this.request('GET',
+      `${repoPath(organizationId, repositoryId)}/changeRequests/${encode(localId)}/diffs/patches`)
+    return listFrom(payload, 'patch set').map(normalizePatchset).filter(Boolean)
+  }
+
+  async latestPatchsetBizId(localId) {
+    const patchsetBizId = latestMergeSourcePatchset(await this.listPatchsets(localId))
+    if (!patchsetBizId) throw new Error(`Codeup merge request !${localId} has no MERGE_SOURCE patch set for a global comment`)
+    return patchsetBizId
+  }
+
+  async createComment(localId, content, patchsetBizId) {
+    if (!patchsetBizId) throw new Error('Codeup global comments require a patchset_biz_id')
     const { organizationId, repositoryId } = this.config
     return this.request('POST', `${repoPath(organizationId, repositoryId)}/changeRequests/${encode(localId)}/comments`,
-      { body: { comment_type: 'GLOBAL_COMMENT', content, draft: false, resolved: false } })
+      { body: { comment_type: 'GLOBAL_COMMENT', content, draft: false, resolved: false, patchset_biz_id: patchsetBizId } })
   }
 }
 

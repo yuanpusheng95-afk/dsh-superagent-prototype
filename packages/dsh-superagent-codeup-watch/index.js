@@ -7,7 +7,7 @@ import {
 } from './trigger.js'
 
 export { SOURCE, codeupChannel, codeupThread, mergeRequestTrigger, mergeRequestCommentTrigger, mergeRequestUrl, codeupKey, automatedBody, mentions } from './trigger.js'
-export { CodeupClient, CodeupConfigSchema, CodeupError, DEFAULT_API_BASE, configComplete, normalizeAuthor, normalizeRepository, normalizeMergeRequest, normalizeComment, readToken } from './api.js'
+export { CodeupClient, CodeupConfigSchema, CodeupError, DEFAULT_API_BASE, configComplete, normalizeAuthor, normalizeRepository, normalizeMergeRequest, normalizeComment, normalizePatchset, latestMergeSourcePatchset, readToken } from './api.js'
 
 const COMPLETE_HINT = 'Codeup organization, repository and account are not set'
 const same = (left, right) => String(left ?? '').toLowerCase() === String(right ?? '').toLowerCase()
@@ -312,7 +312,8 @@ export async function sendCodeup(_host, message, config) {
   try {
     const comments = await client.listAllComments(localId)
     if (comments.some(comment => comment.content.includes(marker))) return 'sent'
-    await client.createComment(localId, content)
+    const patchsetBizId = await client.latestPatchsetBizId(localId)
+    await client.createComment(localId, content, patchsetBizId)
     return 'sent'
   } catch (error) {
     if (error instanceof CodeupError && (error.status === 404 || error.status === 410)) return 'gone'
