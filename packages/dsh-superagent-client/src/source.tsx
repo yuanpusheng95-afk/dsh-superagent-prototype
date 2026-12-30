@@ -20,6 +20,10 @@ function SourceCard({ source }: { source: SourceView }) {
     { id: source.id }); await reload(); return added }
   const draft = useBlockDraft(`source:${source.id}`, source.value, source.revision)
   const value = draft.value
+  // Enabled Sources with saved configuration show their fields at once; unconfigured or off Sources start folded.
+  const ready = value.enabled && source.configured
+  const [settingsOpen, setSettingsOpen] = useState(ready)
+  useEffect(() => { setSettingsOpen(ready) }, [ready])
   const { problem, value: saved } = source
   const changed = (key: string) => String(value.config[key] ?? '') !== String(saved.config[key] ?? '')
   // Saving a modified setup-sensitive field restarts dsh-superagent, interrupting running Assignments.
@@ -30,6 +34,7 @@ function SourceCard({ source }: { source: SourceView }) {
     labels={source.labels}
     refreshLabels={refreshLabels} fact={spec.type === 'fact' || !changed(spec.key) ? source.facts[spec.key] : undefined}
     onChange={next => draft.edit({ ...value, config: { ...value.config, [spec.key]: next } })} />
+  const fields = source.fields.filter(spec => !spec.advanced)
   const advanced = source.fields.filter(spec => spec.advanced)
   return <form id={`dt-source-${source.id}`} className="dt-card" onSubmit={event => { void draft.submit(event) }}>
     <Fields disabled={draft.busy}>
@@ -40,17 +45,25 @@ function SourceCard({ source }: { source: SourceView }) {
             {!source.installed && <Tag tone="warning">{t('sourceNotInstalled')}</Tag>}
           </div>
         </div>
-        {source.installed && <Switch checked={value.enabled} onChange={enabled => draft.edit({ ...value, enabled })}
-          label={t('sourceEnable', { name: localized(t, source.title) })} />}
+        {source.installed && <Switch checked={value.enabled} onChange={enabled => {
+          draft.edit({ ...value, enabled }); setSettingsOpen(enabled)
+        }} label={t('sourceEnable', { name: localized(t, source.title) })} />}
       </div>
       {problem && <div className="dt-row-buttons">
         <p className="dt-error" role="status"><SetupMessage problem={problem} lead /></p><CheckSetupButton />
       </div>}
       {!source.installed && <Hint>{t('sourceNotInstalledHint')}</Hint>}
-      {source.installed && source.fields.filter(spec => !spec.advanced).map(field)}
-      {source.installed && advanced.length > 0 && <DisclosureRow icon={<Icon name="settings" />} title={t('advanced')} open={advancedOpen}
-        onToggle={() => setAdvancedOpen(!advancedOpen)}>
-        <div className="dt-disclosure-body">{advanced.map(field)}</div>
+      {source.installed && source.fields.length > 0 && <DisclosureRow icon={<Icon name="settings" />} title={t('sourceSettings')}
+        open={settingsOpen} onToggle={() => setSettingsOpen(!settingsOpen)}
+        collapsedContent={!value.enabled ? <Tag tone="neutral">{t('sourceOff')}</Tag>
+          : !source.configured ? <Tag tone="outline">{t('sourceNotConfigured')}</Tag> : undefined}>
+        <div className="dt-source-config">
+          {fields.map(field)}
+          {advanced.length > 0 && <DisclosureRow icon={<Icon name="settings" />} title={t('advanced')} open={advancedOpen}
+            onToggle={() => setAdvancedOpen(!advancedOpen)}>
+            <div className="dt-disclosure-body">{advanced.map(field)}</div>
+          </DisclosureRow>}
+        </div>
       </DisclosureRow>}
     </Fields>
     <SaveBar {...draft} status={restarts && running > 0 ? t('restartInterrupts', { count: running }) : undefined}
