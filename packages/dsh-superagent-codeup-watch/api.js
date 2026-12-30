@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 
-export const DEFAULT_API_BASE = 'https://openapi-aliyuncs.com'
+export const DEFAULT_API_BASE = 'https://openapi-rdc.aliyuncs.com'
 export const CodeupConfigSchema = z.object({
   organizationId: z.string().trim().max(100).regex(/^[A-Za-z0-9_-]*$/).default(''),
   repository: z.string().trim().max(300).default(''),
@@ -60,10 +60,11 @@ export function normalizeRepository(raw) {
 
 const RawMergeRequestSchema = z.looseObject({
   localId: ID.optional(), iid: ID.optional(), id: ID.optional(), title: z.string().nullish(),
-  description: z.string().nullish(), body: z.string().nullish(), state: z.string().nullish(),
+  description: z.string().nullish(), body: z.string().nullish(), state: z.string().nullish(), status: z.string().nullish(),
   author: z.unknown().optional(), creator: z.unknown().optional(), createdBy: z.unknown().optional(), user: z.unknown().optional(),
-  createdAt: z.string().nullish(), created_at: z.string().nullish(), updatedAt: z.string().nullish(), updated_at: z.string().nullish(),
-  webUrl: z.string().nullish(), web_url: z.string().nullish(), url: z.string().nullish(),
+  createdAt: z.string().nullish(), created_at: z.string().nullish(), createTime: z.string().nullish(),
+  updatedAt: z.string().nullish(), updated_at: z.string().nullish(), updateTime: z.string().nullish(),
+  webUrl: z.string().nullish(), web_url: z.string().nullish(), detailUrl: z.string().nullish(), url: z.string().nullish(),
   sourceBranch: z.string().nullish(), targetBranch: z.string().nullish(),
   source_branch: z.string().nullish(), target_branch: z.string().nullish(),
 })
@@ -73,39 +74,46 @@ export function normalizeMergeRequest(raw) {
   const value = parsed.data
   const localId = Number(value.localId ?? value.iid ?? value.id)
   if (!Number.isInteger(localId) || localId <= 0) return undefined
-  const createdAt = value.createdAt ?? value.created_at ?? value.updatedAt ?? value.updated_at
+  const createdAt = value.createdAt ?? value.created_at ?? value.createTime
+    ?? value.updatedAt ?? value.updated_at ?? value.updateTime
   if (!createdAt || !Number.isFinite(Date.parse(createdAt))) return undefined
   const author = userOf(value)
   if (!author) return undefined
-  const updated = value.updatedAt ?? value.updated_at ?? createdAt
+  const updated = value.updatedAt ?? value.updated_at ?? value.updateTime ?? createdAt
   return { localId, title: String(value.title ?? ''), description: value.description ?? value.body ?? '',
-    state: String(value.state ?? ''), author, createdAt: new Date(createdAt).toISOString(),
+    state: String(value.state ?? value.status ?? ''), author, createdAt: new Date(createdAt).toISOString(),
     updatedAt: new Date(Number.isFinite(Date.parse(updated)) ? updated : createdAt).toISOString(),
-    webUrl: value.webUrl ?? value.web_url ?? value.url ?? '',
+    webUrl: value.webUrl ?? value.web_url ?? value.detailUrl ?? value.url ?? '',
     sourceBranch: value.sourceBranch ?? value.source_branch ?? '', targetBranch: value.targetBranch ?? value.target_branch ?? '' }
 }
 
 const RawCommentSchema = z.looseObject({
-  id: ID, content: z.string().nullish(), body: z.string().nullish(), note: z.string().nullish(), text: z.string().nullish(),
+  id: ID.optional(), comment_biz_id: ID.optional(),
+  content: z.string().nullish(), body: z.string().nullish(), note: z.string().nullish(), text: z.string().nullish(),
   author: z.unknown().optional(), user: z.unknown().optional(), creator: z.unknown().optional(),
+  comment_time: z.string().nullish(), last_edit_time: z.string().nullish(),
   createdAt: z.string().nullish(), created_at: z.string().nullish(), updatedAt: z.string().nullish(), updated_at: z.string().nullish(),
-  parentId: ID.nullish(), parent_id: ID.nullish(), replyToId: ID.nullish(), inReplyToId: ID.nullish(),
-  path: z.string().nullish(), line: z.number().nullish(), webUrl: z.string().nullish(), web_url: z.string().nullish(), url: z.string().nullish(),
+  parent_comment_biz_id: ID.nullish(), parentId: ID.nullish(), parent_id: ID.nullish(), replyToId: ID.nullish(), inReplyToId: ID.nullish(),
+  filePath: z.string().nullish(), path: z.string().nullish(), line_number: z.number().nullish(), line: z.number().nullish(),
+  webUrl: z.string().nullish(), web_url: z.string().nullish(), url: z.string().nullish(), is_deleted: z.boolean().nullish(),
 })
 export function normalizeComment(raw) {
   const parsed = RawCommentSchema.safeParse(raw)
   if (!parsed.success) return undefined
   const value = parsed.data
-  const createdAt = value.createdAt ?? value.created_at ?? value.updatedAt ?? value.updated_at
-  const updatedAt = value.updatedAt ?? value.updated_at ?? value.createdAt ?? value.created_at
+  const id = value.comment_biz_id ?? value.id
+  if (id == null || id === '') return undefined
+  const createdAt = value.comment_time ?? value.createdAt ?? value.created_at ?? value.updatedAt ?? value.updated_at
+  const updatedAt = value.last_edit_time ?? value.updatedAt ?? value.updated_at ?? createdAt
   if (!createdAt || !Number.isFinite(Date.parse(createdAt))) return undefined
   const author = userOf(value)
   if (!author) return undefined
-  const parent = value.parentId ?? value.parent_id ?? value.replyToId ?? value.inReplyToId
-  return { id: String(value.id), content: value.content ?? value.body ?? value.note ?? value.text ?? '',
+  const parent = value.parent_comment_biz_id ?? value.parentId ?? value.parent_id ?? value.replyToId ?? value.inReplyToId
+  return { id: String(id), content: value.content ?? value.body ?? value.note ?? value.text ?? '',
     author, createdAt: new Date(createdAt).toISOString(),
     updatedAt: new Date(Number.isFinite(Date.parse(updatedAt ?? '')) ? updatedAt : createdAt).toISOString(),
-    ...(parent != null ? { parentId: String(parent) } : {}), path: value.path ?? '', line: value.line ?? null,
+    ...(parent != null ? { parentId: String(parent) } : {}), ...(value.is_deleted === true ? { deleted: true } : {}),
+    path: value.filePath ?? value.path ?? '', line: value.line_number ?? value.line ?? null,
     webUrl: value.webUrl ?? value.web_url ?? value.url ?? '' }
 }
 
@@ -162,7 +170,6 @@ export class CodeupClient {
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value))
     }
-    url.searchParams.set('accessToken', token)
     const timeout = AbortSignal.timeout(30_000)
     const signal = this.signal ? AbortSignal.any([this.signal, timeout]) : timeout
     const response = await this.fetch(url.toString(), {
@@ -213,8 +220,8 @@ export class CodeupClient {
 
   async listMergeRequests(page = 1, perPage = 100) {
     const { organizationId, repositoryId } = this.config
-    const payload = await this.request('GET', `${repoPath(organizationId, repositoryId)}/changeRequests`,
-      { query: { page, perPage, state: 'all', sort: 'updated_at', orderBy: 'desc' } })
+    const payload = await this.request('GET', `/oapi/v1/codeup/organizations/${encode(organizationId)}/changeRequests`,
+      { query: { page, perPage, projectIds: repositoryId, orderBy: 'updated_at', sort: 'desc' } })
     return listFrom(payload, 'merge request').map(normalizeMergeRequest).filter(Boolean)
   }
 
@@ -224,28 +231,21 @@ export class CodeupClient {
     return normalizeMergeRequest(payload.result ?? payload.data ?? payload)
   }
 
-  async listComments(localId, page = 1, perPage = 100) {
+  async listComments(localId) {
     const { organizationId, repositoryId } = this.config
-    const payload = await this.request('GET',
-      `${repoPath(organizationId, repositoryId)}/changeRequests/${encode(localId)}/comments`,
-      { query: { page, perPage } })
+    const payload = await this.request('POST',
+      `${repoPath(organizationId, repositoryId)}/changeRequests/${encode(localId)}/comments/list`, { body: {} })
     return listFrom(payload, 'comment').map(normalizeComment).filter(Boolean)
   }
 
   async listAllComments(localId) {
-    const comments = []
-    for (let page = 1; page <= 20; page++) {
-      const items = await this.listComments(localId, page, 100)
-      comments.push(...items)
-      if (items.length < 100) return comments
-    }
-    throw new Error(`Codeup merge request !${localId} has too many comments to read in one poll`)
+    return this.listComments(localId)
   }
 
   async createComment(localId, content) {
     const { organizationId, repositoryId } = this.config
     return this.request('POST', `${repoPath(organizationId, repositoryId)}/changeRequests/${encode(localId)}/comments`,
-      { body: { content } })
+      { body: { comment_type: 'GLOBAL_COMMENT', content, draft: false, resolved: false } })
   }
 }
 

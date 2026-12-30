@@ -6,6 +6,7 @@ import type { SourceContext, SourceHost } from '../../src/sources/host.ts'
 import type { ContextPart, ContextPartName, Localized, SourceKind } from '../../src/sources/kind.ts'
 
 export const SOURCE: 'codeup'
+export const DEFAULT_API_BASE: string
 export type CodeupConfig = {
   organizationId: string
   repository: string
@@ -32,7 +33,7 @@ export interface CodeupMergeRequest {
 }
 export interface CodeupComment {
   id: string; content: string; author: CodeupAuthor; createdAt: string; updatedAt: string
-  parentId?: string; path: string; line: number | null; webUrl: string
+  parentId?: string; deleted?: true; path: string; line: number | null; webUrl: string
 }
 export interface CodeupRepo { organizationId: string; repositoryId: string; repository: string; pathWithNamespace: string; webUrl: string }
 export interface CodeupClient {
@@ -40,7 +41,7 @@ export interface CodeupClient {
   resolveRepository(): Promise<CodeupRepo>
   listMergeRequests(page?: number, perPage?: number): Promise<CodeupMergeRequest[]>
   getMergeRequest(localId: number): Promise<CodeupMergeRequest | undefined>
-  listComments(localId: number, page?: number, perPage?: number): Promise<CodeupComment[]>
+  listComments(localId: number): Promise<CodeupComment[]>
   listAllComments(localId: number): Promise<CodeupComment[]>
   createComment(localId: number, content: string): Promise<unknown>
 }

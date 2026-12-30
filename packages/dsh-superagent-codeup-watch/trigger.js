@@ -52,7 +52,7 @@ export function mergeRequestTrigger(mr, account, repo) {
 
 /** Builds the Trigger for one merge request comment; its ID includes the edit version so a later edit is a new event. */
 export function mergeRequestCommentTrigger(comment, mr, account, repo) {
-  if (!comment.author || sameName(comment.author.id, account) || automatedBody(comment.content)) return undefined
+  if (comment.deleted === true || !comment.author || sameName(comment.author.id, account) || automatedBody(comment.content)) return undefined
   const place = comment.path ? `${comment.path}${comment.line != null ? `:${comment.line}` : ''}` : ''
   const text = [place, comment.content].filter(Boolean).join('\n\n').trim()
   if (!text) return undefined

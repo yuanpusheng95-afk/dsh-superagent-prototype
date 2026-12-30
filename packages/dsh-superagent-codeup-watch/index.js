@@ -1,13 +1,13 @@
 /** Aliyun Codeup Source kind, polling loop and standalone Cordis component. */
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { CodeupClient, CodeupConfigSchema, CodeupError, configComplete } from './api.js'
+import { CodeupClient, CodeupConfigSchema, CodeupError, DEFAULT_API_BASE, configComplete } from './api.js'
 import {
   SOURCE, codeupChannel, codeupThread, mergeRequestCommentTrigger, mergeRequestTrigger, mergeRequestUrl,
 } from './trigger.js'
 
 export { SOURCE, codeupChannel, codeupThread, mergeRequestTrigger, mergeRequestCommentTrigger, mergeRequestUrl, codeupKey, automatedBody, mentions } from './trigger.js'
-export { CodeupClient, CodeupConfigSchema, CodeupError, configComplete, normalizeAuthor, normalizeRepository, normalizeMergeRequest, normalizeComment, readToken } from './api.js'
+export { CodeupClient, CodeupConfigSchema, CodeupError, DEFAULT_API_BASE, configComplete, normalizeAuthor, normalizeRepository, normalizeMergeRequest, normalizeComment, readToken } from './api.js'
 
 const COMPLETE_HINT = 'Codeup organization, repository and account are not set'
 const same = (left, right) => String(left ?? '').toLowerCase() === String(right ?? '').toLowerCase()
@@ -36,7 +36,7 @@ export const codeupKind = {
     { key: 'tokenFile', type: 'text', advanced: true, label: { zh: '令牌文件', en: 'Token file' },
       hint: { zh: '可选的令牌文件路径；文件里有令牌时优先于环境变量。', en: 'Optional path to a file containing the token; when set it takes precedence over the environment variable.' } },
     { key: 'apiBase', type: 'text', advanced: true, label: { zh: 'OpenAPI 地址', en: 'OpenAPI base URL' },
-      hint: { zh: '默认 https://openapi.aliyuncs.com。', en: 'Defaults to https://openapi.aliyuncs.com.' } },
+      hint: { zh: `默认 ${DEFAULT_API_BASE}。`, en: `Defaults to ${DEFAULT_API_BASE}.` } },
   ],
   health: ['codeup'],
   scope: ({ meta }, config) => {
@@ -275,7 +275,6 @@ async function readCodeupThread(trigger, part, cursor, config) {
       ...(parent.author.bot ? { bot: true } : {}), ...(parent.webUrl ? { url: parent.webUrl } : {}) }] : []
     return { messages, body: { parent: parent ?? null } }
   }
-  const page = cursor === undefined ? 1 : Math.max(1, Number(cursor) || 1)
   const mr = await client.getMergeRequest(localId)
   const mrMessage = mr ? (() => {
     const mrUrl = mergeRequestUrl(mr, repo)
@@ -285,17 +284,17 @@ async function readCodeupThread(trigger, part, cursor, config) {
   if (part === 'root') {
     return { messages: mrMessage ? [mrMessage] : [], body: { mergeRequest: mr ?? null } }
   }
-  const comments = await client.listComments(localId, page, 100)
+  const comments = await client.listComments(localId)
   const messages = []
-  if (mrMessage && page === 1) messages.push(mrMessage)
+  if (mrMessage) messages.push(mrMessage)
   for (const comment of comments) {
     messages.push({ id: `comment:${comment.id}`, from: comment.author.id, at: comment.updatedAt,
       text: [comment.path ? `${comment.path}${comment.line != null ? `:${comment.line}` : ''}` : '', comment.content].filter(Boolean).join('\n\n'),
-      ...(comment.author.bot ? { bot: true } : {}), ...(comment.parentId ? { reply_to: `comment:${comment.parentId}` } : {}),
+      ...(comment.author.bot ? { bot: true } : {}), ...(comment.deleted ? { deleted: true } : {}),
+      ...(comment.parentId ? { reply_to: `comment:${comment.parentId}` } : {}),
       ...(comment.webUrl ? { url: comment.webUrl } : {}) })
   }
-  return { messages, ...(comments.length >= 100 ? { next: String(page + 1) } : {}),
-    body: { mergeRequest: mr ?? null, comments } }
+  return { messages, body: { mergeRequest: mr ?? null, comments } }
 }
 
 /** Sends one Codeup merge request comment idempotently, using a hidden message marker to recognize a retried send. */
