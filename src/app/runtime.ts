@@ -76,6 +76,7 @@ import { GitHubPrWatcher } from './github-pr-watcher.ts'
 import { appendTesterEvidence, latestTesterEvidence, runTesterSession, testerRecords, type TesterEvidence } from './tester.ts'
 import { inspectTesterChangeSet, runTesterUiSmoke } from './tester-ui.ts'
 import { finalizeTesterDesktop, planTesterDesktop } from './tester-desktop.ts'
+import { cleanupEndedWorktrees } from './worktree-cleanup.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
 import type { ResourceHost } from './resources.ts'
@@ -129,6 +130,8 @@ export class Runtime extends Service implements SourceHost {
   private workerWorkspaceCount = 0
   private testerCount = 0
   private readonly testerRuns = new Map<string, Promise<void>>()
+  private worktreeCleanupTimer?: NodeJS.Timeout
+  private cleaningWorktrees = false
   constructor(ctx: Context, readonly machine: Machine, restart: () => void) {
     super(ctx, 'orchestrator')
     const runtime = this
@@ -297,7 +300,22 @@ export class Runtime extends Service implements SourceHost {
     this.executor.resume()
     this.passes.start()
     this.effects.start()
+    this.scheduleWorktreeCleanup()
     this.runtimeHealth.set({ state: 'ready', detail: 'Orchestrator is ready', at: now() })
+  }
+
+  /** Periodically remove only clean worktrees of merged Tickets past the retention window; live or dirty work is kept. */
+  private scheduleWorktreeCleanup(): void {
+    const run = () => {
+      if (this.cleaningWorktrees || this.closing()) return
+      this.cleaningWorktrees = true
+      void cleanupEndedWorktrees(this.store.tickets.list(), { stateDir: this.machine.stateDir, subprocess: this.ctx.subprocess, lifetime: this.lifetime })
+        .catch(error => this.ctx.logger.warn('dsh-superagent worktree cleanup failed: %s', String(error)))
+        .finally(() => { this.cleaningWorktrees = false })
+    }
+    run()
+    this.worktreeCleanupTimer = setInterval(run, 6 * 60 * 60_000)
+    this.worktreeCleanupTimer.unref?.()
   }
 
   /** Enable orchestrator_review for the standalone dsh-superagent-review package. */
@@ -460,6 +478,7 @@ export class Runtime extends Service implements SourceHost {
   stop(): Promise<void> { return this.stopping ??= this.shutdown() }
   private async shutdown(): Promise<void> {
     this.closingFlag = true; const passes = this.passes.stop(); this.stopped.abort()
+    if (this.worktreeCleanupTimer) clearInterval(this.worktreeCleanupTimer)
     this.nightlyScheduler?.stop(); this.githubPrWatcher?.stop()
     try {
       this.assessor.stop()

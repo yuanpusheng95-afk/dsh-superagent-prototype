@@ -1160,7 +1160,7 @@ describe('feishu event consumer', () => {
     ready) echo '[event] ready' >&2; exec sleep 60 ;;
     flaky) echo '[event] ready' >&2; [ "$n" -gt 1 ] && exec sleep 60; exit 1 ;;
     events) echo '[event] ready' >&2; cat '${dir}/events'; touch '${dir}/printed'; exec sleep 60 ;;
-    late) echo '[event] ready' >&2; sleep 1; cat '${dir}/events'; touch '${dir}/printed'; exec sleep 60 ;;
+    late) echo '[event] ready' >&2; trap '' TERM; while [ ! -f '${dir}/go' ]; do :; done; cat '${dir}/events'; touch '${dir}/printed'; trap - TERM; exec sleep 60 ;;
   esac
   `, { mode: 0o755 })
     return path
@@ -1209,7 +1209,8 @@ describe('feishu event consumer', () => {
     running = runFeishu(ctx, controller.signal)
     await vi.waitFor(() => expect(health.feishu).toMatchObject({ state: 'ready' }), until)
     turnOff()
-    // The CLI prints the event a second after it is ready, before the consumer stops for the Source being off.
+    // Release the event only after the Source is off, so a slow test scheduler cannot race the one-second sleep.
+    writeFileSync(join(dir, 'go'), '')
     await vi.waitFor(() => expect(existsSync(join(dir, 'printed'))).toBe(true), until)
     await new Promise(resolve => setTimeout(resolve, 300))
     expect(store.triggers.get(feishuTriggerId('om_9'))).toBeUndefined()
