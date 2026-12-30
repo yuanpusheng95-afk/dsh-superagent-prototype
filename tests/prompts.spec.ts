@@ -70,6 +70,15 @@ it('reads a prompt file whatever its line ends and blank lines, and names a miss
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+it('requires a short non-empty final reply after a report instead of an empty final', () => {
+  for (const role of ['orchestrator', 'worker'] as const) {
+    const prompt = composePrompt(defaultPrompts(), role)
+    expect(prompt).not.toContain('An empty final preserves')
+    expect(prompt.toLowerCase()).toContain('never leave the final reply empty')
+  }
+  expect(composePrompt(defaultPrompts(), 'worker')).toContain('a progress report does not end the turn')
+})
+
 it('leaves the UI before-and-after evidence to the delivery requirements, which a team can change', () => {
   const config = { ...defaultPrompts(), delivery: 'Only capture the finished screen.' }
   for (const role of ['orchestrator', 'worker'] as const) expect(composePrompt(config, role)).not.toContain('Before and After visual evidence')

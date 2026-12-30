@@ -770,6 +770,61 @@ describe('what a worker read', () => {
     expect(h.candidates()).toContain(thanks.id)
   })
 })
+describe('a worker whose turn ends at the output token limit', () => {
+  const endTurn = (sessionId: string, kind: 'max-tokens' | 'completed') => {
+    const agent = h.agents.get(sessionId) as unknown as { session: { snapshotEvents: () => unknown[] } }
+    agent.session.snapshotEvents = () => [{ type: 'turn/end', seq: 1, data: { turn: 1, reason: { kind } } }]
+  }
+  const continued = (sessionId: string) => h.deliveries.mock.calls.map(([call]) => call)
+    .filter(call => call.sessionId === sessionId && call.text.includes('output token limit'))
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+  it('continues automatically instead of reporting waiting, so a person need not send continue', async () => {
+    const one = await h.acceptedTicket(feishu('1', '@bot 修一'))
+    const ticket = () => h.runtime.store.tickets.get(one.ticket.id)!
+    endTurn(one.sessionId, 'max-tokens')
+    idle(one.sessionId)
+    await vi.waitFor(() => expect(continued(one.sessionId)).toHaveLength(1))
+    await settle()
+    expect(continued(one.sessionId)[0]!.text).toContain('short plain-text reply')
+    expect(latestAssignment(ticket())?.report).toBeUndefined()
+    expect(h.runtime.executor.activeCount()).toBe(1)
+    // The continued turn ends normally with no report: the Executor reports waiting as usual.
+    endTurn(one.sessionId, 'completed')
+    idle(one.sessionId)
+    await vi.waitFor(() => expect(latestAssignment(ticket())?.report?.state).toBe('waiting'))
+  })
+  it('continues after a ready report without overwriting it', async () => {
+    const one = await h.acceptedTicket(feishu('1', '@bot 修一'))
+    const ticket = () => h.runtime.store.tickets.get(one.ticket.id)!
+    h.runtime.engine.bindThread(one.ticket.id, { source: 'github', id: '7' }, true)
+    await h.runTool(one.sessionId, 'orchestrator_report', { state: 'ready', summary: 'PR ready' })
+    await h.runtime.idle()
+    endTurn(one.sessionId, 'max-tokens')
+    idle(one.sessionId)
+    await vi.waitFor(() => expect(continued(one.sessionId)).toHaveLength(1))
+    await settle()
+    expect(latestAssignment(ticket())?.report).toMatchObject({ state: 'ready', summary: 'PR ready' })
+    // The continued turn ends normally: the ready report stands and the Executor hands off.
+    endTurn(one.sessionId, 'completed')
+    idle(one.sessionId); await h.runtime.idle()
+    await vi.waitFor(() => expect(h.runtime.executor.activeCount()).toBe(0))
+    expect(latestAssignment(ticket())?.report).toMatchObject({ state: 'ready', summary: 'PR ready' })
+  })
+  it('bounds automatic continuations and then reports waiting', async () => {
+    const one = await h.acceptedTicket(feishu('1', '@bot 修一'))
+    const ticket = () => h.runtime.store.tickets.get(one.ticket.id)!
+    endTurn(one.sessionId, 'max-tokens')
+    idle(one.sessionId)
+    await vi.waitFor(() => expect(continued(one.sessionId)).toHaveLength(1))
+    await settle()
+    idle(one.sessionId)
+    await vi.waitFor(() => expect(continued(one.sessionId)).toHaveLength(2))
+    await settle()
+    idle(one.sessionId)
+    await vi.waitFor(() => expect(latestAssignment(ticket())?.report?.state).toBe('waiting'))
+    expect(continued(one.sessionId)).toHaveLength(2)
+  })
+})
 it('reports nothing for a worker whose turn ends while it waits out the backoff of a passing failure', async () => {
   const one = await h.acceptedTicket(feishu('1', '@bot 修一'))
   const agent = h.agents.get(one.sessionId)!

@@ -34,6 +34,16 @@ const BACKGROUND_LIMIT_MS = 30 * 60_000
 const SHUTDOWN_STOP_MS = 10_000
 /** How long a worker that goes on after a passing failure waits for a worker slot, or for processing to resume, between looks. */
 const SLOT_WAIT_MS = 5000
+/** How many times in a row a Worker turn cut off at the output-token limit is continued automatically under one Assignment. */
+const AUTO_CONTINUE_LIMIT = 2
+/** What a Worker receives when its turn ended at the output-token limit, so it can finish its reply and any missing report without a person's "continue". */
+const AUTO_CONTINUE_TEXT = 'Your previous turn ended at the output token limit and its final reply was cut off. Continue from where you stopped without repeating completed work. '
+  + 'If your outcome is not yet recorded, call orchestrator_report now; if it is, do not repeat it. Finish with a short plain-text reply; never leave the final reply empty.'
+/** Whether the Agent's latest turn ended because a model request reached the output-token limit. */
+const endedAtTokenLimit = (agent: Agent): boolean => {
+  const end = agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')
+  return end?.type === 'turn/end' && end.data.reason.kind === 'max-tokens'
+}
 /** True when an Input comes from a person: a non-context human Trigger, the owner's direct answer, or a direct text input such as a status request. */
 const fromPerson = (input?: TicketInput): boolean => !!input && (humanInput(input) || input.kind === 'text')
 /**
@@ -213,6 +223,8 @@ export class DshExecutor implements Executor {
   private readonly transient = new Map<string, number>()
   /** Assignment IDs currently waiting on a transient-failure backoff timer before resuming their worker turn. */
   private readonly resuming = new Set<string>()
+  /** Automatic continuations sent for each Assignment after its Worker turn ended at the output-token limit. */
+  private readonly continuations = new Map<string, number>()
   /**
    * The looks at background work of workers that went idle, by ticket, which hold their slots; a look ends when its worker
    * runs again or its Assignment ends.
@@ -358,6 +370,7 @@ export class DshExecutor implements Executor {
    */
   stop(ticket: Ticket, assignment: Assignment, reason: string): void {
     this.transient.delete(assignment.id); this.transient.delete(`launch:${assignment.id}`)
+    this.resuming.delete(assignment.id); this.continuations.delete(assignment.id)
     const report = assignment.report
     const busy = !!assignment.deliveredAt && !!report && assignment.deliveredAt >= report.at
     const ownTurn = (report?.state === 'ready' || report?.state === 'waiting' || report?.state === 'dropped') && !busy
@@ -600,6 +613,36 @@ export class DshExecutor implements Executor {
       }))
     }
   }
+  /**
+   * Automatically continues a Worker turn that ended at the output-token limit, at most {@link AUTO_CONTINUE_LIMIT}
+   * times per Assignment, so an empty or cut-off closing reply never needs a person to send "continue". Returns
+   * whether this took over the idle; the continuation reserves a slot and waits while processing is paused.
+   */
+  private continueTruncated(ticket: Ticket, assignment: Assignment): boolean {
+    if (ticket.undelivered.length) return false
+    const attempts = this.continuations.get(assignment.id) ?? 0
+    if (attempts >= AUTO_CONTINUE_LIMIT) return false
+    this.continuations.set(assignment.id, attempts + 1)
+    this.resuming.add(assignment.id)
+    const go = () => {
+      if (this.host.closing()) { this.resuming.delete(assignment.id); return }
+      const current = this.host.store.tickets.get(ticket.id)
+      if (!current || !liveTicket(current) || runningAssignment(current)?.id !== assignment.id) {
+        this.resuming.delete(assignment.id); this.continuations.delete(assignment.id); return
+      }
+      if (this.host.paused()) { this.after(SLOT_WAIT_MS, go); return }
+      const waking = !this.running(current)
+      try { if (waking) this.slots.reserve(ticket.id, 'wake') } catch (failure) {
+        if (!(failure instanceof Later)) throw failure
+        this.after(SLOT_WAIT_MS, go); return
+      }
+      const sent = this.host.sessions.prompt(workerSessionId(ticket.id), `continue:${assignment.id}:${attempts + 1}`, AUTO_CONTINUE_TEXT, 'queue')
+      void this.background(sent.finally(() => { if (waking) this.slots.free(ticket.id); this.resuming.delete(assignment.id) })
+        .catch(failure => { this.failed(ticket.id, String(failure)) }))
+    }
+    go()
+    return true
+  }
   private async workerIdle(ticket: Ticket, idle: Assignment, agent: Agent): Promise<void> {
     await agent.whenIdle()
     // A turn that failed for a passing reason goes on after its backoff, which is no end of the turn.
@@ -620,6 +663,10 @@ export class DshExecutor implements Executor {
     }
     const before = live()
     if (!before || this.host.closing()) return
+    // A turn cut off at the output-token limit goes on automatically rather than waiting for a person to send "continue".
+    if (endedAtTokenLimit(agent)) {
+      if (this.continueTruncated(before, idle)) return
+    } else this.continuations.delete(idle.id)
     // A turn a person started in the Session is the person's work, which goes on in the background as any turn's does.
     const report = runningAssignment(before)?.report, person = this.personal.get(ticket.id)
     // The worker read what reached it before a turn that ended: one it handed off with, or one whose background work ended.

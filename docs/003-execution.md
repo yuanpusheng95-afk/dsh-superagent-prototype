@@ -127,6 +127,8 @@ When an Executor Session reports `blocked` or `failed`, or fails to start or err
 
 A passing failure of the model provider or the network, an HTTP 408, 429 or 5xx or a refused, reset or timed-out connection, is tried again first, three times with a growing backoff: a launch runs again, and a worker whose turn failed is told to go on; a failed prepare command is not tried again.
 
+A worker turn that ends at the output-token limit, including a reasoning-only empty closing reply that the provider reports as one, is not left waiting for a person to send "continue": the Executor automatically sends the worker a short continuation message, at most twice in a row per Assignment, asking it to finish its reply and any missing report. The prompts also require a short non-empty final reply after a report.
+
 Once failed, CI and bot messages are recorded on it, but they are not delivered and do not wake the Session.
 
 Its tools stay available, so a person can continue in the Session directly.

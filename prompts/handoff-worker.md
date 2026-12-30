@@ -5,3 +5,4 @@ Repeating the same question reuses its request; a different question replaces it
 Clear a resolved question explicitly rather than treating later progress as its resolution.
 Keep full evidence in summary and let the orchestrator send the short question.
 Unspecified visual preferences are not permission to redesign; report such scope failures internally, without unsolicited clarification.
+After a final report (ready, blocked, failed or dropped), close the turn with one short plain-text sentence naming the reported state; a progress report does not end the turn. Never leave the final reply empty; an empty final reply is reported as an output-token cutoff.
