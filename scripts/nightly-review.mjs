@@ -14,8 +14,8 @@ export const DEFAULT_NIGHTLY_CUTOVER = '2026-12-22T10:09:00.000Z'
 function parseEvidence(dbPath) {
   const db = new DatabaseSync(dbPath, { readOnly: true })
   try {
-    const rows = db.prepare("SELECT key, value FROM kv WHERE key LIKE 'review-record:%' OR key LIKE 'environment:acceptance:%'").all()
-    const reviews = [], acceptances = []
+    const rows = db.prepare("SELECT key, value FROM kv WHERE key LIKE 'review-record:%' OR key LIKE 'environment:acceptance:%' OR key LIKE 'tester-record:%'").all()
+    const reviews = [], acceptances = [], testers = []
     for (const row of rows) {
       let value
       try { value = JSON.parse(row.value) } catch { continue }
@@ -23,14 +23,16 @@ function parseEvidence(dbPath) {
         for (const review of Array.isArray(value) ? value : []) reviews.push({ ...review, ticketId: review.ticketId ?? row.key.slice('review-record:'.length) })
       } else if (row.key.startsWith('environment:acceptance:')) {
         for (const acceptance of Array.isArray(value) ? value : []) acceptances.push(acceptance)
+      } else if (row.key.startsWith('tester-record:')) {
+        for (const tester of Array.isArray(value) ? value : []) testers.push({ ...tester, ticketId: tester.ticketId ?? row.key.slice('tester-record:'.length) })
       }
     }
-    return { reviews, acceptances }
+    return { reviews, acceptances, testers }
   } finally { db.close() }
 }
 
 /** Pure report builder so the nightly digest can be tested without GitHub or SQLite. */
-export function buildNightlyReport({ repo, since, until, cutover, merged, reviews, acceptances }) {
+export function buildNightlyReport({ repo, since, until, cutover, merged, reviews, acceptances, testers = [] }) {
   const inWindow = merged.filter(pr => pr.merged_at && pr.merged_at >= since && pr.merged_at <= until && (!cutover || pr.merged_at >= cutover))
     .sort((a, b) => String(a.merged_at).localeCompare(String(b.merged_at)))
   const lines = [`# Nightly review — ${repo}`, '', `Window: ${since} → ${until}`, ...(cutover ? [`Legacy cutover: ${cutover} (earlier merges are outside this digest)`] : []), `Merged PRs: ${inWindow.length}`, '']
@@ -51,6 +53,12 @@ export function buildNightlyReport({ repo, since, until, cutover, merged, review
       if (requests.length) signals.push(`PR #${pr.number} needed ${requests.length} request_changes round(s) before approval: ${requests.map(item => String(item.summary ?? '').replaceAll('\n', ' ').slice(0, 180)).join(' / ')}`)
       const rejected = accepted.filter(item => item.status === 'rejected')
       if (rejected.length) signals.push(`PR #${pr.number} had ${rejected.length} rejected ready claim(s): ${rejected.map(item => `${item.reason ?? 'unknown'}${item.message ? ` — ${String(item.message).replaceAll('\n', ' ').slice(0, 120)}` : ''}`).join('; ')}`)
+      const ticketIds = new Set(accepted.map(item => item.ticketId).filter(Boolean))
+      for (const tester of testers.filter(item => ticketIds.has(item.ticketId) && item.verdict !== 'pass')) {
+        const details = [tester.summary, ...(Array.isArray(tester.failures) ? tester.failures : [])]
+          .filter(value => typeof value === 'string' && value.trim()).join(' — ').replaceAll('\n', ' ').slice(0, 320)
+        signals.push(`PR #${pr.number} acceptance tester at ${String(tester.head ?? 'unknown').slice(0, 12)} reported ${String(tester.verdict ?? 'unknown')}${details ? `: ${details}` : ''}`)
+      }
     }
     lines.push('')
   }
@@ -99,10 +107,10 @@ async function main() {
     const files = response.ok ? await response.json() : []
     merged.push({ ...pr, files: Array.isArray(files) ? files : [] })
   }
-  const { reviews, acceptances } = parseEvidence(dbPath)
+  const { reviews, acceptances, testers } = parseEvidence(dbPath)
   const cutover = option('--cutover') ?? DEFAULT_NIGHTLY_CUTOVER
   if (!Number.isFinite(Date.parse(cutover))) throw new Error('--cutover must be an ISO timestamp')
-  const report = buildNightlyReport({ repo, since, until: now, cutover, merged, reviews, acceptances })
+  const report = buildNightlyReport({ repo, since, until: now, cutover, merged, reviews, acceptances, testers })
   const out = option('--out') || join(dirname(dbPath), 'nightly', `nightly-${now.slice(0, 10)}.md`)
   mkdirSync(dirname(out), { recursive: true })
   writeFileSync(out, report.markdown)

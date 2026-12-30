@@ -1,6 +1,6 @@
 /** GitHub source kind definition, notification and repository polling loops, and Cordis plugin entry. */
 import type { Context } from '@deepseek-ai/cordis'
-import { key, type Thread } from '../core/index.ts'
+import { key, liveTicket, type Thread } from '../core/index.ts'
 import { sameName } from '../infra/text.ts'
 import { GithubAccountsSchema } from '../deployment.ts'
 import { CliError, validItems, type Tally } from '../infra/commands.ts'
@@ -12,7 +12,7 @@ import type { GithubComment, PullRef } from './github-trigger.ts'
 import { observePull, pullsOf, readPull, type Pull } from './github-pull.ts'
 import { health, sourceContext, type Health, type SourceContext, type SourceHost } from './host.ts'
 import { KV } from '../kv.ts'
-import { cursorAt, pause, POLL_HORIZON_MS, pollThreads as pollEach } from './poll.ts'
+import { cursorAt, pause, POLL_HORIZON_MS, polled, pollThreads as pollEach } from './poll.ts'
 import type { Localized, SourceKind } from './kind.ts'
 import { z } from 'zod'
 
@@ -142,12 +142,15 @@ export function pollFailure(failures: number, threshold: number, error: unknown)
 /** A polling round can wait for many sequential GitHub reads, but must not stay in flight forever after a network/sleep stall. */
 export const GITHUB_POLL_ROUND_TIMEOUT_MS = 5 * 60_000
 export const GITHUB_WATCH_RESTART_DELAY_MS = 5_000
-async function pollGithubRound(ctx: SourceContext, signal: AbortSignal): Promise<number> {
+export const GITHUB_THREAD_BATCH_SLOTS = 6
+export const GITHUB_THREAD_BATCH_CONCURRENCY = 4
+export interface GithubPollRoundOptions { threadBatch?: { slot: number; slots: number; concurrency?: number } }
+async function pollGithubRound(ctx: SourceContext, signal: AbortSignal, options: GithubPollRoundOptions = {}): Promise<number> {
   const timeout = new AbortController()
   const timer = setTimeout(() => timeout.abort(), GITHUB_POLL_ROUND_TIMEOUT_MS)
   timer.unref?.()
   try {
-    const interval = await pollRound(ctx, AbortSignal.any([signal, timeout.signal]))
+    const interval = await pollRound(ctx, AbortSignal.any([signal, timeout.signal]), options)
     if (timeout.signal.aborted) throw new Error(`GitHub poll round timed out after ${GITHUB_POLL_ROUND_TIMEOUT_MS / 1000}s`)
     return interval
   } finally { clearTimeout(timer) }
@@ -156,6 +159,7 @@ async function watch(ctx: SourceContext, signal: AbortSignal): Promise<void> {
   let interval = 60
   let failures = 0
   let pollSeconds = 60
+  let threadSlot = 0
   await ctx.ready
   while (!signal.aborted) {
     let config: GithubConfig | undefined
@@ -169,7 +173,7 @@ async function watch(ctx: SourceContext, signal: AbortSignal): Promise<void> {
       config = ctx.config<GithubConfig>(SOURCE)
       if (config) {
         pollSeconds = Math.max(60, Number(config.pollSeconds) || 60)
-        interval = await pollGithubRound(ctx, signal)
+        interval = await pollGithubRound(ctx, signal, { threadBatch: { slot: threadSlot, slots: GITHUB_THREAD_BATCH_SLOTS, concurrency: GITHUB_THREAD_BATCH_CONCURRENCY } })
         failures = 0
       } else {
         ctx.report('github', health('paused', 'sourceOff'))
@@ -178,6 +182,8 @@ async function watch(ctx: SourceContext, signal: AbortSignal): Promise<void> {
       failures += 1
       const failed = pollFailure(failures, config?.failuresBeforeError ?? 1, error)
       if (!signal.aborted && failed) ctx.report('github', failed)
+    } finally {
+      threadSlot = (threadSlot + 1) % GITHUB_THREAD_BATCH_SLOTS
     }
     await pause(Math.max(interval, pollSeconds) * 1000, signal)
   }
@@ -317,12 +323,12 @@ async function pollBranchCi(ctx: SourceContext, round: Round): Promise<void> {
  * (24h+) threads are recorded only on the thread and in health detail.
  * @returns the polling interval requested by GitHub, in seconds.
  */
-export async function pollRound(ctx: SourceContext, signal?: AbortSignal): Promise<number> {
+export async function pollRound(ctx: SourceContext, signal?: AbortSignal, options: GithubPollRoundOptions = {}): Promise<number> {
   const round = newRound(signal)
   const notified = await pollNotifications(ctx, round).then(value => ({ value }), (error: unknown) => ({ error }))
   await pollRepository(ctx, round)
   await pollTicketPulls(ctx, signal, round)
-  await pollThreads(ctx, signal, round)
+  await pollThreads(ctx, signal, round, options.threadBatch)
   if ('error' in notified) throw notified.error
   const { count, interval } = notified.value
   if (signal?.aborted) return interval
@@ -467,7 +473,20 @@ function nameThread(ctx: SourceContext, number: number, title: string): void {
   ctx.threads.describe(`github:${number}`, { label: `#${number} ${title}`, facts: { number: { value: `#${number}` } } })
 }
 /** Polls subscribed Issue and PR Threads not already read in this round; a deleted (410) Issue is still polled within the horizon (costing one read) and does not fail the round. */
-export async function pollThreads(ctx: SourceContext, signal?: AbortSignal, round = newRound(signal)): Promise<void> {
+export async function pollThreads(ctx: SourceContext, signal?: AbortSignal, round = newRound(signal),
+  batch?: { slot: number; slots: number; concurrency?: number }): Promise<void> {
+  let selected: Set<string> | undefined
+  if (batch && batch.slots > 0) {
+    const eligible = ctx.threads.subscribed(SOURCE).filter(thread => polled(ctx, thread))
+    const live = eligible.filter(thread => thread.subscriptions.some(id => {
+      const ticket = ctx.tickets.get(id)
+      return !!ticket && liveTicket(ticket)
+    }))
+    const liveKeys = new Set(live.map(thread => thread.key))
+    const ended = eligible.filter(thread => !liveKeys.has(thread.key))
+    const slot = ((batch.slot % batch.slots) + batch.slots) % batch.slots
+    selected = new Set([...live, ...ended.filter((_, index) => index % batch.slots === slot)].map(thread => thread.key))
+  }
   await pollEach(ctx, SOURCE, () => stopped(ctx, round), async thread => {
     try { await pollThread(ctx, round, thread) }
     catch (error) {
@@ -475,7 +494,8 @@ export async function pollThreads(ctx: SourceContext, signal?: AbortSignal, roun
       if (deleted(error)) round.dropped.push(Number(thread.ref.id)); else round.failures.push(`${thread.key}: ${String(error)}`)
       throw error
     }
-  }, thread => round.read.has(Number(thread.ref.id)))
+  }, thread => round.read.has(Number(thread.ref.id)) || (selected !== undefined && !selected.has(thread.key)),
+  { concurrency: batch?.concurrency ?? 1 })
 }
 async function pollThread(ctx: SourceContext, round: Round, thread: Thread): Promise<void> {
   // The default branch's CI Thread has no Issue or PR to read; its CI arrives as Triggers.

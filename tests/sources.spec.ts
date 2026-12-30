@@ -526,6 +526,21 @@ describe('github source', () => {
     expect(bare(reads)).toEqual(['issues/7/comments'])
     h.store.close()
   })
+  it('polls live-ticket threads every round and rotates ended threads through bounded batches', async () => {
+    const h = host()
+    const recent = new Date().toISOString()
+    const thread = (id: number, subscriptions: string[]) => h.store.threads.save({
+      key: `github:${id}`, ref: { source: 'github', id: String(id) }, createdAt: recent, lastAt: recent,
+      subscriptions, correlated: [], pending: [], meta: { number: id, isPr: false, title: `Issue ${id}` },
+    })
+    for (const id of [1, 2, 3, 4]) thread(id, ['closed-ticket'])
+    h.store.tickets.save(openTicket('live-ticket'))
+    thread(3, ['live-ticket'])
+    const reads = github(h, {})
+    await pollGithubThreads(h, undefined, undefined, { slot: 1, slots: 2, concurrency: 2 })
+    expect(bare(reads).sort()).toEqual(['issues/2/comments', 'issues/3/comments'])
+    h.store.close()
+  })
   it('polls a subscribed Thread while a live ticket follows it or its last Trigger is under two weeks old', async () => {
     const h = host()
     const day = 24 * 3600_000

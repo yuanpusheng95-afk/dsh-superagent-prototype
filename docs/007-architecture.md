@@ -198,6 +198,8 @@ That context supplies deployment and commands, setup readiness (`ready`, `config
 
 The GitHub watch loop supervises its own polling: setup-pending waits instead of exiting permanently, every polling round has a five-minute abort timeout, and an unexpected loop failure is reported as Source health and restarted after a short delay. A sleep/wake or transient network stall therefore recovers without a manual bundle reload.
 
+Within each round, Threads belonging to live Tickets are polled every time, while historical subscribed Threads rotate through six bounded-concurrency batches; this keeps a round short without increasing the notification poll interval or exhausting the GitHub API budget.
+
 ### DshExecutor
 
 `DshExecutor` (`src/executor/dsh.ts`) provides one Session and directory per Ticket. `start` and `deliver` enqueue `launch` and `delivery` effects. `stop` cancels the turn through `Store.afterCommit`, so a rolled-back end does not stop the worker.

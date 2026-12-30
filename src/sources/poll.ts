@@ -14,12 +14,15 @@ export function polled(ctx: SourceContext, thread: Thread, now = Date.now()): bo
 }
 /** Steps a poll start timestamp back by 5 seconds so late-arriving remote events are not missed; deterministic trigger IDs deduplicate overlaps. */
 export const cursorAt = (started: string): string => new Date(Date.parse(started) - 5000).toISOString()
-/** Polls each subscribed Thread of `source` within the horizon independently; records failures on the Thread as `pollError` (unless `stopped()`) and clears `pollError` on success. */
+/**
+ * Polls each subscribed Thread of `source` within the horizon independently; records failures on the Thread as `pollError`
+ * (unless `stopped()`) and clears `pollError` on success. Concurrency > 1 polls independent Threads in bounded parallel.
+ */
 export async function pollThreads(ctx: SourceContext, source: string, stopped: () => boolean, poll: (thread: Thread) => Promise<void>,
-  skip: (thread: Thread) => boolean = () => false): Promise<void> {
-  for (const thread of ctx.threads.subscribed(source)) {
-    if (stopped()) return
-    if (skip(thread) || !polled(ctx, thread)) continue
+  skip: (thread: Thread) => boolean = () => false, options: { concurrency?: number } = {}): Promise<void> {
+  const threads = ctx.threads.subscribed(source)
+  const run = async (thread: Thread): Promise<void> => {
+    if (stopped() || skip(thread) || !polled(ctx, thread)) return
     try {
       await poll(thread)
       ctx.threads.patch(thread.key, { pollError: undefined })
@@ -28,6 +31,24 @@ export async function pollThreads(ctx: SourceContext, source: string, stopped: (
       ctx.threads.patch(thread.key, { pollError: String(error) })
     }
   }
+  const concurrency = Math.max(1, Math.min(threads.length || 1, Math.floor(options.concurrency ?? 1)))
+  if (concurrency === 1) {
+    for (const thread of threads) {
+      if (stopped()) return
+      await run(thread)
+    }
+    return
+  }
+  let next = 0
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    for (;;) {
+      if (stopped()) return
+      const index = next++
+      const thread = threads[index]
+      if (!thread) return
+      await run(thread)
+    }
+  }))
 }
 /** Waits `ms` or until `signal` aborts using global `setTimeout` so test fake timers can drive polling loops. */
 export function pause(ms: number, signal: AbortSignal): Promise<void> {

@@ -35,3 +35,14 @@ it('excludes legacy merges before the configured cutover', () => {
   expect(report.markdown).toContain('Legacy cutover: 2026-12-21T11:00:00Z')
   expect(report.signals).toEqual(expect.arrayContaining([expect.stringContaining('PR #4')]))
 })
+
+it('includes failed acceptance-tester details so reflection can distinguish tester defects from environment blockers', () => {
+  const report = buildNightlyReport({ ...base, merged: [merged[0]!], reviews: [], acceptances: [
+    { pullRequest: { number: 3 }, ticketId: 'ticket-3', status: 'verified', commit: 'a'.repeat(40), gates: [{ gateId: 'repo-check' }] },
+  ] as never, testers: [
+    { ticketId: 'ticket-3', head: 'c'.repeat(40), verdict: 'fail', summary: 'Tester evidence write failed', failures: ['EPERM writing ~/.dsh/state'] },
+    { ticketId: 'ticket-3', head: 'a'.repeat(40), verdict: 'pass', summary: 'Verified', failures: [] },
+  ] })
+  expect(report.signals).toEqual(expect.arrayContaining([expect.stringContaining(`acceptance tester at ${'c'.repeat(12)} reported fail: Tester evidence write failed — EPERM writing ~/.dsh/state`)]))
+  expect(report.signals.join('\n')).not.toContain('reported pass')
+})

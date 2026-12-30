@@ -30,6 +30,15 @@ it('asks for a proposal-only regression test candidate and keeps unsafe paths ou
   expect(reflection.testCandidates?.map(item => item.id)).toEqual(['safe-test'])
 })
 
+it('requires evidence-grounded attribution and distinguishes tester tooling defects from environment blockers', () => {
+  const prompt = buildReflectionPrompt({ digest: 'd', lessons: 'l', activeRules: [], cases: [] })
+  expect(prompt).toContain('Do not invent environmental explanations')
+  expect(prompt).toContain('EPERM')
+  expect(prompt).toContain('Deterministic tooling defects belong in product/tooling fixes')
+  expect(prompt).toContain('Do not write a blanket rule such as "do not edit product code"')
+  expect(prompt).toContain('acceptance retries alone are not that evidence')
+})
+
 it('asks for at most one replayable hard-gate candidate and includes active gates in the prompt', () => {
   const prompt = buildReflectionPrompt({ digest: 'd', lessons: 'l', activeRules: [], activeGates: [{ id: 'break-check', name: 'Break check', command: 'node scripts/break-check.mjs' }], priorGateCandidates: [{ id: 'old-gate', title: 'Old gate', command: 'old', status: 'rejected', operatorNote: 'bad replay' }], cases: [] })
   expect(prompt).toContain('Propose at most 1 gateCandidate')
