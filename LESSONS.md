@@ -57,3 +57,29 @@ PR #76 required three request_changes rounds before approval. The first two were
 Seen: 1 day. Evidence: Nightly digest merged-work table and follow-up note; cases fe6939027090d26a99b024cd67cdf4bb, e4dff514e4e46959750fbacb5ebae8dd, ed6e8b574dbc26304ead52859bf8939d, d49bf0d19ff7fcf85bf1a99a9b4d19a5, 0ccf0fe65bd9b6299ba1232d03434c49, c594ed00addb5e6f6c69ef50d21277fc.
 
 PRs #58, #67, #69, #71, #74, and #76 each had repo-check, red-check, break-check, and web-ui-smoke verified and superagent approval. PR #58 and PR #67 both touched src/app/runtime.ts and src/app/worker-workspace.ts but showed no rework signal. The window provides no code-failure evidence for new rules, gates, or tests.
+
+## 2026-12-31
+
+### Live provider probes exposed adapter defects hidden by mocks
+
+Seen: 1 day. Evidence: PR #86 acceptance tester: 'the Gitee comment poller does not request newest-first ordering and breaks on real >1000-comment threads'; '/issues/{number}/comments ignores sort=updated&direction=desc and only honors order=desc'; 'Gitee Issue comment triggers still fail to match their own ThreadContex...'. Cases b8ded37808911583a85e9b68f4e423c0, 795d0167e9014b863137ebba81db60ca, f9eb2fdb445c5124d6628889cf640fd3, f3d3c255b409985202cfdbb778967c51.
+
+PR #86 needed three request_changes rounds. Typecheck, build, focused tests, real-browser, and desktop checks passed, but live Gitee API probes found the comment poller did not request newest-first ordering and used an unsupported query parameter on /issues/{number}/comments, which only honors order=desc. Long comment threads (>~1000) could therefore exhaust the 10-page limit and stall polling. A third round found Gitee Issue comment triggers still did not match their own ThreadContext; the digest truncates the exact mismatch, so its cause is not fully established. Root cause of the polling defects: mock behavior diverged from real provider semantics.
+
+### PR #82 acceptance retries were a tester timeout, not a product regression
+
+Seen: 1 day. Evidence: Acceptance tester at e8c17d6816e2 and 0342f1272099: 'tester Session did not finish within 300s'; digest: 'real-browser UI acceptance passed and desktop Computer Use was not selected'. Cases f82f95be3d409225f9d4e4ab7fd6c8ad, 35401362ecc168936952f98ee4823715, a55b4e717be3644d843c2b2e2cb9a7ce.
+
+PR #82 had two request_changes rounds because the independent acceptance tester Session did not finish within 300s on two heads. Real-browser UI acceptance passed and desktop Computer Use was not selected, so the digest cites no product code/test failure. This is a deterministic acceptance-tooling timeout budget defect, not a locked macOS session or missing app window; it should be fixed in tester tooling rather than by changing product behavior. The same 300s budget was previously noted for PR #76 in LESSONS.md.
+
+### PR #80 needed a gate-coverage rerun and a rejected ready claim
+
+Seen: 1 day. Evidence: Digest: 'Acceptance gate "Repository check: install, tests, typecheck, build" exited with 1. Fix the failure and report ready aga...' and 'the verified host acceptance on this head does not cover all gates in the now-ac...'. Cases cf24f3a23a1bbcda10384e05f07726ec, 55a0e6d7e49ea05a81cd914d8c50845d, 48a0cc8a8c8ae1c423b9027cda46c572.
+
+PR #80 was approved after one request_changes round. The digest records one rejected ready claim because the Repository check gate 'exited with 1', and the mechanical merge refused because verified host acceptance on that head did not cover all gates in the now-active set. The failure's underlying test/typecheck cause is not stated. The final head passed all four gates. This matches the active worker local-preflight rule; no new rule is justified.
+
+### All six merged PRs had complete gate and superagent review evidence
+
+Seen: 1 day. Evidence: Merged work table: #77 0d4a89ca195b, #78 16230b0dbdb0, #80 430cd6523049, #82 1139d1807e09, #86 8505a5171e05, #90 844c7ecf8ccc; all show 'verified: repo-check, red-check, break-check, web-ui-smoke' and 'approve'. Cases 8a8f749d23177bcead8cec7e01f0f757, c5b75c1a3fd910cce18b1f0996a9e417, 6666da5bc36ec7c3e2681c108d99bc15.
+
+PRs #77, #78, #80, #82, #86, and #90 each merged with repo-check, red-check, break-check, and web-ui-smoke verified by the host and superagent approval. #77, #78, and #90 needed no request_changes; #80, #82, and #86 needed 1, 2, and 3 rounds respectively. The active gates and review flow caught the adapter defects before merge.
