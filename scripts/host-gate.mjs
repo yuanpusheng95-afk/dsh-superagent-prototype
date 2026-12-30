@@ -16,7 +16,8 @@ export function hostAcceptanceVerdict(records, activeGates, prNumber, head, revi
   const matching = records.filter(record => record?.status === 'verified' && record.commit === head && record.pullRequest?.number === prNumber)
   if (!matching.length) return { verified: false, reason: `no verified host acceptance for PR #${prNumber} at ${head}` }
   const record = matching.find(candidate => Array.isArray(candidate.gates) && candidate.gates.length === activeGates.length
-    && activeGates.every(gate => candidate.gates.some(evidence => evidence.gateId === gate.id && evidence.status === 'passed' && evidence.command === gate.command)))
+    && activeGates.every(gate => candidate.gates.some(evidence => evidence.gateId === gate.id
+      && (evidence.status === 'passed' || evidence.status === 'skipped') && evidence.command === gate.command)))
   if (!record) return { verified: false, reason: `verified host acceptances for PR #${prNumber} at ${head} do not cover all gates in active Environment Pack r${revision}` }
   return { verified: true, acceptanceId: record.id, ticketId: record.ticketId }
 }

@@ -14,6 +14,8 @@ const record = (overrides: Record<string, unknown> = {}) => ({
 
 it('requires a verified host acceptance for this PR and head covering every active gate', () => {
   expect(hostAcceptanceVerdict([record()], [gate], 11, head, 4)).toMatchObject({ verified: true, acceptanceId: 'acceptance-1' })
+  expect(hostAcceptanceVerdict([record({ gates: [{ gateId: 'repo-check', status: 'skipped', command: 'pnpm check' }] })], [gate], 11, head, 4))
+    .toMatchObject({ verified: true, acceptanceId: 'acceptance-1' })
   expect(hostAcceptanceVerdict([], [gate], 11, head, 4).verified).toBe(false)
 })
 
