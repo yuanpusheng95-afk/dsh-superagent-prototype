@@ -82,6 +82,26 @@ const pull = (fields: Record<string, unknown> = {}) => {
 }
 const comment = (fields: Record<string, unknown> = {}) => ({ id: 9, body: '@agent-bot take a look', user: { login: 'alice' },
   created_at: '2026-12-30T07:02:00Z', updated_at: '2026-12-30T07:02:00Z', html_url: 'https://gitee.com/acme/widgets/issues/I8ABC#note_9', ...fields })
+/** 105 recent comments after 2026-12-30T07:00:00Z plus 2011 old ones; Gitee returns oldest-first unless asked for newest-first. */
+function hugeGiteeThread() {
+  const recent = Array.from({ length: 105 }, (_, index) => {
+    const at = new Date(Date.parse('2026-12-30T07:00:10Z') + index * 500).toISOString()
+    return comment({ id: 3000 + index, body: index === 104 ? 'newest @agent-bot' : `recent ${index}`, created_at: at, updated_at: at, user: { login: 'bob' } })
+  })
+  const old = Array.from({ length: 2011 }, (_, index) => {
+    const at = new Date(Date.parse('2025-01-01T00:00:00Z') + index * 1000).toISOString()
+    return comment({ id: index + 1, body: `old ${index}`, created_at: at, updated_at: at, user: { login: 'bob' } })
+  })
+  const oldestFirst = [...old, ...recent]
+  const newestFirst = [...recent].reverse().concat([...old].reverse())
+  return { oldestFirst, newestFirst }
+}
+function giteeCommentsPage(url: URL, data: ReturnType<typeof hugeGiteeThread>) {
+  const page = Number(url.searchParams.get('page') ?? '1')
+  const perPage = Number(url.searchParams.get('per_page') ?? '100')
+  const newestFirst = url.searchParams.get('sort') === 'updated' && url.searchParams.get('direction') === 'desc'
+  return (newestFirst ? data.newestFirst : data.oldestFirst).slice((page - 1) * perPage, page * perPage)
+}
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
@@ -173,6 +193,81 @@ describe('gitee source', () => {
       const replays = h.receive.mock.results.slice(before).map(result => result.value)
       expect(await Promise.all(replays)).toEqual(['duplicate', 'duplicate', 'duplicate', 'duplicate'])
       expect(h.engine.candidate(key('gitee-issue', 'acme/widgets', 'I8ABC'))).toBeDefined()
+    } finally { h.close() }
+  })
+
+  it('polls >1000-comment Gitee threads newest-first and advances the cursor', async () => {
+    const g = await load()
+    vi.stubEnv('GITEE_TOKEN', 'gitee-secret')
+    const h = forgeHost(g.giteeKind, g.GiteeConfigSchema.parse({ repository: 'acme/widgets' }))
+    try {
+      const data = hugeGiteeThread()
+      h.store.set(KV.gitee.cursor, '2026-12-30T07:00:00.000Z')
+      const { calls } = stubFetch(({ url }) => {
+        if (url.pathname === '/api/v5/user') return { login: 'agent-bot' }
+        if (url.pathname === '/api/v5/repos/acme/widgets/issues') return [
+          issue({ number: 'I8ABC', title: 'Huge thread', body: 'tracking', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-12-30T07:02:00Z' }),
+        ]
+        if (url.pathname === '/api/v5/repos/acme/widgets/pulls') return []
+        if (url.pathname === '/api/v5/repos/acme/widgets/issues/I8ABC/comments') return giteeCommentsPage(url, data)
+        return []
+      })
+      expect(await g.pollGiteeRound(h.ctx)).toBe(60)
+      const commentRequests = calls.filter(call => call.url.pathname.endsWith('/issues/I8ABC/comments'))
+      expect(commentRequests.length).toBe(2)
+      expect(commentRequests.every(call => call.url.searchParams.get('sort') === 'updated'
+        && call.url.searchParams.get('direction') === 'desc')).toBe(true)
+      expect(commentRequests.map(call => call.url.searchParams.get('page'))).toEqual(['1', '2'])
+      expect(h.receive.mock.calls.map(([trigger]) => trigger.text)).toEqual(['newest @agent-bot'])
+      expect(h.health.gitee).toMatchObject({ state: 'ready', detail: '1 new events; next poll ≥ 60s' })
+      expect(Date.parse(h.store.get(KV.gitee.cursor) ?? '')).toBeGreaterThan(Date.parse('2026-12-30T07:00:00Z'))
+    } finally { h.close() }
+  })
+
+  it('polls subscribed Gitee Threads with >1000 comments newest-first without poisoning the Thread', async () => {
+    const g = await load()
+    vi.stubEnv('GITEE_TOKEN', 'gitee-secret')
+    const h = forgeHost(g.giteeKind, g.GiteeConfigSchema.parse({ repository: 'acme/widgets' }))
+    try {
+      const data = hugeGiteeThread()
+      h.store.set(KV.gitee.cursor, '2026-12-30T07:00:00.000Z')
+      h.store.threads.save({ key: 'gitee:pull:1', ref: { source: 'gitee', id: 'pull:1' }, createdAt: '2026-12-30T07:00:00Z',
+        subscriptions: ['t1'], correlated: [], pending: [], meta: { number: '1', url: 'https://gitee.com/acme/widgets/pulls/1', isPr: true } })
+      const { calls } = stubFetch(({ url }) => {
+        if (url.pathname === '/api/v5/user') return { login: 'agent-bot' }
+        if (url.pathname === '/api/v5/repos/acme/widgets/pulls/1/comments') return giteeCommentsPage(url, data)
+        return []
+      })
+      await g.pollGiteeRound(h.ctx)
+      const commentRequests = calls.filter(call => call.url.pathname.endsWith('/pulls/1/comments'))
+      expect(commentRequests.length).toBe(2)
+      expect(commentRequests.every(call => call.url.searchParams.get('sort') === 'updated'
+        && call.url.searchParams.get('direction') === 'desc')).toBe(true)
+      expect(h.receive.mock.calls).toHaveLength(105)
+      expect(h.store.threads.get('gitee:pull:1')?.meta.pollError).toBeUndefined()
+      expect(h.store.get(KV.gitee.thread('gitee:pull:1'))).toBeDefined()
+    } finally { h.close() }
+  })
+
+  it('finds a Gitee reply marker newest-first so retries on >1000-comment threads do not duplicate', async () => {
+    const g = await load()
+    vi.stubEnv('GITEE_TOKEN', 'gitee-secret')
+    const config = g.GiteeConfigSchema.parse({ repository: 'acme/widgets' })
+    const data = hugeGiteeThread()
+    data.newestFirst[0] = comment({ ...data.newestFirst[0]!, body: 'Done\n\n<!-- dsh-superagent:reply-1 -->', user: { login: 'agent-bot' } })
+    const message = { id: 'reply-1', kind: 'reply' as const, text: 'Done', channel: { source: 'gitee', thread: 'gitee:issue:I8ABC',
+      address: { repository: 'acme/widgets', host: 'https://gitee.com', kind: 'issue', number: 'I8ABC' } } }
+    const h = forgeHost(g.giteeKind, config)
+    try {
+      const { calls } = stubFetch(({ method, url }) => {
+        if (method === 'POST') return new Error('duplicate reply posted')
+        if (url.pathname === '/api/v5/repos/acme/widgets/issues/I8ABC/comments') return giteeCommentsPage(url, data)
+        return []
+      })
+      expect(await g.sendGitee(h, message, config)).toBe('sent')
+      expect(calls.map(call => call.method)).toEqual(['GET'])
+      expect(calls[0]!.url.searchParams.get('sort')).toBe('updated')
+      expect(calls[0]!.url.searchParams.get('direction')).toBe('desc')
     } finally { h.close() }
   })
 

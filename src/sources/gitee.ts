@@ -153,6 +153,8 @@ function repoPath(repository: string): string {
 const itemPath = (repository: string, kind: GiteeTargetKind, number: string): string =>
   `${repoPath(repository)}/${kind === 'issue' ? 'issues' : 'pulls'}/${encodeURIComponent(number)}`
 const commentsPath = (repository: string, kind: GiteeTargetKind, number: string): string => `${itemPath(repository, kind, number)}/comments`
+/** Gitee comment lists default to oldest-first; polling and marker checks need newest-first pages. */
+const COMMENT_QUERY = { sort: 'updated', direction: 'desc' } as const
 export function giteeApi(config: Pick<GiteeConfig, 'host'>, token: string, options: { fetch?: FetchLike } = {}): ForgeApi {
   return new ForgeApi({ baseUrl: apiBase(config.host, '/api/v5'), headers: { Authorization: `token ${token}`, 'User-Agent': 'dsh-superagent' },
     ...(options.fetch ? { fetch: options.fetch } : {}) })
@@ -206,7 +208,7 @@ export const giteeThreadContext: ThreadContext<GiteeConfig> = {
 }
 async function hasGiteeMarker(api: ForgeApi, path: string, marker: string): Promise<boolean> {
   for (let page = 1; page <= MAX_LIST_PAGES; page++) {
-    const listed = await api.request(z.array(z.unknown()), 'GET', path, { query: { per_page: 100, page } })
+    const listed = await api.request(z.array(z.unknown()), 'GET', path, { query: { per_page: 100, page, ...COMMENT_QUERY } })
     const comments = validItems(GiteeCommentSchema, listed)
     if (comments.some(comment => (comment.body ?? '').includes(marker))) return true
     if (listed.length < 100) return false
@@ -348,7 +350,7 @@ async function emit(ctx: SourceContext, round: GiteeRound, trigger: Trigger): Pr
 async function pollItemComments(ctx: SourceContext, round: GiteeRound, kind: GiteeTargetKind, number: string, parentUrl: string): Promise<void> {
   try {
     const comments = await listSince(round.api, GiteeCommentSchema, {
-      path: commentsPath(round.config.repository, kind, number), since: round.since, updatedAt: commentTime,
+      path: commentsPath(round.config.repository, kind, number), since: round.since, updatedAt: commentTime, query: COMMENT_QUERY,
       ...(round.signal ? { signal: round.signal } : {}), tally: round.tally })
     comments.sort((a, b) => (a.created_at ?? a.updated_at ?? '').localeCompare(b.created_at ?? b.updated_at ?? ''))
     for (const comment of comments) {
@@ -407,7 +409,7 @@ async function pollThread(ctx: SourceContext, round: GiteeRound, thread: Thread)
   const url = typeof thread.meta.url === 'string' && thread.meta.url ? thread.meta.url
     : giteePageUrl(round.ref.host, round.config.repository, kind, number)
   const comments = await listSince(round.api, GiteeCommentSchema, {
-    path: commentsPath(round.config.repository, kind, number), since, updatedAt: commentTime,
+    path: commentsPath(round.config.repository, kind, number), since, updatedAt: commentTime, query: COMMENT_QUERY,
     ...(round.signal ? { signal: round.signal } : {}), tally: round.tally })
   comments.sort((a, b) => (a.created_at ?? a.updated_at ?? '').localeCompare(b.created_at ?? b.updated_at ?? ''))
   for (const comment of comments) {

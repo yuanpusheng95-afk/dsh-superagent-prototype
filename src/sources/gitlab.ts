@@ -173,23 +173,26 @@ const noteMessage = (note: GitlabNote, parentUrl: string): ContextMessage => {
     ...(user.bot || note.system ? { bot: true as const } : {}), url,
     ...(place ? { path: place, ...(Number.isFinite(lineNumber) ? { line: lineNumber } : {}) } : {}) }
 }
-async function gitlabConversationPage(api: ForgeApi, config: GitlabConfig, kind: GitlabTargetKind, iid: string, page: number) {
+async function gitlabConversationPage(api: ForgeApi, config: GitlabConfig, kind: GitlabTargetKind, iid: string, page: number, parentHint?: string) {
   const messages: ContextMessage[] = []
-  if (page === 1) {
+  let parentUrl = parentHint
+  if (page === 1 || !parentUrl) {
     const path = itemPath(config.project, kind, iid)
     const item: GitlabIssue | GitlabMergeRequest = kind === 'issue'
       ? await api.request(GitlabIssueSchema, 'GET', path)
       : await api.request(GitlabMergeRequestSchema, 'GET', path)
-    const user = userOf(item.author)
-    const url = item.web_url ?? gitlabPageUrl(config.host, config.project, kind, iid)
-    messages.push({ id: url, from: user.login, at: issueTime(item), text: `${item.title ?? ''}\n\n${item.description ?? ''}`.trim(),
-      ...(user.bot ? { bot: true as const } : {}), url })
+    parentUrl ??= item.web_url ?? gitlabPageUrl(config.host, config.project, kind, iid)
+    if (page === 1) {
+      const user = userOf(item.author)
+      messages.push({ id: parentUrl, from: user.login, at: issueTime(item), text: `${item.title ?? ''}\n\n${item.description ?? ''}`.trim(),
+        ...(user.bot ? { bot: true as const } : {}), url: parentUrl })
+    }
   }
+  const baseUrl = parentUrl ?? gitlabPageUrl(config.host, config.project, kind, iid)
   const listed = await api.request(z.array(z.unknown()), 'GET', notesPath(config.project, kind, iid),
     { query: { per_page: 100, page, sort: 'asc', order_by: 'created_at' } })
-  const parentUrl = gitlabPageUrl(config.host, config.project, kind, iid)
   const notes = validItems(GitlabNoteSchema, listed).filter(note => !note.system).sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''))
-  messages.push(...notes.map(note => noteMessage(note, parentUrl)))
+  messages.push(...notes.map(note => noteMessage(note, baseUrl)))
   return { messages, ...(listed.length === 100 ? { next: String(page + 1) } : {}) }
 }
 /** Thread context reader for GitLab Issues and merge requests: the description followed by note pages. */
@@ -203,7 +206,8 @@ export const gitlabThreadContext: ThreadContext<GitlabConfig> = {
     if (!iid) throw new Error('GitLab trigger has no Issue or merge request iid')
     const page = Number(cursor ?? '1')
     if (!Number.isInteger(page) || page < 1) throw new Error('Invalid GitLab thread page cursor')
-    const listed = await gitlabConversationPage(gitlabApi(config, token), config, triggerKind(trigger), iid, page)
+    const parentHint = trigger.url ? trigger.url.split('#')[0] : undefined
+    const listed = await gitlabConversationPage(gitlabApi(config, token), config, triggerKind(trigger), iid, page, parentHint)
     const messages = part === 'thread' ? listed.messages : page === 1 ? listed.messages.slice(0, 1) : []
     const next = part === 'thread' ? listed.next : undefined
     const status = part === 'root' ? 'thread_root' : part === 'parent' ? 'thread_parent' : undefined
@@ -286,8 +290,8 @@ export const gitlabKind: SourceKind<GitlabConfig> = {
   threadContext: gitlabThreadContext,
   find: query => {
     const trimmed = query.trim()
-    const url = /^https?:\/\/[^/]+\/(.+?)\/-\/(issues|merge_requests)\/(\d+)/i.exec(trimmed)
-    if (url) return { threads: [`${SOURCE}:${url[2]!.toLowerCase() === 'issues' ? 'issue' : 'mr'}:${url[3]!}`], terms: [] }
+    const url = /^https?:\/\/[^/]+\/(.+?)\/-\/(issues|merge_requests|work_items)\/(\d+)/i.exec(trimmed)
+    if (url) return { threads: [`${SOURCE}:${url[2]!.toLowerCase() === 'merge_requests' ? 'mr' : 'issue'}:${url[3]!}`], terms: [] }
     const bang = /^!(\d+)$/.exec(trimmed)
     if (bang) return { threads: [`${SOURCE}:mr:${bang[1]!}`], terms: [] }
     const number = /^#?(\d+)$/.exec(trimmed)?.[1]

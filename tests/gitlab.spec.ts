@@ -316,6 +316,52 @@ describe('gitlab source', () => {
     } finally { h.close() }
   })
 
+  it('matches GitLab.com work_items issue URLs across triggers, pages and search', async () => {
+    const g = await load()
+    vi.stubEnv('GITLAB_TOKEN', 'gitlab-secret')
+    const config = g.GitlabConfigSchema.parse({ project: 'gitlab-org/gitlab' })
+    const ref = { agent: 'agent-bot', project: 'gitlab-org/gitlab', host: 'https://gitlab.com' }
+    const workUrl = 'https://gitlab.com/gitlab-org/gitlab/-/work_items/123'
+    const legacyUrl = 'https://gitlab.com/gitlab-org/gitlab/-/issues/123'
+    const workIssue = issue({ iid: 123, title: 'Work item', description: 'details', web_url: workUrl })
+    const description = g.gitlabIssueTrigger(workIssue, ref)
+    expect(description.url).toBe(workUrl)
+    const trigger = g.gitlabNoteTrigger(note({ id: 9, body: '@agent-bot look' }), { kind: 'issue', iid: '123', url: workUrl }, ref)
+    expect(trigger.url).toBe(`${workUrl}#note_9`)
+    expect(trigger.channel?.address.url).toBe(`${workUrl}#note_9`)
+    expect(g.gitlabKind.find!(`${workUrl}#note_9`).threads).toEqual(['gitlab:issue:123'])
+    expect(g.gitlabKind.find!(workUrl).threads).toEqual(['gitlab:issue:123'])
+    expect(g.gitlabKind.find!(legacyUrl).threads).toEqual(['gitlab:issue:123'])
+    const h = forgeHost(g.gitlabKind, config)
+    try {
+      let itemReads = 0
+      stubFetch(({ url }) => {
+        if (url.pathname.endsWith('/notes')) {
+          const page = Number(url.searchParams.get('page') ?? '1')
+          return page === 1
+            ? [note({ id: 9, body: 'trigger note', created_at: '2026-12-30T07:02:00Z', author: { username: 'bob' } })]
+            : [note({ id: 10, body: 'second page', created_at: '2026-12-30T07:03:00Z', author: { username: 'bob' } })]
+        }
+        itemReads++
+        return workIssue
+      })
+      const first = await g.gitlabThreadContext.read(h.commands, trigger, 'thread', undefined, config)
+      expect(first.messages.map(message => message.id)).toEqual([workUrl, `${workUrl}#note_9`])
+      expect(first.messages.some(message => message.id === g.gitlabThreadContext.messageId(trigger))).toBe(true)
+      const reads = itemReads
+      const second = await g.gitlabThreadContext.read(h.commands, trigger, 'thread', '2', config)
+      expect(itemReads).toBe(reads)
+      expect(second.messages.map(message => message.id)).toEqual([`${workUrl}#note_10`])
+      // A legacy /-/issues trigger URL stays stable even when the API returns the new work_items web_url.
+      const legacyTrigger = g.gitlabNoteTrigger(note({ id: 9, body: 'legacy', created_at: '2026-12-30T07:02:00Z' }), { kind: 'issue', iid: '123', url: legacyUrl }, ref)
+      const legacy = await g.gitlabThreadContext.read(h.commands, legacyTrigger, 'thread', undefined, config)
+      expect(legacy.messages.map(message => message.id)).toEqual([legacyUrl, `${legacyUrl}#note_9`])
+      expect(legacy.messages.some(message => message.id === g.gitlabThreadContext.messageId(legacyTrigger))).toBe(true)
+      const root = await g.gitlabThreadContext.read(h.commands, description, 'root', undefined, config)
+      expect(root.messages.map(message => message.id)).toEqual([workUrl])
+    } finally { h.close() }
+  })
+
   it('shows installed GitLab settings in the Sources page view and exposes its health states', async () => {
     const g = await load()
     const directory = mkdtempSync(join(tmpdir(), 'gitlab-view-'))
