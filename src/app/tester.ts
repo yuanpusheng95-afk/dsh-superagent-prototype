@@ -30,6 +30,11 @@ export interface TesterInput {
   ui?: TesterUiEvidence
   desktop?: TesterDesktopPlan
 }
+/** Default Tester Session budget (600 s); desktop Computer Use acceptance gets a 900 s override for API review plus live app checks. */
+export const TESTER_DEFAULT_TIMEOUT_MS = 600_000
+export const TESTER_DESKTOP_TIMEOUT_MS = 900_000
+export const testerSessionTimeout = (desktopRequired: boolean): number =>
+  desktopRequired ? TESTER_DESKTOP_TIMEOUT_MS : TESTER_DEFAULT_TIMEOUT_MS
 type TesterStore = Pick<Store, 'get' | 'set' | 'atomic'>
 
 export function testerRecords(store: TesterStore, ticketId: string): TesterEvidence[] {
@@ -136,8 +141,8 @@ export async function runTesterSession(ctx: Context, input: TesterInput): Promis
   const agent = resolved.agent
   try { (ctx as unknown as { permissionPresets?: { set?: (session: unknown, name: string) => void } }).permissionPresets?.set?.(agent.session, 'workspace-write') } catch { /* use deployment default */ }
   await controller.rename({ sessionId, title: `Acceptance test — ${input.title}` })
-  // Non-desktop acceptance can need a full diff, source and test audit, so it shares the desktop 600 s budget.
-  const timeoutMs = input.timeoutMs ?? 600_000
+  // Non-desktop acceptance can need a full diff, source and test audit; desktop runs pass a 900 s override from Runtime.
+  const timeoutMs = input.timeoutMs ?? TESTER_DEFAULT_TIMEOUT_MS
   await controller.prompt({ requestId: `tester:${input.ticketId}:${input.head}:${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: buildTesterPrompt(input) }] }, AbortSignal.timeout(timeoutMs))
   let timer: NodeJS.Timeout | undefined
   try {

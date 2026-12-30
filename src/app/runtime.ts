@@ -75,7 +75,7 @@ import { WorkerWorkspace } from './worker-workspace.ts'
 import { runMechanicalMerge } from './merge-cli.ts'
 import { NightlyScheduler, runNightlyWithDsh } from './nightly-scheduler.ts'
 import { GitHubPrWatcher } from './github-pr-watcher.ts'
-import { appendTesterEvidence, latestTesterEvidence, runTesterSession, testerRecords, type TesterEvidence } from './tester.ts'
+import { appendTesterEvidence, latestTesterEvidence, runTesterSession, testerRecords, testerSessionTimeout, type TesterEvidence } from './tester.ts'
 import { inspectTesterChangeSet, runTesterUiSmoke } from './tester-ui.ts'
 import { finalizeTesterDesktop, planTesterDesktop } from './tester-desktop.ts'
 import { cleanupEndedWorktrees } from './worktree-cleanup.ts'
@@ -370,7 +370,7 @@ export class Runtime extends Service implements SourceHost {
       try {
         const result = await runTesterSession(this.ctx, { ticketId: ticket.id, head: input.head, title: ticket.title, request, directory: input.directory!,
           ...(input.prNumber ? { prNumber: input.prNumber } : {}), ui, desktop: desktopPlan,
-          ...(desktopPlan.required ? { timeoutMs: 600_000 } : {}) })
+          timeoutMs: testerSessionTimeout(desktopPlan.required) })
         const desktop = finalizeTesterDesktop(desktopPlan, result.cuaCalls)
         evidence = desktopPlan.required && !desktop.ok
           ? { ticketId: ticket.id, head: input.head, ...result.evidence, verdict: 'fail',
