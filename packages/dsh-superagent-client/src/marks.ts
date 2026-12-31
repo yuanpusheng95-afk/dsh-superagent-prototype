@@ -8,9 +8,11 @@ export interface Mark { label: string; tone: TagTone; dot: DotState; icon: IconN
 
 function reviewMark(t: T, phase: ReviewPhase | undefined): Mark {
   switch (phase) {
-    case 'acceptance': return { label: t('review.acceptance'), tone: 'info', dot: 'ongoing', icon: 'shield' }
+    case 'acceptance-queued': return { label: t('review.acceptanceQueued'), tone: 'neutral', dot: 'idle', icon: 'queue' }
+    case 'acceptance-running': return { label: t('review.acceptanceRunning'), tone: 'info', dot: 'ongoing', icon: 'shield' }
     case 'acceptance-timeout': return { label: t('review.acceptanceTimeout'), tone: 'warning', dot: 'warning', icon: 'clock' }
     case 'acceptance-failed': return { label: t('review.acceptanceFailed'), tone: 'warning', dot: 'warning', icon: 'alert' }
+    case 'acceptance-result': return { label: t('review.acceptanceResult'), tone: 'info', dot: 'ongoing', icon: 'review' }
     case 'revision': return { label: t('review.revision'), tone: 'info', dot: 'ongoing', icon: 'refresh' }
     case 'confirm': return { label: t('review.confirm'), tone: 'warning', dot: 'warning', icon: 'ask' }
     default: return { label: t('stage.review'), tone: 'info', dot: 'ongoing', icon: 'review' }
@@ -21,9 +23,11 @@ const shortHead = (head: string | undefined): string => head ? ` · ${head.slice
 export function reviewWaitText(t: T, review: Pick<TicketReview, 'phase' | 'head' | 'prNumber'> | undefined): string {
   if (!review) return ''
   switch (review.phase) {
-    case 'acceptance': return t('reviewWait.acceptance', { head: shortHead(review.head) })
+    case 'acceptance-queued': return t('reviewWait.acceptanceQueued', { head: shortHead(review.head) })
+    case 'acceptance-running': return t('reviewWait.acceptanceRunning', { head: shortHead(review.head) })
     case 'acceptance-timeout': return t('reviewWait.acceptanceTimeout')
     case 'acceptance-failed': return t('reviewWait.acceptanceFailed')
+    case 'acceptance-result': return t('reviewWait.acceptanceResult', { head: shortHead(review.head) })
     case 'revision': return t('reviewWait.revision')
     case 'confirm': return t('reviewWait.confirm')
     default: return t('reviewWait.review', { head: shortHead(review.head) })

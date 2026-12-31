@@ -11,7 +11,7 @@ const scenario = () => {
   server.runtimeHealth = [
     { kind: 'ticket-stalled', tone: 'error', action: 'failed', ticket: { id: 't1', title: '修复回归' }, detail: 'LlmError: no adapter' },
     { kind: 'gate-rejected', tone: 'error', ticket: { id: 't1', title: '修复回归' }, reason: 'gates-failed', gates: { total: 2, failed: 1 } },
-    { kind: 'ticket-review', tone: 'warning', ticket: { id: 't5', title: '优化工作区' }, review: { phase: 'acceptance', head: 'a'.repeat(40), prNumber: 85 } },
+    { kind: 'ticket-review', tone: 'warning', ticket: { id: 't5', title: '优化工作区' }, review: { phase: 'acceptance-running', head: 'a'.repeat(40), prNumber: 85 } },
     { kind: 'source-error', tone: 'error', source: { id: 'feishu', title: { zh: '飞书', en: 'Feishu' },
       health: [{ name: 'feishu', state: 'error', detail: 'socket closed' }] } },
     { kind: 'nightly-failed', tone: 'error', run: { startedAt: '2026-12-28T03:17:00.000Z', date: '2026-12-28', error: 'review failed' } },
@@ -39,7 +39,7 @@ it('renders runtime health problems prominently and compact persisted effectiven
   expect(rows[0]?.textContent).toContain('LlmError: no adapter')
   expect(rows[1]?.textContent).toContain('1/2 个门禁失败')
   expect(rows[2]?.textContent).toContain('优化工作区')
-  expect(rows[2]?.textContent).toContain('等待独立验收')
+  expect(rows[2]?.textContent).toContain('独立验收运行中')
   expect(rows[2]?.textContent).toContain('独立验收 tester 正在验证当前提交 · aaaaaaaaaaaa')
   expect(rows[3]?.textContent).toContain('飞书')
   expect(rows[3]?.textContent).toContain('socket closed')
@@ -71,7 +71,7 @@ it('renders runtime health problems prominently and compact persisted effectiven
   expect(metrics).toContain('2 条测试候选')
   expect(metrics).toContain('只统计已保存的工单、派工、验收、审查与夜间复盘记录')
   await remount(en)
-  expect(all('.d-health-row')[2]?.textContent).toContain('Awaiting independent acceptance')
+  expect(all('.d-health-row')[2]?.textContent).toContain('Acceptance running')
   expect(all('.d-health-row')[2]?.textContent).toContain('The independent acceptance tester is verifying the current head · aaaaaaaaaaaa')
 })
 

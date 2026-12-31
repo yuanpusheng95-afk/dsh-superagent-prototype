@@ -89,4 +89,34 @@ describe('independent acceptance tester evidence', () => {
     expect(pendingTesterWork([{ ...base, assignments: [{ id: 'a1', state: 'running', report: { state: 'waiting' } }] } as never], () => acceptance, () => [])).toEqual([])
     expect(pendingTesterWork([ticket], () => ({ status: 'rejected', commit: head } as never), () => [])).toEqual([])
   })
+  it('persists the latest tester run per head and classifies stale, timed-out and finished runs', async () => {
+    type RunModule = typeof import('../src/app/tester-run.ts')
+    const runs = await import('../src/app/tester-run.ts').catch(() => undefined) as RunModule | undefined
+    expect(runs).toBeDefined()
+    const mod = runs as RunModule
+    let stored: unknown
+    const store = { get: () => stored, set: (_key: unknown, value: unknown) => { stored = value },
+      atomic: <T>(run: () => T) => run() } as unknown as Parameters<RunModule['saveTesterRun']>[0]
+    const head = 'a'.repeat(40), nextHead = 'b'.repeat(40)
+    const now = Date.parse('2026-12-30T12:00:00.000Z')
+    const queued = { ticketId: 't1', head, state: 'queued' as const, step: 'queued' as const,
+      queuedAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString() }
+    mod.saveTesterRun(store, queued)
+    expect(mod.latestTesterRun(mod.testerRunRecords(store, 't1'), head)).toMatchObject({ state: 'queued' })
+    expect(mod.testerRunStale(queued, now + 30_000)).toBe(false)
+    expect(mod.testerRunStale(queued, now + 61_000)).toBe(true)
+    const running = { ...queued, state: 'running' as const, step: 'session' as const,
+      startedAt: new Date(now).toISOString(), deadlineAt: new Date(now + 60_000).toISOString() }
+    mod.saveTesterRun(store, running)
+    mod.saveTesterRun(store, { ...running, head: nextHead })
+    expect(mod.testerRunRecords(store, 't1')).toHaveLength(2)
+    expect(mod.latestTesterRun(mod.testerRunRecords(store, 't1'), head)).toMatchObject({ state: 'running' })
+    expect(mod.testerRunStale(running, now + 59_000)).toBe(false)
+    expect(mod.testerRunStale(running, now + 61_000)).toBe(true)
+    expect(mod.testerRunFinished('passed')).toBe(true)
+    expect(mod.testerRunFinished('running')).toBe(false)
+    expect(mod.testerFailureTimedOut({ error: 'tester Session did not finish within 600s', summary: 'Acceptance tester failed' })).toBe(true)
+    expect(mod.testerFailureTimedOut({ summary: 'Acceptance tester failed: The operation was aborted due to timeout' })).toBe(true)
+    expect(mod.testerFailureTimedOut({ error: 'Missing edge case', summary: 'Missing edge case' })).toBe(false)
+  })
 })

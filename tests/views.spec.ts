@@ -378,60 +378,91 @@ it('marks a Source configured only when a visible configuration field differs fr
   expect(card('gitlab').configured).toBe(true)
 })
 
-it('refines a ready Ticket by acceptance, reviewer, Worker revision, PR conflict and local confirmation', () => {
-  const host = { ...views(), testerEnabled: () => true }
+it('refines a ready Ticket by tester queue, live run, stall, result, reviewer, Worker revision and local confirmation', () => {
+  let liveHead: string | undefined
+  const host = { ...views(), testerEnabled: () => true, testerActive: (_ticketId: string, head: string) => liveHead === head }
   const disabled = { ...views(), testerEnabled: () => false }
   const head = 'a'.repeat(40), nextHead = 'b'.repeat(40)
   const pr = { number: 85, url: 'https://github.com/acme/widgets/pull/85' }
-  const time = (second: number) => new Date(Date.UTC(2026, 11, 30, 9, 0, second)).toISOString()
+  const now = Date.now()
+  const ago = (ms: number) => new Date(now - ms).toISOString()
   const mandate = { strength: 'explicit' as const, policyVersion: 'v', basis: { via: 'listed' as const },
     actor: { source: 'feishu', id: 'ou_alice' }, scope: '' }
   const ticket = (reportAt: string): Ticket => ({ id: 't1', title: 'Refine Work', decisionId: 'd', channels: [], assignments: [{ id: 'a1',
-    state: 'running', createdAt: time(0), startedAt: time(0), report: { state: 'ready', summary: 'PR updated', at: reportAt } }], inputs: [],
-    undelivered: [], createdAt: time(0), updatedAt: time(0), mandate, origin: { triggerId: 'e0', triggerIds: ['e0'] },
+    state: 'running', createdAt: ago(100_000), startedAt: ago(100_000), report: { state: 'ready', summary: 'PR updated', at: reportAt } }], inputs: [],
+    undelivered: [], createdAt: ago(100_000), updatedAt: ago(100_000), mandate, origin: { triggerId: 'e0', triggerIds: ['e0'] },
     execution: { name: 'refine-work', directory: '/w/t1', assignment: '' }, follows: [{ thread: 'github:85', own: true }] })
   const acceptance = (id: string, commit: string, at: string) => ({ id, ticketId: 't1', assignmentId: 'a1', createdAt: at,
     startedAt: at, finishedAt: at, status: 'verified' as const, commit, pullRequest: pr, gates: [] })
   const row = () => ticketList(host, 'review', 0, 20).items.find(item => item.id === 't1')!
   const rowDisabled = () => ticketList(disabled, 'review', 0, 20).items.find(item => item.id === 't1')!
+  const saveRun = (run: Record<string, unknown>) => {
+    const runs = ((store.get('tester-run:t1') ?? []) as Record<string, unknown>[]).filter(item => item.head !== run.head)
+    runs.push(run)
+    store.set('tester-run:t1', runs)
+  }
 
-  store.threads.save({ key: 'github:85', ref: { source: 'github', id: '85' }, createdAt: time(0), subscriptions: ['t1'], correlated: [],
+  store.threads.save({ key: 'github:85', ref: { source: 'github', id: '85' }, createdAt: ago(100_000), subscriptions: ['t1'], correlated: [],
     pending: [], meta: { number: 85, isPr: true, facts: {} } })
-  store.tickets.save(ticket(time(10)))
-  store.set(KV.environment.acceptance('t1'), [acceptance('acc1', head, time(9))])
-  expect(row()).toMatchObject({ stage: 'review', action: 'acceptance', review: { phase: 'acceptance', head, prNumber: 85 } })
-  expect(search(host, 'Refine Work', new TextCache(0)).tickets[0]).toMatchObject({ action: 'acceptance',
-    review: { phase: 'acceptance', head, prNumber: 85 } })
+  store.tickets.save(ticket(ago(5_000)))
+  store.set(KV.environment.acceptance('t1'), [acceptance('acc1', head, ago(6_000))])
+  expect(row()).toMatchObject({ stage: 'review', action: 'acceptance-queued', review: { phase: 'acceptance-queued', head, prNumber: 85 } })
+  expect(search(host, 'Refine Work', new TextCache(0)).tickets[0]).toMatchObject({ action: 'acceptance-queued',
+    review: { phase: 'acceptance-queued', head, prNumber: 85 } })
 
-  appendTesterEvidence(store, { ticketId: 't1', head, verdict: 'fail', summary: 'Acceptance tester failed: tester Session did not finish within 600s',
-    checks: [], failures: ['tester Session did not finish within 600s'], at: time(11), error: 'tester Session did not finish within 600s' })
+  // An unstarted ready submission past the queue grace is exposed, instead of staying queued or claiming to verify.
+  store.tickets.save(ticket(ago(2 * 60_000)))
   expect(row()).toMatchObject({ action: 'acceptance-timeout', review: { phase: 'acceptance-timeout', head } })
-  appendTesterEvidence(store, { ticketId: 't1', head, verdict: 'fail', summary: 'Missing edge case', checks: [], failures: ['empty input'], at: time(12) })
+
+  // Queued runs stay queued until they exceed the scheduling grace; a live process signal is not needed for queued.
+  store.tickets.save(ticket(ago(5_000)))
+  saveRun({ ticketId: 't1', head, state: 'queued', step: 'queued', queuedAt: ago(2_000), updatedAt: ago(2_000) })
+  expect(row()).toMatchObject({ action: 'acceptance-queued', review: { phase: 'acceptance-queued', head } })
+  saveRun({ ticketId: 't1', head, state: 'queued', step: 'queued', queuedAt: ago(2 * 60_000), updatedAt: ago(2 * 60_000) })
+  expect(row()).toMatchObject({ action: 'acceptance-timeout', review: { phase: 'acceptance-timeout', head } })
+
+  // Running is shown only with a live task in this process within its persisted deadline.
+  const running = { ticketId: 't1', head, state: 'running', step: 'session', queuedAt: ago(10_000), startedAt: ago(9_000),
+    updatedAt: ago(1_000), deadlineAt: ago(-60_000) }
+  saveRun(running)
+  liveHead = head
+  expect(row()).toMatchObject({ action: 'acceptance-running', review: { phase: 'acceptance-running', head, prNumber: 85 } })
+  liveHead = undefined
+  expect(row()).toMatchObject({ action: 'acceptance-timeout', review: { phase: 'acceptance-timeout', head } })
+  liveHead = head
+  saveRun({ ...running, deadlineAt: ago(1_000) })
+  expect(row()).toMatchObject({ action: 'acceptance-timeout', review: { phase: 'acceptance-timeout', head } })
+
+  liveHead = undefined
+  appendTesterEvidence(store, { ticketId: 't1', head, verdict: 'fail', summary: 'Acceptance tester failed: tester Session did not finish within 600s',
+    checks: [], failures: ['tester Session did not finish within 600s'], at: ago(8_000), error: 'tester Session did not finish within 600s' })
+  expect(row()).toMatchObject({ action: 'acceptance-timeout', review: { phase: 'acceptance-timeout', head } })
+  appendTesterEvidence(store, { ticketId: 't1', head, verdict: 'fail', summary: 'Missing edge case', checks: [], failures: ['empty input'], at: ago(7_000) })
   expect(row()).toMatchObject({ action: 'acceptance-failed', review: { phase: 'acceptance-failed', head } })
-  appendTesterEvidence(store, { ticketId: 't1', head, verdict: 'pass', summary: 'Verified', checks: ['ran scenario'], failures: [], at: time(13) })
-  expect(row()).toMatchObject({ action: 'review', review: { phase: 'review', head } })
+  appendTesterEvidence(store, { ticketId: 't1', head, verdict: 'pass', summary: 'Verified', checks: ['ran scenario'], failures: [], at: ago(6_000) })
+  expect(row()).toMatchObject({ action: 'acceptance-result', review: { phase: 'acceptance-result', head } })
 
   appendReview(store, newReview({ ticketId: 't1', prNumber: 85, head, verdict: 'request_changes', summary: 'Fix the edge case',
-    sessionId: 'master', hostAcceptanceId: 'acc1', createdAt: time(14) }))
+    sessionId: 'master', hostAcceptanceId: 'acc1', createdAt: ago(5_000) }))
   expect(row()).toMatchObject({ action: 'revision', review: { phase: 'revision', head } })
 
-  // Worker reports ready again on a new head: the old request_changes no longer describes the current submission.
-  store.tickets.save(ticket(time(21)))
-  store.set(KV.environment.acceptance('t1'), [acceptance('acc1', head, time(9)), acceptance('acc2', nextHead, time(20))])
-  expect(row()).toMatchObject({ action: 'acceptance', review: { phase: 'acceptance', head: nextHead, prNumber: 85 } })
+  // Worker reports ready again on a new head: the old review and run for the previous head no longer describe it.
+  store.tickets.save(ticket(ago(2_000)))
+  store.set(KV.environment.acceptance('t1'), [acceptance('acc1', head, ago(6_000)), acceptance('acc2', nextHead, ago(3_000))])
+  expect(row()).toMatchObject({ action: 'acceptance-queued', review: { phase: 'acceptance-queued', head: nextHead, prNumber: 85 } })
   expect(rowDisabled()).toMatchObject({ action: 'review', review: { phase: 'review', head: nextHead } })
-  appendTesterEvidence(store, { ticketId: 't1', head: nextHead, verdict: 'pass', summary: 'Verified', checks: [], failures: [], at: time(22) })
-  expect(row()).toMatchObject({ action: 'review', review: { phase: 'review', head: nextHead } })
+  appendTesterEvidence(store, { ticketId: 't1', head: nextHead, verdict: 'pass', summary: 'Verified', checks: [], failures: [], at: ago(1_000) })
+  expect(row()).toMatchObject({ action: 'acceptance-result', review: { phase: 'acceptance-result', head: nextHead } })
 
   appendReview(store, newReview({ ticketId: 't1', prNumber: 85, head: nextHead, verdict: 'approve', summary: 'Approved',
-    sessionId: 'master', hostAcceptanceId: 'acc2', createdAt: time(23) }))
+    sessionId: 'master', hostAcceptanceId: 'acc2', createdAt: ago(500) }))
   expect(row()).toMatchObject({ action: 'confirm', review: { phase: 'confirm', head: nextHead, prNumber: 85 } })
 
   // A conflicting PR leaves the review pipeline for the Working conflict state while the Worker rebases.
-  store.tickets.save({ ...ticket(time(10)), follows: [{ thread: 'github:85', own: true, merge: { conflict: true, observedAt: time(24) } }] })
+  store.tickets.save({ ...ticket(ago(2_000)), follows: [{ thread: 'github:85', own: true, merge: { conflict: true, observedAt: ago(100) } }] })
   expect(row()).toBeUndefined()
   expect(ticketList(host, 'working', 0, 20).items.find(item => item.id === 't1')).toMatchObject({
     stage: 'working', action: 'conflict', merge: { conflict: true } })
-  store.tickets.save(ticket(time(10)))
+  store.tickets.save(ticket(ago(2_000)))
   expect(row()).toMatchObject({ action: 'confirm', review: { phase: 'confirm', head: nextHead } })
 })

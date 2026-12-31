@@ -18,11 +18,11 @@ import { SCHEMA_VERSION, Store } from '../src/app/store.ts'
 import { TextCache } from '../src/app/cache.ts'
 import { KV } from '../src/kv.ts'
 import { SettingsSchema, policyVersion, type SettingsOrigin } from '../src/policy.ts'
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { feishuKind } from '../src/sources/feishu.ts'
 import { githubKind, pollRound } from '../src/sources/github.ts'
 import { CliError, Commands } from '../src/infra/commands.ts'
-import { UserError, key, runningAssignment, said, threadKey, waitsForPerson, type Trigger } from '../src/core/index.ts'
+import { UserError, key, runningAssignment, said, threadKey, waitsForPerson, type Ticket, type Trigger } from '../src/core/index.ts'
 import { feishuTrigger } from '../src/sources/feishu.ts'
 import { feishuChannel } from '../src/sources/feishu-trigger.ts'
 import { commentTrigger, githubChannel } from '../src/sources/github-trigger.ts'
@@ -138,6 +138,48 @@ async function acceptedTicket(trigger = feishu('1', '@bot 修一下回归')) {
     worktree_name: worktreeName, acknowledgement: '收到，修复回归。' })
   const ticket = runtime.store.tickets.get((result.ticket as { ticket_id: string }).ticket_id)!
   return { trigger, ticket, sessionId: `worker-${ticket.id}` }
+}
+const rawStoreOf = (target: unknown) => target as { get(key: string): unknown; set(key: string, value: unknown): void }
+const runRecord = (ticketId: string, head: string) =>
+  ((rawStoreOf(runtime.store).get(`tester-run:${ticketId}`) ?? []) as Record<string, unknown>[]).find(item => item.head === head)
+/** Mark the Ticket's latest assignment ready with a verified host acceptance for the exact head. */
+function markReady(ticketId: string, head: string, prNumber: number): void {
+  const current = runtime.store.tickets.get(ticketId)!
+  const assignment = current.assignments.at(-1)!
+  const reportAt = new Date().toISOString()
+  runtime.store.tickets.save({ ...current, assignments: current.assignments.map(item => item.id === assignment.id
+    ? { ...item, report: { state: 'ready', summary: 'Ready', at: reportAt } } : item) })
+  runtime.store.set(KV.environment.acceptance(ticketId), [{ id: `acc-${head.slice(0, 8)}`, ticketId, assignmentId: assignment.id,
+    createdAt: reportAt, startedAt: reportAt, finishedAt: reportAt, status: 'verified', commit: head,
+    pullRequest: { number: prNumber, url: `https://github.com/acme/widgets/pull/${prNumber}` }, gates: [] }])
+}
+/** Prepare the Ticket directory's verification plan and subprocess answers for a non-UI tester run. */
+function prepareTesterRun(ticket: Ticket, head: string, base: string): void {
+  const dir = ticket.execution!.directory!
+  mkdirSync(join(dir, 'deployments', 'superagent-prototype-coding-lane'), { recursive: true })
+  writeFileSync(join(dir, 'deployments', 'superagent-prototype-coding-lane', 'verification-plan.json'),
+    readFileSync(join(process.cwd(), 'deployments', 'superagent-prototype-coding-lane', 'verification-plan.json')))
+  answers[`git -C ${dir} rev-parse HEAD`] = `${head}\n`
+  answers[`git -C ${dir} merge-base HEAD origin/main`] = `${base}\n`
+  answers[`git -C ${dir} diff --name-only ${base}...${head}`] = ''
+}
+/** Hold the next tester Session until released, with a verdict snapshot the test controls. */
+function gateTesterSession(): { release: () => void; setSnapshot: (events: unknown[]) => void } {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let snapshot: unknown[] = []
+  const originalCreate = controller.create.getMockImplementation() as
+    ((input: { sessionId: string; cwd: string; agentPreset?: string }) => Promise<void>) | undefined
+  controller.create.mockImplementation(async (input: { sessionId: string; cwd: string; agentPreset?: string }) => {
+    await originalCreate?.(input)
+    if (input.sessionId.startsWith('tester-')) {
+      const agent = agents.get(input.sessionId) as unknown as { whenIdle: () => Promise<void>; session: { snapshotEvents: () => unknown[] } }
+      agent.whenIdle = () => gate
+      agent.session.snapshotEvents = () => snapshot
+    }
+  })
+  controller.prompt.mockResolvedValue(undefined)
+  return { release: () => release(), setSnapshot: events => { snapshot = events } }
 }
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), 'orchestrator-runtime-'))
@@ -547,22 +589,109 @@ it('relaunches running assignments after a restart with a recovery note', async 
   expect(relays(`worker-${ticket.id}`)).toEqual([{ ticket_id: ticket.id, assignment: 2 }, { text: expect.stringContaining('host restarted') }])
 })
 
-it('serves the refined review phase of a ready Ticket through the management API while the tester is enabled', async () => {
+it('exposes queued and stalled acceptance phases through the management API while the tester is enabled', async () => {
   const { ticket } = await acceptedTicket()
   const head = 'a'.repeat(40)
   const current = runtime.store.tickets.get(ticket.id)!
   const assignment = current.assignments.at(-1)!
-  runtime.store.tickets.save({ ...current, assignments: current.assignments.map(item => item.id === assignment.id
-    ? { ...item, report: { state: 'ready', summary: 'Ready', at: '2026-12-30T09:00:00Z' } } : item) })
+  const reportAt = new Date().toISOString()
+  runtime.store.tickets.save({ ...current, execution: undefined, assignments: current.assignments.map(item => item.id === assignment.id
+    ? { ...item, report: { state: 'ready', summary: 'Ready', at: reportAt } } : item) })
   runtime.store.set(KV.environment.acceptance(ticket.id), [{ id: 'acc-http', ticketId: ticket.id, assignmentId: assignment.id,
-    createdAt: '2026-12-30T08:59:59.000Z', startedAt: '2026-12-30T08:59:50.000Z', finishedAt: '2026-12-30T08:59:59.000Z',
+    createdAt: reportAt, startedAt: reportAt, finishedAt: reportAt,
     status: 'verified', commit: head, pullRequest: { number: 42, url: 'https://github.com/acme/widgets/pull/42' }, gates: [] }])
   const stopTester = runtime.startTester()
   try {
     const body = (await api('GET', 'tickets?state=open&limit=20')).body as { items: Record<string, unknown>[] }
-    expect(body.items.find(item => item.id === ticket.id)).toMatchObject({ stage: 'review', action: 'acceptance',
-      review: { phase: 'acceptance', head, prNumber: 42 } })
+    expect(body.items.find(item => item.id === ticket.id)).toMatchObject({ stage: 'review', action: 'acceptance-queued',
+      review: { phase: 'acceptance-queued', head, prNumber: 42 } })
+    rawStoreOf(runtime.store).set(`tester-run:${ticket.id}`, [{ ticketId: ticket.id, head, state: 'running', step: 'session',
+      queuedAt: reportAt, startedAt: reportAt, updatedAt: reportAt, deadlineAt: new Date(Date.now() + 60_000).toISOString(),
+      sessionId: 'tester-orphan' }])
+    const stalled = (await api('GET', 'tickets?state=open&limit=20')).body as { items: Record<string, unknown>[] }
+    expect(stalled.items.find(item => item.id === ticket.id)).toMatchObject({ stage: 'review', action: 'acceptance-timeout',
+      review: { phase: 'acceptance-timeout', head, prNumber: 42 } })
   } finally { stopTester() }
+})
+
+it('persists queued, running and finished tester state and exposes honest acceptance phases through the management API', async () => {
+  const { ticket } = await acceptedTicket()
+  const head = 'a'.repeat(40), base = 'b'.repeat(40)
+  markReady(ticket.id, head, 42)
+  prepareTesterRun(ticket, head, base)
+  const gate = gateTesterSession()
+  const stopTester = runtime.startTester()
+  try {
+    await vi.waitFor(() => expect(runRecord(ticket.id, head)).toMatchObject({ state: 'running', step: 'session',
+      sessionId: expect.stringMatching(/^tester-/) }))
+    expect(runRecord(ticket.id, head)).toMatchObject({ ticketId: ticket.id, head, queuedAt: expect.any(String),
+      startedAt: expect.any(String), updatedAt: expect.any(String), deadlineAt: expect.any(String), prNumber: 42 })
+    const runningBody = (await api('GET', 'tickets?state=open&limit=20')).body as { items: Record<string, unknown>[] }
+    expect(runningBody.items.find(item => item.id === ticket.id)).toMatchObject({ stage: 'review', action: 'acceptance-running',
+      review: { phase: 'acceptance-running', head, prNumber: 42 } })
+    gate.setSnapshot([{ type: 'assistant/message', data: { message: { content: [{ type: 'text',
+      text: JSON.stringify({ verdict: 'pass', summary: 'Verified independently', checks: ['ran focused checks'], failures: [] }) }] } } }])
+    gate.release()
+    await vi.waitFor(() => expect(runRecord(ticket.id, head)).toMatchObject({ state: 'passed', step: 'done', finishedAt: expect.any(String) }))
+    expect(runtime.store.get(KV.tester.records(ticket.id))).toMatchObject([{ head, verdict: 'pass', summary: 'Verified independently' }])
+    const resultBody = (await api('GET', 'tickets?state=open&limit=20')).body as { items: Record<string, unknown>[] }
+    expect(resultBody.items.find(item => item.id === ticket.id)).toMatchObject({ stage: 'review', action: 'acceptance-result',
+      review: { phase: 'acceptance-result', head, prNumber: 42 } })
+  } finally { stopTester(); controller.prompt.mockClear() }
+})
+
+it('marks an interrupted tester run stalled on shutdown, exposes the stall, and recovers it after restart', async () => {
+  const { ticket } = await acceptedTicket()
+  const head = 'a'.repeat(40), base = 'b'.repeat(40)
+  markReady(ticket.id, head, 42)
+  prepareTesterRun(ticket, head, base)
+  const first = gateTesterSession()
+  const stopFirst = runtime.startTester()
+  await vi.waitFor(() => expect(runRecord(ticket.id, head)).toMatchObject({ state: 'running', step: 'session' }))
+  stopFirst()
+  await runtime.stop()
+  const inspect = new Store(join(directory, 'orchestrator.sqlite'))
+  try {
+    expect(rawStoreOf(inspect).get(`tester-run:${ticket.id}`)).toMatchObject([{ head, state: 'stalled', step: 'done',
+      error: expect.stringContaining('shutdown') }])
+    expect(rawStoreOf(inspect).get(KV.tester.records(ticket.id))).toBeUndefined()
+  } finally { inspect.close() }
+  first.release()
+  await restart()
+  await runtime.ready
+  // Before the tester component activates in the new process, the persisted run is honestly stalled, not running.
+  const stalledHost = { ...viewsOf(runtime), testerEnabled: () => true,
+    testerActive: (id: string, candidate: string) => runtime.testerActive(id, candidate) }
+  expect(ticketList(stalledHost, 'review', 0, 20).items.find(item => item.id === ticket.id))
+    .toMatchObject({ action: 'acceptance-timeout', review: { phase: 'acceptance-timeout', head } })
+  const second = gateTesterSession()
+  const stopSecond = runtime.startTester()
+  try {
+    await vi.waitFor(() => expect(runRecord(ticket.id, head)).toMatchObject({ state: 'running', step: 'session',
+      sessionId: expect.stringMatching(/^tester-/) }))
+    second.setSnapshot([{ type: 'assistant/message', data: { message: { content: [{ type: 'text',
+      text: JSON.stringify({ verdict: 'pass', summary: 'Recovered verification', checks: [], failures: [] }) }] } } }])
+    second.release()
+    await vi.waitFor(() => expect(runRecord(ticket.id, head)).toMatchObject({ state: 'passed', step: 'done' }))
+    expect(runtime.store.get(KV.tester.records(ticket.id))).toMatchObject([{ head, verdict: 'pass', summary: 'Recovered verification' }])
+  } finally { stopSecond(); controller.prompt.mockClear() }
+})
+
+it('records a tester failure instead of leaving a ready head stuck when the tester Session errors', async () => {
+  const { ticket } = await acceptedTicket()
+  const head = 'c'.repeat(40), base = 'b'.repeat(40)
+  markReady(ticket.id, head, 43)
+  prepareTesterRun(ticket, head, base)
+  controller.prompt.mockRejectedValue(new Error('tester model unavailable'))
+  const stopTester = runtime.startTester()
+  try {
+    await vi.waitFor(() => expect(runRecord(ticket.id, head)).toMatchObject({ state: 'failed', step: 'done',
+      error: 'tester model unavailable' }))
+    expect(runtime.store.get(KV.tester.records(ticket.id))).toMatchObject([{ head, verdict: 'fail', error: 'tester model unavailable' }])
+    const body = (await api('GET', 'tickets?state=open&limit=20')).body as { items: Record<string, unknown>[] }
+    expect(body.items.find(item => item.id === ticket.id)).toMatchObject({ stage: 'review', action: 'acceptance-failed',
+      review: { phase: 'acceptance-failed', head, prNumber: 43 } })
+  } finally { stopTester(); controller.prompt.mockClear() }
 })
 
 it('projects read models for the management page and removes thread subscriptions from the Web surface', async () => {

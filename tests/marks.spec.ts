@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { zh } from '../packages/dsh-superagent-client/src/locales.ts'
-import { decisionMark, reportDot, sourceMark, threadMark, ticketMark } from '../packages/dsh-superagent-client/src/marks.ts'
+import { decisionMark, reportDot, reviewWaitText, sourceMark, threadMark, ticketMark } from '../packages/dsh-superagent-client/src/marks.ts'
 import { translator } from './fixtures/panel.tsx'
 
 const t = translator(zh)
@@ -36,15 +36,29 @@ it('marks each Thread stage, Source state and Decision outcome', () => {
     ['未完成', 'warning', 'warning', 'alert'], ['忽略（可接单，仅观察）', 'warning', 'idle', 'dismiss']])
 })
 
-it('marks each review phase by whom or what it waits for', () => {
-  const phases = ['acceptance', 'acceptance-timeout', 'acceptance-failed', 'review', 'revision', 'confirm'] as const
+it('marks each review phase by whom or what it waits for, and distinguishes queued from running acceptance', () => {
+  const phases = ['acceptance-queued', 'acceptance-running', 'acceptance-timeout', 'acceptance-failed', 'acceptance-result',
+    'review', 'revision', 'confirm'] as const
   const marks = phases.map(action => ticketMark(t, { stage: 'review', action, ended: undefined }))
   expect(marks.map(({ label, tone, dot, icon }) => [label, tone, dot, icon])).toEqual([
-    ['等待独立验收', 'info', 'ongoing', 'shield'],
+    ['独立验收排队中', 'neutral', 'idle', 'queue'],
+    ['独立验收运行中', 'info', 'ongoing', 'shield'],
     ['独立验收超时', 'warning', 'warning', 'clock'],
     ['独立验收未通过', 'warning', 'warning', 'alert'],
+    ['验收结果待总管处理', 'info', 'ongoing', 'review'],
     ['等待总管审查', 'info', 'ongoing', 'review'],
     ['等待 Worker 修订', 'info', 'ongoing', 'refresh'],
     ['等待本地确认', 'warning', 'warning', 'ask'],
+  ])
+  const head = 'a'.repeat(40)
+  expect(phases.map(phase => reviewWaitText(t, { phase, head, prNumber: 85 }))).toEqual([
+    '独立验收 tester 尚未开始，排队等待调度 · aaaaaaaaaaaa',
+    '独立验收 tester 正在验证当前提交 · aaaaaaaaaaaa',
+    '独立验收 tester 超时、卡住或未能启动，等待总管退回 Worker 修订',
+    '独立验收 tester 未通过当前提交，等待总管退回 Worker 修订',
+    '独立验收 tester 已通过，等待总管处理验收结果并审查合并 · aaaaaaaaaaaa',
+    '等待总管审查当前提交 · aaaaaaaaaaaa',
+    '总管已要求修改，等待 Worker 修订并重新报告 ready',
+    '总管已通过审查，等待你本地构建/重启确认后合并',
   ])
 })

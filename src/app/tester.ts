@@ -28,6 +28,10 @@ export interface TesterInput {
   prNumber?: number
   timeoutMs?: number
   ui?: TesterUiEvidence
+  /** Aborted when the runtime stops so a tester Session does not outlive the orchestrator. */
+  signal?: AbortSignal
+  /** Called once the tester Session exists, so its persisted run can name the live Session while it runs. */
+  onSession?: (sessionId: string) => void
 }
 /** Default Tester Session budget (600 s); pre-merge acceptance can need a full diff, source and test audit. */
 export const TESTER_DEFAULT_TIMEOUT_MS = 600_000
@@ -135,6 +139,18 @@ export function lastAssistantText(events: readonly unknown[]): string {
   return text
 }
 
+/** Reject when `signal` aborts even if the underlying DSH call does not listen to cancellation. */
+function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error('tester Session was cancelled'))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason instanceof Error ? signal.reason : new Error('tester Session was cancelled'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(value => { signal.removeEventListener('abort', onAbort); resolve(value) },
+      (error: unknown) => { signal.removeEventListener('abort', onAbort); reject(error) })
+  })
+}
+
 /** Run an independent DSH tester Session for the exact head; caller owns recording and notifying main. */
 export async function runTesterSession(ctx: Context, input: TesterInput): Promise<{ evidence: Omit<TesterEvidence, 'ticketId' | 'head'>; sessionId: string }> {
   const controller = (ctx as unknown as { sessionController: {
@@ -143,19 +159,25 @@ export async function runTesterSession(ctx: Context, input: TesterInput): Promis
     prompt(input: { requestId: string; sessionId: string; mode: 'queue'; content: { type: 'text'; text: string }[] }, signal: AbortSignal): Promise<unknown>
     rename(input: { sessionId: string; title: string }): Promise<unknown>
   } }).sessionController
+  // Acceptance can need a full diff, source and test audit, so keep the shared 600 s budget.
+  const timeoutMs = input.timeoutMs ?? TESTER_DEFAULT_TIMEOUT_MS
+  const timeoutSignal = AbortSignal.timeout(timeoutMs)
+  const signal = input.signal ? AbortSignal.any([input.signal, timeoutSignal]) : timeoutSignal
   const sessionId = `tester-${input.ticketId.slice(0, 8)}-${Date.now().toString(36)}`
-  await controller.create({ sessionId, cwd: input.directory, agentPreset: TESTER_PRESET })
-  const resolved = await controller.resolveAgent(sessionId)
+  await abortable(controller.create({ sessionId, cwd: input.directory, agentPreset: TESTER_PRESET }), signal)
+  input.onSession?.(sessionId)
+  const resolved = await abortable(controller.resolveAgent(sessionId), signal)
   if (!resolved.agent) throw new Error(`tester Session could not be resolved: ${JSON.stringify(resolved.error ?? resolved)}`)
   const agent = resolved.agent
   try { (ctx as unknown as { permissionPresets?: { set?: (session: unknown, name: string) => void } }).permissionPresets?.set?.(agent.session, 'workspace-write') } catch { /* use deployment default */ }
-  await controller.rename({ sessionId, title: `Acceptance test — ${input.title}` })
-  // Acceptance can need a full diff, source and test audit, so keep the shared 600 s budget.
-  const timeoutMs = input.timeoutMs ?? TESTER_DEFAULT_TIMEOUT_MS
-  await controller.prompt({ requestId: `tester:${input.ticketId}:${input.head}:${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: buildTesterPrompt(input) }] }, AbortSignal.timeout(timeoutMs))
+  await abortable(controller.rename({ sessionId, title: `Acceptance test — ${input.title}` }), signal)
+  await abortable(controller.prompt({ requestId: `tester:${input.ticketId}:${input.head}:${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: buildTesterPrompt(input) }] }, signal), signal)
   let timer: NodeJS.Timeout | undefined
   try {
-    await Promise.race([agent.whenIdle(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`tester Session did not finish within ${Math.round(timeoutMs / 1000)}s`)), timeoutMs); timer.unref?.() })])
+    await abortable(new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`tester Session did not finish within ${Math.round(timeoutMs / 1000)}s`)), timeoutMs); timer.unref?.()
+      agent.whenIdle().then(resolve, reject)
+    }), input.signal)
   } catch (error) { try { agent.cancel?.({ kind: 'user' }, { keepInbox: false }) } catch { /* best effort */ } throw error } finally { if (timer) clearTimeout(timer) }
   const events = agent.session.snapshotEvents()
   const raw = lastAssistantText(events)

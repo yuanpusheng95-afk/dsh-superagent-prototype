@@ -11,7 +11,8 @@ import { reviewView, type TicketReview } from './review.ts'
 import { attribute, markdown, plain, preview, readable } from './text.ts'
 
 export type LinkTarget = (channel: ChannelRef) => ChannelLink
-export interface ViewHost { store: Store; sources: SourceRegistry; links: LinkTarget; /** Whether the independent acceptance tester component is active. */ testerEnabled?: () => boolean }
+export interface ViewHost { store: Store; sources: SourceRegistry; links: LinkTarget; /** Whether the independent acceptance tester component is active. */ testerEnabled?: () => boolean;
+  /** Whether this process is actually executing the tester for the exact Ticket head right now. */ testerActive?: (ticketId: string, head: string) => boolean }
 export const page = <T>(items: T[], offset: number, limit: number) => ({ items: items.slice(offset, offset + limit), total: items.length, next_offset: offset + limit < items.length ? offset + limit : null })
 const DAY = 86_400_000
 export const dayAgo = () => new Date(Date.now() - DAY).toISOString()
