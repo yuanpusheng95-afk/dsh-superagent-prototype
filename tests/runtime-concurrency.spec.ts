@@ -155,6 +155,29 @@ it('wakes an idle worker for a person\'s message at once, in the slot kept beyon
   expect(h.agents.get(one.sessionId)!.status).toBe('running')
 })
 
+it('shows a woken worker as working from the moment a new Input reaches it, before its next Report', async () => {
+  const one = await h.acceptedTicket(feishu('1', '@bot 修一'))
+  const ticket = () => h.runtime.store.tickets.get(one.ticket.id)!
+  idle(one.sessionId); await h.runtime.idle()
+  await vi.waitFor(() => expect(latestAssignment(ticket())?.report?.state).toBe('waiting'))
+  // Before the reply the Ticket is genuinely idle and its worker has no Input since its waiting Report.
+  expect((await h.api('GET', `tickets/${one.ticket.id}`)).body).toMatchObject({ stage: 'idle' })
+  expect(((await h.api('GET', 'tickets?state=idle')).body as { items: { id: string }[] }).items.map(item => item.id)).toEqual([one.ticket.id])
+  await new Promise(resolve => setTimeout(resolve, 5))
+  h.runtime.receive(feishu('2', '已重启', { mentions: [], root_id: 'om_1' })); await h.runtime.idle()
+  await vi.waitFor(() => expect(ticket().undelivered).toEqual([]))
+  // The worker is running the new Input, but its latest Report is still the earlier waiting one.
+  const assignment = latestAssignment(ticket())!
+  expect(assignment).toMatchObject({ state: 'running', report: { state: 'waiting' } })
+  expect(assignment.deliveredAt! >= assignment.report!.at).toBe(true)
+  expect(h.agents.get(one.sessionId)!.status).toBe('running')
+  const detail = (await h.api('GET', `tickets/${one.ticket.id}`)).body as { stage: string; assignments: Record<string, unknown>[] }
+  expect(detail.stage).toBe('working')
+  expect(detail.assignments[0]).not.toHaveProperty('turnEndedAt')
+  expect(((await h.api('GET', 'tickets?state=idle')).body as { items: unknown[] }).items).toEqual([])
+  expect(((await h.api('GET', 'tickets?state=working')).body as { items: { id: string }[] }).items.map(item => item.id)).toEqual([one.ticket.id])
+})
+
 it('counts a launch under way against maxWorkers, so a bot\'s Input for an idle worker waits for the slot', async () => {
   const settings = h.runtime.store.settings()
   h.runtime.store.saveSettings({ ...settings, executor: { ...settings.executor, maxWorkers: 1, prepare: 'make worktree' } })

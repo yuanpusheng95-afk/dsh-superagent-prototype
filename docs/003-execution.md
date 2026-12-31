@@ -13,8 +13,8 @@ Each open Ticket has one stage, determined by what it is waiting for. Read the t
 | review | The latest Report is `ready` | Awaiting superagent review |
 | person / blocked, failed | The latest Report is `blocked` or `failed`, and no person's message reached the Ticket since | Blocked · Failed |
 | working / queued | No Assignment, or a pending one | Queued |
-| idle | The latest Report is `waiting`, or the Assignment ended | Waiting for a Trigger |
-| working | Everything else | Working |
+| idle | The latest Report is `waiting` and no Input reached the worker since, or the Assignment ended | Waiting for a Trigger |
+| working | Everything else, including a running Assignment woken by Inputs delivered since its `waiting` Report | Working |
 
 A `person` stage means the Ticket cannot continue without human input. A new human message releases a `blocked` or `failed` Ticket to its Executor, so it moves to the next matching stage, usually `working`. The ticket owner's answer to a `person / answer` Ticket in the main Session's direct chat is such a human Input: the host clears the attention and wakes the worker with the answer.
 

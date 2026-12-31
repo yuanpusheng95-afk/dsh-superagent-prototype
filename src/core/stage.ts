@@ -11,13 +11,15 @@ export function ticketStage(ticket: Ticket): TicketStage {
   if (ticket.delivery) return { stage: 'person', action: 'delivery' }
   if (ticket.attention) return { stage: 'person', action: 'answer' }
   const assignment = latestAssignment(ticket)
-  const report = assignment?.report?.state
+  const report = assignment?.report
   // A ready report hands the ticket to the superagent's review and merge, not to a person.
-  if (report === 'ready') return { stage: 'review' }
+  if (report?.state === 'ready') return { stage: 'review' }
   // A human follow-up after a blocked or failed report returns the ticket to the executor.
-  if ((report === 'blocked' || report === 'failed') && waitsForPerson(ticket)) return { stage: 'person', action: report }
+  if ((report?.state === 'blocked' || report?.state === 'failed') && waitsForPerson(ticket)) return { stage: 'person', action: report.state }
   if (!assignment || assignment.state === 'pending') return { stage: 'working', action: 'queued' }
-  if (report === 'waiting' || assignment.state === 'ended') return { stage: 'idle' }
+  // A waiting report goes stale once Inputs reach its still-running worker: it is working them, not idle.
+  const woken = assignment.state === 'running' && !!assignment.deliveredAt && !!report?.at && assignment.deliveredAt >= report.at
+  if ((report?.state === 'waiting' && !woken) || assignment.state === 'ended') return { stage: 'idle' }
   return { stage: 'working' }
 }
 
