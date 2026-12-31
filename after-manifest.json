@@ -1,7 +1,7 @@
 {
   "slug": "after",
   "repoRoot": "/Users/zzsy/.dsh/state/superagent-prototype/work/stacked-pr-rebase-queue-306010b3b53d",
-  "commit": "82d4201afc7f668578086b96b5460a48c9ac925e",
+  "commit": "3aa997187c7acc816945e03dc1ad1953b1bd7ad4",
   "seedDb": "/tmp/dsh-merge-queue-evidence/seed-merge-queue.sqlite",
   "viewport": {
     "width": 1440,
@@ -20,7 +20,7 @@
     }
   },
   "screenshots": {
-    "work": "/tmp/dsh-merge-queue-evidence/out-after/after-work.png",
-    "ticket": "/tmp/dsh-merge-queue-evidence/out-after/after-ticket.png"
+    "work": "/tmp/dsh-merge-queue-evidence/out-after2/after-work.png",
+    "ticket": "/tmp/dsh-merge-queue-evidence/out-after2/after-ticket.png"
   }
 }

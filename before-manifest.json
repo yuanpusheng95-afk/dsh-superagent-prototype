@@ -1,7 +1,7 @@
 {
   "slug": "before",
-  "repoRoot": "/tmp/dsh-merge-queue-evidence/baseline",
-  "commit": "ab57bbe6434d2d23212a653da3f37127cd77f814",
+  "repoRoot": "/tmp/dsh-merge-queue-evidence/baseline2",
+  "commit": "278e93c9221ad0d4a29487842367593ae01f50a0",
   "seedDb": "/tmp/dsh-merge-queue-evidence/seed-merge-queue.sqlite",
   "viewport": {
     "width": 1440,
@@ -20,7 +20,7 @@
     }
   },
   "screenshots": {
-    "work": "/tmp/dsh-merge-queue-evidence/out-before/before-work.png",
-    "ticket": "/tmp/dsh-merge-queue-evidence/out-before/before-ticket.png"
+    "work": "/tmp/dsh-merge-queue-evidence/out-before2/before-work.png",
+    "ticket": "/tmp/dsh-merge-queue-evidence/out-before2/before-ticket.png"
   }
 }
