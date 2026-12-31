@@ -1,6 +1,6 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { expect, it, vi } from 'vitest'
-import { mergeTool, reviewTool, type MainToolsHost } from '../src/app/tools/main.ts'
+import { mergeTool, retryAcceptanceTool, reviewTool, type MainToolsHost } from '../src/app/tools/main.ts'
 import { newReview, reviewsForTicket } from '../src/reviews.ts'
 import { appendTesterEvidence } from '../src/app/tester.ts'
 
@@ -93,6 +93,17 @@ it('orchestrator_merge_pr refuses without an approved review for the exact head'
   const store = { tickets: new Map([['ticket-1', { id: 'ticket-1', execution: { directory: '/tmp/ticket-1' } }]]), get: () => undefined }
   const merge = mergeTool({ store, mergePull: vi.fn() } as unknown as MainToolsHost)
   await expect(merge.execute({ ticket_id: 'ticket-1', head }, new AbortController().signal)).rejects.toThrow('requires an approved superagent review')
+})
+
+it('orchestrator_retry_acceptance delegates a bounded requeue of the exact head to the host', async () => {
+  const retryAcceptance = vi.fn(() => ({ retry: 1, limit: 2 }))
+  const retry = retryAcceptanceTool({ retryAcceptance } as unknown as MainToolsHost)
+  await expect(retry.execute({ ticket_id: 'ticket-1', head }, new AbortController().signal))
+    .resolves.toMatchObject({ queued: true, head, retry: 1, retry_limit: 2 })
+  expect(retryAcceptance).toHaveBeenCalledWith({ ticketId: 'ticket-1', head })
+  const unavailable = retryAcceptanceTool({} as MainToolsHost)
+  await expect(unavailable.execute({ ticket_id: 'ticket-1', head }, new AbortController().signal))
+    .rejects.toThrow('acceptance tester component active')
 })
 
 it('orchestrator_merge_pr asks the host to merge only an approved head and reports the actual result', async () => {

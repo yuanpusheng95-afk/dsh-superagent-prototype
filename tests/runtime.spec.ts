@@ -697,6 +697,36 @@ it('records a tester failure instead of leaving a ready head stuck when the test
   } finally { stopTester(); controller.prompt.mockClear() }
 })
 
+it('lets the orchestrator requeue independent acceptance after an infrastructure failure without bypassing the verdict gate', async () => {
+  const { ticket } = await acceptedTicket()
+  const head = 'd'.repeat(40), base = 'b'.repeat(40)
+  markReady(ticket.id, head, 44)
+  prepareTesterRun(ticket, head, base)
+  const gate = gateTesterSession()
+  controller.prompt.mockRejectedValueOnce(new Error('tester model unavailable'))
+  const stopTester = runtime.startTester()
+  try {
+    await vi.waitFor(() => expect(runRecord(ticket.id, head)).toMatchObject({ state: 'failed', step: 'done', error: 'tester model unavailable' }))
+    await vi.waitFor(() => expect(runtime.testerActive(ticket.id, head)).toBe(false))
+    expect(runtime.store.get(KV.tester.records(ticket.id))).toMatchObject([{ head, verdict: 'fail', error: 'tester model unavailable' }])
+    const retried = await runTool(runtime.masterId, 'orchestrator_retry_acceptance', { ticket_id: ticket.id, head })
+    expect(retried).toMatchObject({ queued: true, head, retry: 1, retry_limit: 2 })
+    await vi.waitFor(() => expect(runRecord(ticket.id, head)).toMatchObject({ state: 'running', step: 'session' }))
+    const running = (await api('GET', 'tickets?state=open&limit=20')).body as { items: Record<string, unknown>[] }
+    expect(running.items.find(item => item.id === ticket.id)).toMatchObject({ stage: 'review', action: 'acceptance-running',
+      review: { phase: 'acceptance-running', head } })
+    await expect(runTool(runtime.masterId, 'orchestrator_retry_acceptance', { ticket_id: ticket.id, head }))
+      .rejects.toThrow('already running for this head')
+    gate.setSnapshot([{ type: 'assistant/message', data: { message: { content: [{ type: 'text',
+      text: JSON.stringify({ verdict: 'pass', summary: 'Re-verified independently', checks: [], failures: [] }) }] } } }])
+    gate.release()
+    await vi.waitFor(() => expect(runRecord(ticket.id, head)).toMatchObject({ state: 'passed', step: 'done' }))
+    expect(runtime.store.get(KV.tester.records(ticket.id))).toMatchObject([{ verdict: 'fail' }, { verdict: 'pass', summary: 'Re-verified independently' }])
+    await expect(runTool(runtime.masterId, 'orchestrator_retry_acceptance', { ticket_id: ticket.id, head }))
+      .rejects.toThrow('already passed for this head')
+  } finally { stopTester(); controller.prompt.mockClear() }
+})
+
 it('projects read models for the management page and removes thread subscriptions from the Web surface', async () => {
   const { ticket, trigger } = await acceptedTicket()
   const threadKeyValue = `feishu:${CHAT}:om_1`

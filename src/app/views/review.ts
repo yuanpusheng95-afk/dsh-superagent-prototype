@@ -3,7 +3,7 @@ import { latestReport, type ReviewPhase, type Ticket } from '../../core/index.ts
 import { KV } from '../../kv.ts'
 import { reviewsForTicket } from '../../reviews.ts'
 import type { Store } from '../store.ts'
-import { latestTesterRun, testerFailureTimedOut, testerRunStale, TESTER_QUEUE_STALL_MS } from '../tester-run.ts'
+import { latestTesterRun, testerFailureTimedOut, testerRunFinished, testerRunStale, TESTER_QUEUE_STALL_MS } from '../tester-run.ts'
 
 /** The part of a ready Ticket's stage the Work page and Briefing show instead of one coarse `review` wait. */
 export interface TicketReview {
@@ -51,20 +51,23 @@ export function reviewView(view: ReviewHost, ticket: Ticket): TicketReview {
     if (lastReview.verdict === 'approve') return { phase: 'confirm', ...base }
   }
   if (view.testerEnabled?.() && acceptance?.status === 'verified' && head) {
+    const nowMs = Date.now()
     const tester = (view.store.get(KV.tester.records(ticket.id)) ?? []).slice().reverse().find(item => item.head === head)
+    const run = latestTesterRun(view.store.get(KV.tester.runs(ticket.id)) ?? [], head)
+    const active = view.testerActive?.(ticket.id, head) === true
+    // A retry queued after the latest evidence is a fresh active attempt; do not keep showing the previous fail/pass while it runs.
+    if (run && !testerRunFinished(run.state) && (!tester || run.queuedAt >= tester.at)) {
+      return { phase: runOnlyPhase(run, active, nowMs), ...base }
+    }
     if (tester) {
       if (tester.verdict === 'fail') return { phase: testerFailureTimedOut(tester) ? 'acceptance-timeout' : 'acceptance-failed', ...base }
       if (tester.verdict === 'pass') return { phase: 'acceptance-result', ...base }
-    } else {
-      const nowMs = Date.now()
-      const run = latestTesterRun(view.store.get(KV.tester.runs(ticket.id)) ?? [], head)
-      const active = view.testerActive?.(ticket.id, head) === true
-      if (run) return { phase: runOnlyPhase(run, active, nowMs), ...base }
-      if (active) return { phase: 'acceptance-running', ...base }
-      const reportAt = report?.at ? Date.parse(report.at) : NaN
-      const overdue = Number.isFinite(reportAt) && nowMs - reportAt > TESTER_QUEUE_STALL_MS
-      return { phase: overdue ? 'acceptance-timeout' : 'acceptance-queued', ...base }
     }
+    if (run) return { phase: runOnlyPhase(run, active, nowMs), ...base }
+    if (active) return { phase: 'acceptance-running', ...base }
+    const reportAt = report?.at ? Date.parse(report.at) : NaN
+    const overdue = Number.isFinite(reportAt) && nowMs - reportAt > TESTER_QUEUE_STALL_MS
+    return { phase: overdue ? 'acceptance-timeout' : 'acceptance-queued', ...base }
   }
   return { phase: 'review', ...base }
 }

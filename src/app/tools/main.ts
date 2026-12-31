@@ -37,6 +37,8 @@ export interface MainToolsHost {
   mergeToolEnabled(): boolean
   /** Whether the independent acceptance-tester component is active. */
   testerEnabled?(): boolean
+  /** Host-owned requeue of independent acceptance for the exact ready head after an infrastructure/timeout failure. */
+  readonly retryAcceptance?: (input: { ticketId: string; head: string }) => { retry: number; limit: number }
   readonly acceptance: Pick<EnvironmentPack, 'latestAcceptance' | 'effectiveGates'>
   /** Host-owned execution of the deployment's mechanical merge CLI; no shell escape or timeout prompt involved. */
   readonly mergePull: (input: { prNumber: number; head: string; cwd?: string }) => Promise<MechanicalMergeResult>
@@ -162,6 +164,21 @@ export function mergeTool(host: MainToolsHost): Tool {
         ...(result.error ? { error: result.error } : {}), output_tail: result.output.slice(-3000),
         next: result.merged ? 'The mechanical merge completed. Report only what this result and the PR confirm.'
           : 'The mechanical merge did not complete; report the failure honestly and do not claim the PR merged.' }
+    },
+  })
+}
+
+/** Requeues independent acceptance after an interrupted or infrastructure failure; never approves, merges or bypasses a substantive verdict. */
+export function retryAcceptanceTool(host: MainToolsHost): Tool {
+  return tool({
+    name: 'orchestrator_retry_acceptance',
+    description: 'Retry independent acceptance after infra failure.',
+    schema: z.object({ ticket_id: z.string(), head: z.string().regex(/^[0-9a-f]{40}$/) }).strict(),
+    execute: async args => {
+      if (!host.retryAcceptance) throw new UserError('retryNeedsTester')
+      const result = host.retryAcceptance({ ticketId: args.ticket_id, head: args.head })
+      return { queued: true, head: args.head, retry: result.retry, retry_limit: result.limit,
+        next: 'Fresh acceptance run queued. Wait for its verdict; approval and merge still require a PASS for this head.' }
     },
   })
 }
@@ -292,6 +309,7 @@ export function mainTools(host: MainToolsHost, agent: Agent): Tool[] {
       false, (resource, offset, limit, signal) => readResource(resources, resource, offset, limit, undefined, signal)),
     ...(host.reviewToolEnabled() ? [reviewTool(host, agent)] : []),
     ...(host.mergeToolEnabled() ? [mergeTool(host)] : []),
+    ...(host.retryAcceptance ? [retryAcceptanceTool(host)] : []),
     createIssueTool(host),
     routeTool(host),
     tool({

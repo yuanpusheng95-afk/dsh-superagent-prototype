@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { appendTesterEvidence, buildTesterPrompt, latestTesterEvidence, parseTesterVerdict, pendingTesterWork, runTesterSession, testerEvidencePasses, testerRecords } from '../src/app/tester.ts'
+import { appendTesterEvidence, buildTesterPrompt, latestTesterEvidence, parseTesterVerdict, pendingTesterWork, runTesterSession,
+  testerEvidencePasses, testerFailureRetryable, testerRecords, TESTER_MAX_INFRA_RETRIES } from '../src/app/tester.ts'
 import type { TesterEvidence } from '../src/app/tester.ts'
 
 describe('independent acceptance tester evidence', () => {
@@ -8,6 +9,13 @@ describe('independent acceptance tester evidence', () => {
     expect(parseTesterVerdict('{"verdict":"fail","summary":"Missing edge case","checks":[],"failures":["empty input"]}').verdict).toBe('fail')
     expect(() => parseTesterVerdict('{"verdict":"maybe","summary":"x"}')).toThrow('verdict must be pass or fail')
     expect(() => parseTesterVerdict('no json')).toThrow('valid JSON')
+  })
+  it('allows host retries only for interrupted, errored or timed-out acceptance runs', () => {
+    expect(TESTER_MAX_INFRA_RETRIES).toBe(2)
+    expect(testerFailureRetryable({ verdict: 'fail', summary: 'Acceptance tester failed', error: 'tester model unavailable' })).toBe(true)
+    expect(testerFailureRetryable({ verdict: 'fail', summary: 'tester Session did not finish within 600s' })).toBe(true)
+    expect(testerFailureRetryable({ verdict: 'fail', summary: 'Missing regression test' })).toBe(false)
+    expect(testerFailureRetryable({ verdict: 'pass', summary: 'Verified independently' })).toBe(false)
   })
   it('binds evidence to the exact head and keeps only the latest matching record', () => {
     let value: TesterEvidence[] | undefined

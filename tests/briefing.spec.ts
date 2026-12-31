@@ -183,6 +183,7 @@ it('refines ready Tickets in runtime health by tester queue, live run, stall, re
   appendTesterEvidence(store, { ticketId: 'refined', head, verdict: 'fail', summary: 'Acceptance tester failed: tester Session did not finish within 600s',
     checks: [], failures: ['tester Session did not finish within 600s'], at: at(8 * 60_000), error: 'tester Session did not finish within 600s' })
   expect(health()).toMatchObject({ review: { phase: 'acceptance-timeout', head, prNumber: 85 } })
+  saveRun({ ...running, state: 'passed', step: 'done', finishedAt: at(7 * 60_000) })
   appendTesterEvidence(store, { ticketId: 'refined', head, verdict: 'pass', summary: 'Verified', checks: [], failures: [], at: at(7 * 60_000) })
   expect(health()).toMatchObject({ review: { phase: 'acceptance-result', head, prNumber: 85 } })
   appendReview(store, newReview({ ticketId: 'refined', prNumber: 85, head, verdict: 'request_changes', summary: 'Fix it',

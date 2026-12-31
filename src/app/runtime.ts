@@ -16,7 +16,7 @@ import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { lockSync } from 'proper-lockfile'
-import { Engine, key, reasonText, type EngineForSettings, type ReceiveResult, type Ticket, type Trigger } from '../core/index.ts'
+import { Engine, key, reasonText, UserError, type EngineForSettings, type ReceiveResult, type Ticket, type Trigger } from '../core/index.ts'
 import { allowedSender, settingsPolicy } from '../policy.ts'
 import { SourceRegistry } from '../sources/registry.ts'
 import { Commands } from '../infra/commands.ts'
@@ -78,7 +78,8 @@ import { WorkerWorkspace } from './worker-workspace.ts'
 import { runMechanicalMerge } from './merge-cli.ts'
 import { NightlyScheduler, runNightlyWithDsh } from './nightly-scheduler.ts'
 import { GitHubPrWatcher } from './github-pr-watcher.ts'
-import { appendTesterEvidence, latestTesterEvidence, pendingTesterWork, runTesterSession, testerRecords, type TesterEvidence } from './tester.ts'
+import { appendTesterEvidence, latestTesterEvidence, pendingTesterWork, runTesterSession, testerFailureRetryable, testerRecords,
+  TESTER_MAX_INFRA_RETRIES, type TesterEvidence } from './tester.ts'
 import { saveTesterRun, testerFailureTimedOut, TESTER_RUN_DEADLINE_MS, type TesterRun } from './tester-run.ts'
 import { inspectTesterChangeSet, runTesterUiSmoke } from './tester-ui.ts'
 import { cleanupEndedWorktrees } from './worktree-cleanup.ts'
@@ -241,6 +242,7 @@ export class Runtime extends Service implements SourceHost {
       this.toolHost = { context: ctx, engine, store, prompts, sessions, settings: this.settings, assessor, resources, commands,
         acceptance: pack, reviewToolEnabled: () => runtime.reviewToolCount > 0, mergeToolEnabled: () => runtime.mergeToolCount > 0,
         testerEnabled: () => runtime.testerCount > 0, beginTesterTask: input => runtime.beginTesterTask(input),
+        retryAcceptance: input => runtime.retryTesterTask(input),
         mergePull: async input => {
           const result = await runMechanicalMerge({ ...input, repo: setup.deployment.repository, stateDb: join(machine.stateDir, 'orchestrator.sqlite'),
             ...(process.env.DSH_SUPERAGENT_MERGE_CLI ? { cli: process.env.DSH_SUPERAGENT_MERGE_CLI } : {}) })
@@ -460,12 +462,12 @@ export class Runtime extends Service implements SourceHost {
   }
 
   /** Start one independent tester Session for a verified ready head, at most once per ticket/head. */
-  beginTesterTask(input: { ticketId: string; head: string; prNumber?: number; directory?: string }): void {
-    if (this.testerCount === 0 || this.closing()) return
+  beginTesterTask(input: { ticketId: string; head: string; prNumber?: number; directory?: string }, options: { retry?: boolean } = {}): boolean {
+    if (this.testerCount === 0 || this.closing()) return false
     const ticket = this.store.tickets.get(input.ticketId)
-    if (!ticket || ticket.ended || !input.directory) return
-    if (latestTesterEvidence(testerRecords(this.store, input.ticketId), input.head)) return
-    const key = `${input.ticketId}:${input.head}`; if (this.testerRuns.has(key)) return
+    if (!ticket || ticket.ended || !input.directory) return false
+    if (!options.retry && latestTesterEvidence(testerRecords(this.store, input.ticketId), input.head)) return false
+    const key = `${input.ticketId}:${input.head}`; if (this.testerRuns.has(key)) return false
     const queued: TesterRun = { ticketId: input.ticketId, head: input.head, state: 'queued', step: 'queued',
       queuedAt: now(), updatedAt: now(), ...(input.prNumber ? { prNumber: input.prNumber } : {}) }
     saveTesterRun(this.store, queued)
@@ -473,6 +475,29 @@ export class Runtime extends Service implements SourceHost {
       .catch(error => this.ctx.logger.warn('dsh-superagent acceptance tester failed: %s', String(error)))
       .finally(() => { this.testerRuns.delete(key) })
     this.testerRuns.set(key, task)
+    return true
+  }
+
+  /** Requeue independent acceptance for the exact ready head after an interrupted/timed-out/infrastructure failure; never bypasses a substantive verdict. */
+  retryTesterTask(input: { ticketId: string; head: string }): { retry: number; limit: number } {
+    const ticket = this.store.tickets.get(input.ticketId)
+    if (!ticket || ticket.ended) throw new UserError('ticketEnded')
+    if (this.testerCount === 0 || this.closing()) throw new UserError('retryNeedsTester')
+    const assignment = ticket.assignments.at(-1)
+    const acceptance = this.environment.latestAcceptance(ticket.id)
+    if (!assignment || assignment.state !== 'running' || assignment.report?.state !== 'ready' || !ticket.execution?.directory
+      || !acceptance || acceptance.status !== 'verified' || acceptance.commit !== input.head) throw new UserError('retryNeedsTester')
+    const records = testerRecords(this.store, ticket.id)
+    const latest = latestTesterEvidence(records, input.head)
+    if (latest?.verdict === 'pass') throw new UserError('retryTesterPassed')
+    if (this.testerRuns.has(`${ticket.id}:${input.head}`)) throw new UserError('retryTesterBusy')
+    if (latest && !testerFailureRetryable(latest)) throw new UserError('retryTesterSubstantive')
+    const failures = records.filter(item => item.head === input.head && item.verdict === 'fail').length
+    if (failures > TESTER_MAX_INFRA_RETRIES) throw new UserError('retryLimit', { limit: String(TESTER_MAX_INFRA_RETRIES) })
+    const started = this.beginTesterTask({ ticketId: ticket.id, head: input.head, directory: ticket.execution.directory,
+      ...(acceptance.pullRequest ? { prNumber: acceptance.pullRequest.number } : {}) }, { retry: true })
+    if (!started) throw new UserError('retryTesterBusy')
+    return { retry: failures, limit: TESTER_MAX_INFRA_RETRIES }
   }
   private async runTesterTask(ticket: import('../core/index.ts').Ticket,
     input: { ticketId: string; head: string; prNumber?: number; directory?: string }, queued: TesterRun): Promise<void> {
@@ -483,13 +508,16 @@ export class Runtime extends Service implements SourceHost {
       Object.assign(run, patch, { updatedAt: now() })
       saveTesterRun(this.store, { ...run })
     }
-    const relay = (evidence: TesterEvidence): void => {
+      const relay = (evidence: TesterEvidence): void => {
       const passed = evidence.verdict === 'pass'
+      const retryable = !passed && testerFailureRetryable(evidence)
       const lines = [`Independent acceptance tester for ticket ${ticket.id} at head ${input.head}: ${passed ? 'PASS' : 'FAIL'}.`, evidence.summary,
         ...(evidence.ui?.required ? [`- real browser UI (${evidence.ui.runner ?? 'ego-browser'}): ${evidence.ui.ok ? 'passed' : 'failed'}${evidence.ui.evidencePath ? ` — ${evidence.ui.evidencePath}` : ''}`]
           : evidence.ui ? ['- real browser UI: not selected for this change set'] : []),
         ...evidence.checks.map(check => `- checked: ${check}`), ...evidence.failures.map(failure => `- failure: ${failure}`),
-        passed ? 'You may now call orchestrator_review approve for this exact head (if your own review finds no blocker).' : 'Do not approve. Call orchestrator_review with verdict request_changes and these tester findings so the Worker can revise this head.']
+        passed ? 'You may now call orchestrator_review approve for this exact head (if your own review finds no blocker).'
+          : retryable ? `This was an interrupted or infrastructure acceptance failure, not a substantive verdict. You may call orchestrator_retry_acceptance for this exact head (up to ${TESTER_MAX_INFRA_RETRIES} host retries); never approve until a fresh tester PASS is recorded.`
+            : 'Do not approve. Call orchestrator_review with verdict request_changes and these tester findings so the Worker can revise this head.']
       this.sessions.relay(`tester-result:${ticket.id}:${input.head}`, lines.join('\n'))
     }
     const startedAt = Date.now()

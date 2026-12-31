@@ -6,6 +6,7 @@ import { TESTER_PRESET } from './sessions.ts'
 import type { Ticket } from '../core/index.ts'
 import type { AcceptanceEvidence } from '../environment/model.ts'
 import type { TesterUiEvidence } from './tester-ui.ts'
+import { testerFailureTimedOut } from './tester-run.ts'
 
 export interface TesterEvidence {
   ticketId: string
@@ -35,6 +36,8 @@ export interface TesterInput {
 }
 /** Default Tester Session budget (600 s); pre-merge acceptance can need a full diff, source and test audit. */
 export const TESTER_DEFAULT_TIMEOUT_MS = 600_000
+/** Maximum automatic re-runs of a current head after an infrastructure/timeout failure; substantive verdicts are never retried as passes. */
+export const TESTER_MAX_INFRA_RETRIES = 2
 type TesterStore = Pick<Store, 'get' | 'set' | 'atomic'>
 
 export function testerRecords(store: TesterStore, ticketId: string): TesterEvidence[] {
@@ -77,6 +80,10 @@ export function testerEvidencePasses(evidence: TesterEvidence | undefined, head:
   if (!evidence || evidence.head !== head || evidence.verdict !== 'pass' || !evidence.ui?.ok) return false
   if (evidence.ui.head !== head) return false
   return !evidence.ui.required || (evidence.ui.ran && !!evidence.ui.runner)
+}
+/** True when a failed evidence record came from an interrupted/errored/timeout run rather than a substantive verdict on the change. */
+export function testerFailureRetryable(evidence: Pick<TesterEvidence, 'verdict' | 'error' | 'summary'>): boolean {
+  return evidence.verdict === 'fail' && (!!evidence.error || testerFailureTimedOut(evidence))
 }
 export function appendTesterEvidence(store: TesterStore, evidence: TesterEvidence): void {
   store.atomic(() => { const records = testerRecords(store, evidence.ticketId); records.push(evidence); store.set(KV.tester.records(evidence.ticketId), records) })
