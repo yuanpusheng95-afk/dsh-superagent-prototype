@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import * as testerModule from '../src/app/tester.ts'
 import { appendTesterEvidence, buildTesterPrompt, latestTesterEvidence, parseTesterVerdict, pendingTesterWork, runTesterSession, testerEvidencePasses, testerRecords } from '../src/app/tester.ts'
 import type { TesterEvidence } from '../src/app/tester.ts'
 
@@ -19,18 +18,15 @@ describe('independent acceptance tester evidence', () => {
     expect(latestTesterEvidence(testerRecords(store, 't1'), 'a'.repeat(40))?.summary).toBe('new')
     expect(latestTesterEvidence(testerRecords(store, 't1'), 'b'.repeat(40))).toBeUndefined()
   })
-  it('accepts a tester pass only when required real-browser UI evidence is complete for the same head', () => {
+  it('accepts a tester pass only when required real-browser UI evidence is complete for the same head and never requires desktop Computer Use', () => {
     const head = 'a'.repeat(40)
     const base = { ticketId: 't1', head, verdict: 'pass' as const, summary: 'ok', checks: [], failures: [], at: '2026-12-29T00:01:00Z' }
     const ui = { required: false, ran: false, ok: true, head }
-    const desktop = { required: false, ran: false, ok: true, head }
-    expect(testerEvidencePasses({ ...base, ui, desktop }, head)).toBe(true)
-    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: false, ok: true, head, runner: 'ego-browser' }, desktop }, head)).toBe(false)
-    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: true, ok: true, head: 'b'.repeat(40), runner: 'ego-browser' }, desktop }, head)).toBe(false)
-    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: true, ok: true, head, runner: 'ego-browser' }, desktop }, head)).toBe(true)
-    expect(testerEvidencePasses({ ...base, ui, desktop: { required: true, ran: true, ok: true, head, runner: 'cua' } }, head)).toBe(false)
-    expect(testerEvidencePasses({ ...base, ui, desktop: { required: true, ran: true, ok: true, head, runner: 'cua',
-      evidencePath: '/tmp/desktop.json', screenshot: '/tmp/desktop.png' } }, head)).toBe(true)
+    expect(testerEvidencePasses({ ...base, ui }, head)).toBe(true)
+    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: false, ok: true, head, runner: 'ego-browser' } }, head)).toBe(false)
+    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: true, ok: true, head: 'b'.repeat(40), runner: 'ego-browser' } }, head)).toBe(false)
+    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: true, ok: true, head, runner: 'ego-browser' } }, head)).toBe(true)
+    expect(testerEvidencePasses({ ...base, ui: { required: true, ran: true, ok: false, head, runner: 'ego-browser' } }, head)).toBe(false)
     expect(testerEvidencePasses(base as never, head)).toBe(false)
   })
   it('gives a tester Session 600 seconds by default before timing out', async () => {
@@ -59,31 +55,22 @@ describe('independent acceptance tester evidence', () => {
       expect(cancel).toHaveBeenCalledWith({ kind: 'user' }, { keepInbox: false })
     } finally { vi.useRealTimers() }
   })
-  it('gives desktop Computer Use acceptance enough time to finish API review and live app checks', () => {
-    const budget = (testerModule as unknown as { testerSessionTimeout?: (desktopRequired: boolean) => number }).testerSessionTimeout
-    expect(budget?.(true)).toBe(900_000)
-    expect(budget?.(false)).toBe(600_000)
-  })
-  it('includes the real UI smoke outcome and evidence path in a UI-change tester prompt', () => {
+  it('includes the real UI smoke outcome and leaves desktop Computer Use to post-merge release acceptance', () => {
     const head = 'a'.repeat(40)
     const input = { ticketId: 't1', head, title: 'Fix Briefing', request: 'Make the Briefing readable', directory: '/tmp/t1' }
-    expect(buildTesterPrompt(input)).toContain('web-ui-smoke was not selected')
+    const plain = buildTesterPrompt(input)
+    expect(plain).toContain('web-ui-smoke was not selected')
+    expect(plain).toContain('post-merge release acceptance')
+    expect(plain).not.toContain('cua_run_code')
+    expect(plain).not.toContain('docs/013-desktop-smoke-isolation.md')
     const prompt = buildTesterPrompt({ ...input, ui: { required: true, ran: true, ok: true, head, runner: 'ego-browser',
       evidencePath: '/tmp/ui-result.json', summary: 'screens: 简报, 工作; flows: 工作✓', changedPaths: ['packages/dsh-superagent-client/src/duty.tsx'] } })
     expect(prompt).toContain(`exact head ${head}: PASS`)
     expect(prompt).toContain('/tmp/ui-result.json')
     expect(prompt).toContain('The change affects the UI')
     expect(prompt).toContain('never claim a UI check you did not perform')
-    expect(prompt).toContain('desktop-smoke was not selected')
-    const desktopPrompt = buildTesterPrompt({ ...input,
-      ui: { required: false, ran: false, ok: true, head },
-      desktop: { required: true, head, repository: 'acme/widgets', artifactDir: '/tmp/desktop', resultPath: '/tmp/desktop/result.json',
-        screenshotPath: '/tmp/desktop/smoke.png' } })
-    expect(desktopPrompt).toContain('cua_run_code')
-    expect(desktopPrompt).toContain('docs/013-desktop-smoke-isolation.md')
-    expect(desktopPrompt).toContain('/tmp/desktop/smoke.png')
-    expect(desktopPrompt).toContain('acme/widgets')
-    expect(desktopPrompt).toContain('restored')
+    expect(prompt).toContain('post-merge release acceptance')
+    expect(prompt).not.toContain('cua_run_code')
   })
   it('finds ready verified heads with no tester evidence when recovering after a runtime restart', () => {
     const head = 'a'.repeat(40)

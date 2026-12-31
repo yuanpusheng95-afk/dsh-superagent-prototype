@@ -28,8 +28,9 @@
       name: dsh-superagent-review
     - id: dsh-superagent-merge
       name: dsh-superagent-merge
-    # Independent acceptance tester: runs real-browser UI acceptance and Computer Use desktop acceptance when the
-    # Verification Plan selects those layers (`web-ui-smoke`, `desktop-smoke`).
+    # Independent pre-merge acceptance tester: runs isolated real-browser UI acceptance when the Verification Plan
+    # selects `web-ui-smoke`, and records head-bound tester evidence before review/merge. Desktop Computer Use smoke is
+    # post-merge release acceptance on deployed main, not a pre-merge gate.
     - id: dsh-superagent-tester
       name: dsh-superagent-tester
     - id: dsh-superagent-worker-workspace

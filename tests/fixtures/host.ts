@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { vi, type Mock } from 'vitest'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
-import { Runtime } from '../../src/app/runtime.ts'
+import { Runtime, type ReleaseAcceptanceOptions } from '../../src/app/runtime.ts'
 import { Store } from '../../src/app/store.ts'
 import { SettingsSchema } from '../../src/policy.ts'
 import { feishuKind, feishuTrigger } from '../../src/sources/feishu.ts'
@@ -197,7 +197,7 @@ export function subagentRuntime(agents: Map<string, FakeAgent>) {
  * @param options.governanceTools - whether the review and merge components enable their main-Session tools before startup
  * finishes; `false` leaves them disabled, as when the components apply after the Runtime is ready.
  */
-export async function startRuntime(seed?: (store: Store) => void, options: { governanceTools?: boolean } = {}) {
+export async function startRuntime(seed?: (store: Store) => void, options: { governanceTools?: boolean; release?: ReleaseAcceptanceOptions } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'orchestrator-host-'))
   const AGENT = join(directory, 'agent-gh'), BOT = join(directory, 'lark-bot')
   const repository = { default_branch: 'master', permissions: { push: true } }
@@ -325,7 +325,7 @@ export async function startRuntime(seed?: (store: Store) => void, options: { gov
   seeded.saveSettings(SettingsSchema.parse({ ...seeded.settings(), sources }))
   seed?.(seeded)
   seeded.close()
-  const runtime = new Runtime(ctx, testMachine({ stateDir: directory }), vi.fn())
+  const runtime = new Runtime(ctx, testMachine({ stateDir: directory }), vi.fn(), options.release)
   if (options.governanceTools !== false) { runtime.startReviewTool(); runtime.startMergeTool() }
   await runtime.ready
   runtime.sources.register(feishuKind); runtime.sources.register(githubKind)

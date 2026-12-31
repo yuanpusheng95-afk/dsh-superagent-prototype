@@ -12,6 +12,8 @@ It is also a way of working with an agent: **take as little human attention as p
 
 For code changes, a Worker reports ready rather than merging. The host Environment Pack gate verifies the exact PR head, and the existing superagent reviews the change and records its decision in the Ticket/DSH panel. The host then runs the mechanical merge only when both the verified acceptance and a recorded approval match that head. `main` is branch-protected: it requires an independent approving GitHub review (mirrored from the superagent approval), dismisses stale approvals on new pushes, and blocks force-pushes and deletion.
 
+Pre-merge gates are host acceptance (`repo-check` including typecheck, unit/integration tests and build, `red-check`, `break-check`), the isolated real-browser DSH Web UI smoke when selected, and independent tester evidence. Desktop Computer Use smoke is not a PR gate: it is post-merge release acceptance on the deployed `main` app, selected only for desktop/Electron integration changes, triggered automatically by the deployed runtime on startup and persisted in host state, and a failure is fixed or rolled back immediately.
+
 After a verified merge is confirmed, `code-merge` creates an idempotent, merge-scoped GitHub Release with tag `dsh-<YYYYMMDD>-<merge-sha8>` (the merge date and the first eight characters of the merge commit SHA). The release notes link the PR and record the superagent review, host acceptance, tested `main` SHA and required status. If release creation fails, the failure is logged and never undoes the already-confirmed merge.
 
 Worker Sessions run in the DSH `workspace-write` sandbox and may write only their ticket worktree (plus the shared Git directory needed for commits and pushes), while the superagent host keeps broader access for host gates and merge tools.
@@ -41,8 +43,8 @@ Read the numbered documents in order; each builds only on the ones before it.
 - [008 Cookbook](docs/008-cookbook.md): adding a Source
 - [009 Coding Environment Pack](docs/009-coding-environment.md): host-enforced acceptance gates, evidence, cases, replay, approval and rollback
 - [010 Interface design](docs/010-interface-design.md): evidence-first visual direction and the Environment page design
-- [012 Verification plans](docs/012-verification-plans.md): per-application verification policy, active browser/desktop evidence layers and planned live-flow evidence
-- [013 Desktop smoke on the current instance](docs/013-desktop-smoke-isolation.md): Computer Use checks on the current packaged DSH Desktop app; no second app instance is started
+- [012 Verification plans](docs/012-verification-plans.md): per-application verification policy, pre-merge host/browser evidence and post-merge desktop release acceptance
+- [013 Post-merge desktop Computer Use release acceptance](docs/013-desktop-smoke-isolation.md): post-deploy Computer Use checks on the current packaged DSH Desktop app; no second app instance is started and no PR head is deployed
 
 ## Development
 

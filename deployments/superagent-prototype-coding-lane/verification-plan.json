@@ -1,7 +1,7 @@
 {
   "version": 1,
   "profile": "dsh-superagent-coding-lane",
-  "description": "Verification contract for the local DSH Coding lane. Active host-command layers reference Environment Pack gates; the independent tester runs the active browser and Computer Use desktop recipes and binds their evidence to the exact head.",
+  "description": "Verification contract for the local DSH Coding lane. Ready/merge layers gate PRs through Environment Pack host commands and the isolated DSH Web UI smoke; desktop-smoke is post-merge release acceptance after deploying main, selected only for desktop/Electron integration changes.",
   "layers": [
     {
       "id": "repo-check",
@@ -50,14 +50,18 @@
     },
     {
       "id": "desktop-smoke",
-      "name": "Current DeepSeek Harness desktop Computer Use smoke",
+      "name": "Post-merge DeepSeek Harness desktop Computer Use release acceptance",
       "kind": "desktop-e2e",
-      "phases": ["ready", "release", "nightly"],
-      "anyChangedPaths": ["package.json", "cordis.patch.yml", "src/app/runtime.ts", "src/app/sessions.ts"],
+      "phases": ["release", "nightly"],
+      "anyChangedPaths": [
+        "packages/dsh-superagent-client/package.json",
+        "packages/dsh-superagent-client/src/index.tsx",
+        "packages/dsh-superagent-client/src/app.tsx"
+      ],
       "recipe": "dsh-cua-current-desktop",
       "required": true,
       "status": "active",
-      "evidence": ["screenshots", "axMarkers", "briefingMarkers", "environmentPackStatus"]
+      "evidence": ["screenshots", "axMarkers", "briefingMarkers", "environmentPackStatus", "restored"]
     },
     {
       "id": "live-github-smoke",

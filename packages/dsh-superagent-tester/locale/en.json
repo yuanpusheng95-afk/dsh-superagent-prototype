@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Independent acceptance tester",
-    "description": "Runs isolated real-browser UI acceptance and Computer Use desktop acceptance when selected, plus a separate DSH Session against each ready head, then records head-bound pass/fail evidence before review and merge."
+    "description": "Runs isolated real-browser UI acceptance when selected, plus a separate DSH Session against each ready head, then records head-bound pass/fail evidence before review and merge. Desktop Computer Use smoke is post-merge release acceptance on deployed main, not a pre-merge requirement."
   }
 }

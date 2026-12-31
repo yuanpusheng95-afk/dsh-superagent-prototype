@@ -1,5 +1,6 @@
 /** Application composition root and lifecycle manager for dsh-superagent. */
 import { Service, type Context } from '@deepseek-ai/cordis'
+import { z } from 'zod'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
@@ -21,6 +22,8 @@ import { SourceRegistry } from '../sources/registry.ts'
 import { Commands } from '../infra/commands.ts'
 import type { Deployment, Machine } from '../deployment.ts'
 import { environmentOf, ticketEnvironment, type Variable } from './execution-environment.ts'
+import { captureAsWorker } from '../infra/environment.ts'
+import { packageRoot } from '../infra/paths.ts'
 import type { SetupProblem } from '../setup.ts'
 import { DshExecutor, sourceTrigger, triggerMessage, workerSessionId } from '../executor/dsh.ts'
 import { ticketCard } from './cards.ts'
@@ -61,7 +64,7 @@ function dshHostPaths(): Record<string, string> {
   if (process.env.DSH_PROFILE_DIR) paths.DSH_PROFILE_DIR = process.env.DSH_PROFILE_DIR
   return paths
 }
-import { HealthBoard } from '../infra/health.ts'
+import { HealthBoard, type HealthEntry } from '../infra/health.ts'
 import { Outbox } from './outbox.ts'
 import { Passes } from './passes.ts'
 import { Setup } from './setup.ts'
@@ -75,10 +78,10 @@ import { WorkerWorkspace } from './worker-workspace.ts'
 import { runMechanicalMerge } from './merge-cli.ts'
 import { NightlyScheduler, runNightlyWithDsh } from './nightly-scheduler.ts'
 import { GitHubPrWatcher } from './github-pr-watcher.ts'
-import { appendTesterEvidence, latestTesterEvidence, pendingTesterWork, runTesterSession, testerRecords, testerSessionTimeout, type TesterEvidence } from './tester.ts'
+import { appendTesterEvidence, latestTesterEvidence, pendingTesterWork, runTesterSession, testerRecords, type TesterEvidence } from './tester.ts'
 import { inspectTesterChangeSet, runTesterUiSmoke } from './tester-ui.ts'
-import { finalizeTesterDesktop, planTesterDesktop } from './tester-desktop.ts'
 import { cleanupEndedWorktrees } from './worktree-cleanup.ts'
+import { checkDesktopReleaseAcceptance, recordMergedRelease, runDesktopReleaseSession, type ReleaseAcceptanceRecord, type ReleaseAcceptanceTrigger, type ReleaseGit, type ReleaseSessionRunner } from './release-acceptance.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
 import type { ResourceHost } from './resources.ts'
@@ -89,6 +92,16 @@ import { executorTools, type ExecutorToolsHost } from './tools/executor.ts'
 declare module '@deepseek-ai/cordis' { interface Context { orchestrator: SourceHost } }
 const now = (): string => new Date().toISOString()
 
+/** Optional overrides for post-deploy desktop release acceptance; tests inject a temporary deployed checkout and session runner. */
+export interface ReleaseAcceptanceOptions {
+  enabled?: boolean
+  root?: string
+  git?: ReleaseGit
+  runSession?: ReleaseSessionRunner
+  planPath?: string
+  stagingRoot?: string
+  timeoutMs?: number
+}
 /**
  * Composition root of dsh-superagent that connects `Store`, `Setup`, `Engine`, `SourceRegistry`, `Effects`, `Outbox`, `Passes`, `Sessions`, `Settings`, `Prompts`, `DshExecutor`, and `MasterAssessor`.
  * Exposes the `SourceHost` service on the Cordis context for source plugins and coordinates startup, setup checks, HTTP route registration, and graceful shutdown.
@@ -132,10 +145,14 @@ export class Runtime extends Service implements SourceHost {
   private workerWorkspaceCount = 0
   private testerCount = 0
   private readonly testerRuns = new Map<string, Promise<void>>()
+  private releaseHealth!: HealthEntry
+  private readonly releaseOptions: ReleaseAcceptanceOptions
+  private releaseCheck?: Promise<ReleaseAcceptanceRecord | undefined>
   private worktreeCleanupTimer?: NodeJS.Timeout
   private cleaningWorktrees = false
-  constructor(ctx: Context, readonly machine: Machine, restart: () => void) {
+  constructor(ctx: Context, readonly machine: Machine, restart: () => void, releaseOptions: ReleaseAcceptanceOptions = {}) {
     super(ctx, 'orchestrator')
+    this.releaseOptions = releaseOptions
     const runtime = this
     // Lock the state directory before opening the database so another process cannot migrate or write concurrently.
     mkdirSync(machine.stateDir, { recursive: true, mode: 0o700 })
@@ -163,6 +180,7 @@ export class Runtime extends Service implements SourceHost {
       this.workerWorkspace = new WorkerWorkspace(ctx, machine.stateDir)
       const commands = this.commands = new Commands(() => setup.deployment, setup.commandEnvironment, this.lifetime)
       const board = this.board
+      this.releaseHealth = board.claim('release', { state: 'ready', detail: 'No deployed-main desktop release acceptance recorded yet' })
       const effects = this.effects = new Effects(store, board)
       const sources = this.sources = new SourceRegistry(() => store.settings(), board, kind => {
         // Sync source member lists once startup completes when a source plugin loads dynamically.
@@ -222,8 +240,13 @@ export class Runtime extends Service implements SourceHost {
       this.toolHost = { context: ctx, engine, store, prompts, sessions, settings: this.settings, assessor, resources, commands,
         acceptance: pack, reviewToolEnabled: () => runtime.reviewToolCount > 0, mergeToolEnabled: () => runtime.mergeToolCount > 0,
         testerEnabled: () => runtime.testerCount > 0, beginTesterTask: input => runtime.beginTesterTask(input),
-        mergePull: input => runMechanicalMerge({ ...input, repo: setup.deployment.repository, stateDb: join(machine.stateDir, 'orchestrator.sqlite'),
-          ...(process.env.DSH_SUPERAGENT_MERGE_CLI ? { cli: process.env.DSH_SUPERAGENT_MERGE_CLI } : {}) }),
+        mergePull: async input => {
+          const result = await runMechanicalMerge({ ...input, repo: setup.deployment.repository, stateDb: join(machine.stateDir, 'orchestrator.sqlite'),
+            ...(process.env.DSH_SUPERAGENT_MERGE_CLI ? { cli: process.env.DSH_SUPERAGENT_MERGE_CLI } : {}) })
+          if (result.merged) await runtime.noteMergedRelease(input.prNumber, input.head, result.output)
+            .catch(error => runtime.ctx.logger.warn('dsh-superagent could not record pending desktop release acceptance: %s', String(error)))
+          return result
+        },
         get github() { return runtime.context({ kind: 'github', health: ['github'] }) },
         requestPass: () => { passes.request() }, sendReplies: () => outbox.sent(),
         quietly: run => { this.quiet++; try { return run() } finally { this.quiet-- } } }
@@ -305,6 +328,59 @@ export class Runtime extends Service implements SourceHost {
     this.scheduleWorktreeCleanup()
     this.resumeTesterTasks()
     this.runtimeHealth.set({ state: 'ready', detail: 'Orchestrator is ready', at: now() })
+    void this.checkReleaseAcceptance('deploy')
+  }
+
+  /** Whether post-deploy desktop release acceptance runs automatically; disabled in unit tests unless explicitly enabled. */
+  private releaseAcceptanceEnabled(): boolean {
+    if (this.releaseOptions.enabled !== undefined) return this.releaseOptions.enabled
+    return process.env.NODE_ENV !== 'test' && !process.env.VITEST
+  }
+  private releaseGit(root: string): ReleaseGit {
+    if (this.releaseOptions.git) return this.releaseOptions.git
+    return async args => {
+      const result = await captureAsWorker(this.ctx.subprocess, ['git', '-C', root, ...args], root,
+        AbortSignal.any([this.lifetime, AbortSignal.timeout(30_000)]), undefined, { stdout: 1 << 20, stderr: 1 << 18 })
+      return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr, ...(result.error ? { error: result.error } : {}) }
+    }
+  }
+  /** Run or retry post-merge desktop release acceptance for the deployed main checkout. */
+  checkReleaseAcceptance(trigger: ReleaseAcceptanceTrigger = 'manual'): Promise<ReleaseAcceptanceRecord | undefined> {
+    if (!this.releaseAcceptanceEnabled()) return Promise.resolve(undefined)
+    if (this.releaseCheck) return this.releaseCheck
+    let root: string
+    try { root = this.releaseOptions.root ?? packageRoot() }
+    catch (error) { this.ctx.logger.warn('dsh-superagent could not resolve its deployed checkout for desktop release acceptance: %s', String(error)); return Promise.resolve(undefined) }
+    const run = checkDesktopReleaseAcceptance({
+      store: this.store, root, stateDir: this.machine.stateDir,
+      ...(this.setup.configured() ? { repository: this.setup.deployment.repository } : {}),
+      ...(this.releaseOptions.planPath ? { planPath: this.releaseOptions.planPath } : {}),
+      ...(this.releaseOptions.stagingRoot ? { stagingRoot: this.releaseOptions.stagingRoot } : {}),
+      ...(this.releaseOptions.timeoutMs ? { timeoutMs: this.releaseOptions.timeoutMs } : {}),
+      git: this.releaseGit(root),
+      runSession: this.releaseOptions.runSession ?? (input => runDesktopReleaseSession(this.ctx, { ...input, root })),
+      relay: (id, text) => this.sessions.relay(id, text),
+      health: this.releaseHealth,
+      signal: this.lifetime,
+    }, { trigger }).catch(error => {
+      this.ctx.logger.warn('dsh-superagent desktop release acceptance could not run: %s', String(error))
+      return undefined
+    }).finally(() => { if (this.releaseCheck === run) this.releaseCheck = undefined })
+    this.releaseCheck = run
+    return run
+  }
+  /** Wait for the in-flight automatic post-deploy desktop release acceptance check, if any. */
+  releaseAcceptanceIdle(): Promise<void> { return this.releaseCheck ? this.releaseCheck.then(() => undefined) : Promise.resolve() }
+  /** After a verified merge, record the merged main revision so the next deployment of main runs release acceptance. */
+  private async noteMergedRelease(prNumber: number, head: string, output: string): Promise<void> {
+    const match = /merged as ([0-9a-f]{40})\b/.exec(output)
+    let mainSha = match?.[1]
+    if (!mainSha && this.setup.configured()) {
+      const response = await this.commands.api(z.object({ object: z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/) }) }), 'git/ref/heads/main')
+      mainSha = response.object.sha
+    }
+    if (!mainSha) throw new Error('the mechanical merge output and GitHub main ref did not name the merged main commit')
+    recordMergedRelease(this.store, { prNumber, mergedHead: head, mainSha })
   }
 
   /** Periodically remove only clean worktrees of merged Tickets past the retention window; live or dirty work is kept. */
@@ -371,32 +447,22 @@ export class Runtime extends Service implements SourceHost {
       subprocess: this.ctx.subprocess, env, signal: this.lifetime })
     const ui = await runTesterUiSmoke({ ticketId: ticket.id, directory: input.directory!, head: input.head,
       subprocess: this.ctx.subprocess, env, stateDir: this.machine.stateDir, signal: this.lifetime, changeSet: change })
-    const desktopPlan = planTesterDesktop(change, { ticketId: ticket.id, stateDir: this.machine.stateDir, repository: this.setup.deployment.repository })
     let evidence: TesterEvidence
     if (!ui.ok) {
       const message = ui.error ?? ui.summary ?? 'Real UI acceptance did not complete'
-      const desktop = finalizeTesterDesktop(desktopPlan, 0)
       evidence = { ticketId: ticket.id, head: input.head, verdict: 'fail',
         summary: ui.required ? 'Real browser UI acceptance failed for this head' : 'Acceptance tester could not determine UI test applicability',
         checks: ui.required ? [`real browser UI smoke: ${ui.summary ?? 'failed'}`] : ['UI test applicability check'], failures: [message],
-        at: new Date().toISOString(), error: message, ui, desktop }
+        at: new Date().toISOString(), error: message, ui }
     } else {
       try {
         const result = await runTesterSession(this.ctx, { ticketId: ticket.id, head: input.head, title: ticket.title, request, directory: input.directory!,
-          ...(input.prNumber ? { prNumber: input.prNumber } : {}), ui, desktop: desktopPlan,
-          timeoutMs: testerSessionTimeout(desktopPlan.required) })
-        const desktop = finalizeTesterDesktop(desktopPlan, result.cuaCalls)
-        evidence = desktopPlan.required && !desktop.ok
-          ? { ticketId: ticket.id, head: input.head, ...result.evidence, verdict: 'fail',
-              summary: 'Independent desktop Computer Use acceptance did not produce valid evidence for this head',
-              failures: [...result.evidence.failures, desktop.error ?? 'Desktop Computer Use acceptance failed'],
-              error: desktop.error, ui, desktop }
-          : { ticketId: ticket.id, head: input.head, ...result.evidence, ui, desktop }
+          ...(input.prNumber ? { prNumber: input.prNumber } : {}), ui })
+        evidence = { ticketId: ticket.id, head: input.head, ...result.evidence, ui }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        const desktop = finalizeTesterDesktop(desktopPlan, 0)
         evidence = { ticketId: ticket.id, head: input.head, verdict: 'fail', summary: `Acceptance tester failed: ${message}`,
-          checks: [], failures: [message], at: new Date().toISOString(), error: message, ui, desktop }
+          checks: [], failures: [message], at: new Date().toISOString(), error: message, ui }
       }
     }
     appendTesterEvidence(this.store, evidence)
@@ -404,8 +470,6 @@ export class Runtime extends Service implements SourceHost {
     const lines = [`Independent acceptance tester for ticket ${ticket.id} at head ${input.head}: ${passed ? 'PASS' : 'FAIL'}.`, evidence.summary,
       ...(evidence.ui?.required ? [`- real browser UI (${evidence.ui.runner ?? 'ego-browser'}): ${evidence.ui.ok ? 'passed' : 'failed'}${evidence.ui.evidencePath ? ` — ${evidence.ui.evidencePath}` : ''}`]
         : evidence.ui ? ['- real browser UI: not selected for this change set'] : []),
-      ...(evidence.desktop?.required ? [`- desktop Computer Use (${evidence.desktop.runner ?? 'cua'}): ${evidence.desktop.ok ? 'passed' : 'failed'}${evidence.desktop.screenshot ? ` — ${evidence.desktop.screenshot}` : ''}`]
-        : evidence.desktop ? ['- desktop Computer Use: not selected for this change set'] : []),
       ...evidence.checks.map(check => `- checked: ${check}`), ...evidence.failures.map(failure => `- failure: ${failure}`),
       passed ? 'You may now call orchestrator_review approve for this exact head (if your own review finds no blocker).' : 'Do not approve. Call orchestrator_review with verdict request_changes and these tester findings so the Worker can revise this head.']
     this.sessions.relay(`tester-result:${ticket.id}:${input.head}`, lines.join('\n'))
@@ -472,9 +536,12 @@ export class Runtime extends Service implements SourceHost {
       repo: this.setup.deployment.repository,
       ...(process.env.DSH_SUPERAGENT_NIGHTLY_AT ? { at: process.env.DSH_SUPERAGENT_NIGHTLY_AT } : {}),
       enabled: process.env.NODE_ENV !== 'test' && !process.env.VITEST && process.env.DSH_SUPERAGENT_NIGHTLY !== '0',
-      run: trigger => runNightlyWithDsh(this.ctx, { stateDir: this.machine.stateDir, repo: this.setup.deployment.repository, reason: trigger.reason, environment: this.environment,
-        autoApplyTests: process.env.DSH_SUPERAGENT_NIGHTLY_AUTO_APPLY_TESTS !== '0',
-        publishBranch: process.env.DSH_SUPERAGENT_NIGHTLY_AUTO_PUBLISH !== '0', agentLogin: this.setup.deployment.github.login }),
+      run: trigger => {
+        void this.checkReleaseAcceptance('nightly')
+        return runNightlyWithDsh(this.ctx, { stateDir: this.machine.stateDir, repo: this.setup.deployment.repository, reason: trigger.reason, environment: this.environment,
+          autoApplyTests: process.env.DSH_SUPERAGENT_NIGHTLY_AUTO_APPLY_TESTS !== '0',
+          publishBranch: process.env.DSH_SUPERAGENT_NIGHTLY_AUTO_PUBLISH !== '0', agentLogin: this.setup.deployment.github.login })
+      },
       onError: error => this.ctx.logger.warn('dsh-superagent nightly scheduler: %s', String(error)),
     })
     this.nightlyScheduler = scheduler
@@ -521,7 +588,7 @@ export class Runtime extends Service implements SourceHost {
       const ids = [this.masterId, ...this.store.tickets.list().map(ticket => workerSessionId(ticket.id))]
       const agents = ids.map(id => this.ctx.agents.get(id as SessionId)).filter((agent): agent is Agent => agent !== undefined)
       for (const agent of agents) agent.cancel({ kind: 'user' }, { keepInbox: true })
-      await Promise.allSettled([passes, this.effects.drain(), ...agents.map(agent => agent.whenIdle())])
+      await Promise.allSettled([passes, this.effects.drain(), ...agents.map(agent => agent.whenIdle()), ...(this.releaseCheck ? [this.releaseCheck.catch(() => undefined)] : [])])
       // The workers' jobs and subagents stop too: their ends would start worker turns without the tool limits released below.
       await this.executor.shutdown()
       this.executor.dispose()
