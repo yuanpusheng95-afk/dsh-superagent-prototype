@@ -192,6 +192,71 @@ describe('merge pipeline gates on dependency and integration state', () => {
     } finally { await h.stop() }
   })
 
+  it('never overwrites a conflict recorded while ready-report host gates ran', async () => {
+    const h = await startRuntime()
+    try {
+      const { ticket: accepted, sessionId } = await h.acceptedTicket(feishu('14', '@bot check running gates'))
+      h.runtime.engine.bindThread(accepted.id, { source: 'github', id: '94' }, true)
+      vi.mocked(Commands.prototype.gh).mockImplementation(async (args: string[]) => {
+        const path = String(args[1] ?? '')
+        if (path === 'repos/acme/widgets/pulls/94') return { number: 94, title: 'Clean at first', state: 'open',
+          html_url: 'https://github.com/acme/widgets/pull/94', user: { login: 'agent-bot' },
+          head: { sha: 'h1', ref: `agent/${accepted.execution!.name}`, repo: { full_name: 'acme/widgets' } },
+          base: { ref: 'main', sha: 'main-1' }, mergeable: true, mergeable_state: 'clean' } as never
+        if (path.startsWith('repos/acme/widgets/pulls/')) return [] as never
+        return { default_branch: 'main', permissions: { push: true } } as never
+      })
+      const conflict = { observedAt: at, head: 'h1', mergeable: false, mergeableState: 'dirty', conflict: true as const,
+        sync: { reason: 'conflict' as const, at, head: 'h1' } }
+      const verify = vi.spyOn(h.runtime.environment, 'verifyReady').mockImplementation(async () => {
+        // GitHub polling records a conflict while the host acceptance gates are still running.
+        h.runtime.engine.pullObserved(accepted.id, { source: 'github', id: '94' }, conflict)
+        return { id: 'acc-race', ticketId: accepted.id, assignmentId: 'a1', createdAt: at, startedAt: at, finishedAt: at,
+          status: 'verified', commit: 'h1', pullRequest: { number: 94, url: 'https://github.com/acme/widgets/pull/94' },
+          gates: [], message: 'Verified by the host.' } as never
+      })
+      const tester = vi.spyOn(h.runtime, 'beginTesterTask')
+      h.deliveries.mockClear()
+      const result = await h.runTool(sessionId, 'orchestrator_report', { state: 'ready', summary: 'Gates done.' })
+      expect(verify).toHaveBeenCalledOnce()
+      expect(result).toMatchObject({ reported: false, notification: 'internal_only', conflict: true })
+      const stored = h.runtime.store.tickets.get(accepted.id)!
+      expect(stored.follows?.[0]?.merge).toMatchObject(conflict)
+      expect(stored.assignments.at(-1)!.report).toBeUndefined()
+      expect(stored.inputs.filter(input => input.kind === 'merge-sync')).toHaveLength(1)
+      expect(tester).not.toHaveBeenCalled()
+      await h.runtime.idle()
+      expect(h.relays(h.runtime.masterId).filter(item => item.kind === 'worker_report' && item.state === 'ready')).toEqual([])
+    } finally { await h.stop() }
+  })
+
+  it('fails closed when the followed pull request integration state cannot be read from GitHub', async () => {
+    const h = await startRuntime()
+    try {
+      const { ticket: accepted, sessionId } = await h.acceptedTicket(feishu('15', '@bot verify the pull request state'))
+      h.runtime.engine.bindThread(accepted.id, { source: 'github', id: '94' }, true)
+      vi.mocked(Commands.prototype.gh).mockImplementation(async (args: string[]) => {
+        const path = String(args[1] ?? '')
+        if (path.includes('/pulls/94')) throw new Error('gh: Bad Gateway (HTTP 502)')
+        return { default_branch: 'main', permissions: { push: true } } as never
+      })
+      const verify = vi.spyOn(h.runtime.environment, 'verifyReady').mockResolvedValue({ id: 'acc-read-fail', status: 'verified',
+        commit: 'h1', message: 'Verified by the host.' } as never)
+      const tester = vi.spyOn(h.runtime, 'beginTesterTask')
+      h.deliveries.mockClear()
+      const result = await h.runTool(sessionId, 'orchestrator_report', { state: 'ready', summary: 'Ready.' })
+      expect(result).toMatchObject({ reported: false, notification: 'internal_only', integration_unavailable: true,
+        error: expect.stringContaining('502') })
+      expect(verify).not.toHaveBeenCalled()
+      expect(tester).not.toHaveBeenCalled()
+      const stored = h.runtime.store.tickets.get(accepted.id)!
+      expect(stored.assignments.at(-1)!.report).toBeUndefined()
+      expect(h.runtime.environment.acceptanceHistory(accepted.id)).toEqual([])
+      await h.runtime.idle()
+      expect(h.relays(h.runtime.masterId).filter(item => item.kind === 'worker_report' && item.state === 'ready')).toEqual([])
+    } finally { await h.stop() }
+  })
+
   it('preserves a confirmed conflict through unknown mergeability on the live ready-report path', async () => {
     const h = await startRuntime()
     try {
@@ -230,6 +295,16 @@ describe('merge pipeline gates on dependency and integration state', () => {
         const { ticket: accepted, sessionId } = await h.acceptedTicket(feishu('2', '@bot resolve the conflicts'))
         const current = h.runtime.store.tickets.get(accepted.id)!
         h.runtime.store.tickets.save({ ...current, follows: [{ thread: 'github:94', own: true, merge }] })
+        vi.mocked(Commands.prototype.gh).mockImplementation(async (args: string[]) => {
+          const path = String(args[1] ?? '')
+          if (path === 'repos/acme/widgets/pulls/94') return { number: 94, title: 'PR 94', state: 'open',
+            html_url: 'https://github.com/acme/widgets/pull/94', user: { login: 'agent-bot' },
+            head: { sha: 'h1', ref: `agent/${accepted.execution!.name}`, repo: { full_name: 'acme/widgets' } },
+            base: { ref: 'main', sha: 'main-1' }, mergeable: merge.conflict ? false : true,
+            mergeable_state: merge.conflict ? 'dirty' : 'clean' } as never
+          if (path.startsWith('repos/acme/widgets/pulls/')) return [] as never
+          return { default_branch: 'main', permissions: { push: true } } as never
+        })
         const result = await h.runTool(sessionId, 'orchestrator_report', { state: 'ready', summary: 'Try to report ready.' })
         expect(result).toMatchObject({ reported: false, notification: 'internal_only' })
         expect(h.runtime.store.tickets.get(accepted.id)!.assignments.at(-1)!.report).toBeUndefined()
