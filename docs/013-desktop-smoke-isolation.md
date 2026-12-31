@@ -1,6 +1,6 @@
 # 013 Post-merge desktop Computer Use release acceptance
 
-For the single-project Coding lane, the desktop target is the **currently running packaged `/Applications/DeepSeek Harness.app`**. The plugin is already loaded there, and Computer Use operates that window directly. DSH Desktop has one Electron single-instance lock and fixed userData, so it cannot load an arbitrary PR head or start a second isolated instance. Desktop Computer Use is therefore **not a pre-merge gate**: it is release acceptance run after the merged `main` revision is deployed.
+For the single-project Coding lane, the desktop target is the **currently running packaged `/Applications/DeepSeek Harness.app`**. The plugin is already loaded there, and Computer Use operates that window directly. DSH Desktop has one Electron single-instance lock and fixed userData, so it cannot load an arbitrary PR head or start a second isolated instance. Desktop Computer Use is therefore **not a pre-merge gate**: it is release acceptance run by the deployed `main` runtime after the merge is deployed.
 
 Do not switch the deployment checkout to a PR branch, copy the app bundle, change the live profile, or ask a person to restart the desktop app on a PR head for pre-merge acceptance.
 
@@ -24,27 +24,33 @@ The `desktop-smoke` layer is active only at the `release` and `nightly` phases a
 
 Broad paths such as the root `package.json`, `cordis.patch.yml`, `src/app/runtime.ts` and `src/app/sessions.ts` no longer select `desktop-smoke`. Ordinary UI views and server/API changes are covered pre-merge by host acceptance and the isolated `web-ui-smoke` browser smoke; after merge they do not force a desktop Computer Use run.
 
-## Release procedure
+## Automatic merge → deploy → acceptance flow
 
-1. Merge the reviewed PR into `main`, then deploy that revision to the running checkout: `git pull && pnpm install && pnpm build`, followed by `scripts/dsh-superagent restart` (or the equivalent DSH Desktop restart). Release acceptance always targets the deployed `main` commit, never a PR head.
-2. Select the release layers for the deployed change set relative to the previously accepted deployment:
-   ```sh
-   node scripts/desktop-release-acceptance.mjs --base <previously-deployed-sha>
-   ```
-   The command resolves `--head` (default `HEAD`) and requires the checkout at that commit with a clean worktree. It diffs `<base>...<head>`, parses the Verification Plan and selects `desktop-smoke` at the `release` phase. Optional flags: `--changed-paths a,b` for an explicit change set, `--plan <file>`, `--state-dir <dir>`, `--staging-dir <dir>`, `--repository owner/name` and `--workdir <repo>`.
-3. If `desktop-smoke` is not selected, the command prints `DSH_GATE_RESULT {"status":"skipped",...}` and exits 0; no desktop evidence is needed.
-4. If it is selected, the command reserves staging paths under the OS temporary directory (`dsh-superagent-desktop-release/<head-prefix>/`) and validates evidence recorded by Computer Use against the deployed commit. In a live DSH session with Computer Use (load the `computer-use` skill first):
-   1. Get the current `com.deepseek.dsh` process and its on-screen main window. Never launch a second app instance; fail if no visible main window exists.
-   2. Read the accessibility tree and screenshot first; keep the smoke read-only and use background actions rather than system mouse/keyboard when possible.
-   3. Capture the original view/conversation title, invoke the `Superagent` sidebar button and wait for the panel.
-   4. Confirm AX markers for the panel and deployed environment:
-      - `简报`, `工作`, `来源`, `标准与复盘`;
-      - the current repository context;
-      - the briefing summary. If the Environment Pack status is not visible on the Briefing, read the active revision from the local state database (`environment:pack-revision`) with bash rather than scrolling through the panel.
-   5. Save the screenshot and result JSON to the staging paths printed by the command (default `dsh-desktop-release.png` and `dsh-desktop-release-result.json` in that temporary directory). The JSON needs `ok`, the exact deployed `head`, `runner: "cua"`, observed `app`/`windowId`, `repository`, `markers`, `environmentPack`, `restored: true` and `error`. Computer Use's sandbox can write temp roots but not `~/.dsh/state`, so the trusted release-acceptance command validates the staging files and copies them to `~/.dsh/state/superagent-prototype/release-desktop/<head-prefix>/`.
-   6. Restore the original chat session/view and verify its content is visible before setting `restored: true`.
-   7. Rerun the release-acceptance command. It rejects missing or invalid evidence, a head mismatch, a non-CUA runner, missing AX markers, a missing Environment Pack status, an empty screenshot or unconfirmed restoration, and exits non-zero on failure.
-5. On failure, immediately fix the deployed revision and redeploy, or roll back the deployment to the previous accepted release (`main` commit or release tag) before accepting the release. Never claim a pass without real Computer Use evidence; if accessibility permission or an on-screen window is unavailable, treat release acceptance as failed/blocked and resolve or roll back.
+1. **Merge:** when the mechanical merge (`orchestrator_merge_pr` / `code-merge`) succeeds, the host parses the merged main commit SHA from the merge output (falling back to the GitHub `main` ref) and records a pending release in host state under `release:pending`.
+2. **Deploy:** the operator deploys that merged `main` revision (`git pull && pnpm install && pnpm build`, then `scripts/dsh-superagent restart` or the equivalent DSH Desktop restart). Release acceptance always targets the deployed `main` commit, never a PR head.
+3. **Automatic trigger:** on runtime startup the host resolves its deployed checkout's `HEAD` and verifies with `git merge-base --is-ancestor` that the commit is merged into `main` (`refs/remotes/origin/main`, otherwise `refs/heads/main`). A feature checkout that is not merged into `main` is refused and never recorded as accepted. The host records the observation under `release:deployed`.
+4. **Selection:** the host compares the deployed commit with the last accepted release commit (or, for the first recorded release with a pending merge, the merge commit's first parent), lists changed paths with `git diff --name-only <base>...<head>`, reads the Verification Plan and selects the `release`-phase layers. If no earlier accepted release exists, the first deployment records a `skipped` baseline. If `desktop-smoke` is not selected, the host persists a `skipped` record, updates `release:accepted` and reports the release health as ready.
+5. **Computer Use acceptance:** when `desktop-smoke` is selected, the host starts a dedicated automatic DSH Session with Computer Use available and the read-only tester preset. The Session must load the `computer-use` skill and use `cua_run_code` on the running packaged app without starting another instance or changing the live profile. It confirms:
+   - AX markers `简报`, `工作`, `来源`, `标准与复盘`, the current repository context, the briefing summary and the current Environment Pack status (reading `environment:pack-revision` from local state with bash when not visible on the Briefing);
+   - the original view/conversation is visibly restored afterwards.
+6. **Trusted validation:** the host—not the Session or an operator CLI—validates the result. It requires at least one real `cua_run_code` tool call counted from the Session event log, result JSON bound to the exact deployed `head` with `runner: "cua"`, a real raster screenshot (validated PNG chunk structure/CRC or JPEG/WebP/GIF header, at least `320×240`, not arbitrary bytes), observed AX markers, Environment Pack status, matching repository and `restored: true`. Validated artifacts are copied from the temporary staging paths to `<stateDir>/release-desktop/<head-prefix>/`.
+7. **Persistence and failure handling:** the result is stored under `release:acceptance:<head>` (`passed`, `failed` or `skipped`) and `release:accepted` advances only on `passed`/`skipped`. A failure records the concrete error, keeps the release unaccepted, sets the `release` health entry to `error`, and relays a message to the main Session telling it to fix the deployed revision or roll back to the last accepted release. Retries happen automatically on the next deploy/startup and on nightly runs.
+
+The host state records and health are observable through `GET orchestrator/api/state` (the `release` health entry) and the state SQLite `kv` table (`release:deployed`, `release:accepted`, `release:pending`, `release:acceptance:<commit>`).
+
+## Operator verification command
+
+`scripts/desktop-release-acceptance.mjs` is a **read-only** status/verification command; it does not run Computer Use and cannot accept self-written evidence or screenshots:
+
+```sh
+node scripts/desktop-release-acceptance.mjs [--workdir <repo>] [--head <sha>] [--state-db <path>]
+```
+
+It resolves the checkout commit, requires a clean worktree, verifies the commit is merged into `main`, reads the host state database (`--state-db`, `SUPERAGENT_STATE_DB`, `GH_MERGE_STATE_DB` or the default live state path) and:
+
+- exits 0 with `DSH_GATE_RESULT {"status":"skipped",...}` only when `release:deployed` and `release:accepted` match the deployed main commit and the host-recorded result is `skipped`;
+- exits 0 as passed only when the host-recorded result is `passed` with a real `sessionId`, `cuaCalls > 0`, `runner: "cua"` and stored evidence/screenshot paths;
+- exits non-zero when the commit is unmerged, the host has not recorded it as deployed/accepted, the recorded result failed, or trusted session evidence is missing—telling the operator to fix or roll back the deployed release.
 
 ## Historical evidence from 2026-12-23
 
@@ -60,5 +66,5 @@ Artifacts:
 - This is the current live profile/state, not an isolated profile or seeded DB.
 - It verifies the currently deployed packaged Desktop app, not a ticket worktree's un-deployed code; host acceptance and the isolated `web-ui-smoke` remain the deterministic checks for PR heads.
 - It does not verify restart persistence.
-- It requires macOS Accessibility/Screen Recording permissions and an on-screen DSH Desktop window; if unavailable, release acceptance fails closed instead of fabricating evidence.
+- It requires macOS Accessibility/Screen Recording permissions and an on-screen DSH Desktop window; if unavailable, the automatic Session fails and the release stays unaccepted until the operator fixes or rolls back.
 - The original view must be restored after the smoke; avoid running it while a person is actively using the desktop window.

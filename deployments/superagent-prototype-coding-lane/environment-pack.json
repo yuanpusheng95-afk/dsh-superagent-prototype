@@ -48,7 +48,7 @@
     {
       "id": "desktop-smoke-release-acceptance",
       "title": "Desktop Computer Use smoke is post-merge release acceptance",
-      "text": "Run desktop Computer Use smoke only as release acceptance after the merged main revision is deployed, and only when the change set modifies the desktop/Electron integration paths selected by the verification plan. Do not require Computer Use, switch the deployment to a PR branch, or restart the live app on a PR head before review or merge. Pre-merge gates are host acceptance (repo-check, red-check, break-check), the isolated DSH Web UI smoke when selected, and independent tester evidence. When deployed-main desktop acceptance fails, fix the failure or roll back the release immediately.",
+      "text": "Run desktop Computer Use smoke only as release acceptance after the merged main revision is deployed, and only when the change set modifies the desktop/Electron integration paths selected by the verification plan. The deployed runtime triggers and records it automatically in host state after merge/deploy; a PR merge records the pending release. Do not require Computer Use, switch the deployment to a PR branch, or restart the live app on a PR head before review or merge. Pre-merge gates are host acceptance (repo-check, red-check, break-check), the isolated DSH Web UI smoke when selected, and independent tester evidence. When deployed-main desktop acceptance fails, fix the failure or roll back the release immediately.",
       "enabled": true
     }
   ],

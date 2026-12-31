@@ -123,7 +123,7 @@ export function buildTesterPrompt(input: TesterInput): string {
   ].join('\n')
 }
 
-function lastAssistantText(events: readonly unknown[]): string {
+export function lastAssistantText(events: readonly unknown[]): string {
   let text = ''
   for (const item of events) {
     if (!item || typeof item !== 'object' || (item as { type?: unknown }).type !== 'assistant/message') continue

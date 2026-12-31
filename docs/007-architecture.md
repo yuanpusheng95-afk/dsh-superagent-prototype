@@ -329,7 +329,9 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/app/worktree-cleanup.ts` | Retention cleanup for clean worktrees of merged Tickets; keeps live, dirty, unregistered or recent worktrees and retains their branches |
 | `src/app/tester.ts` | Independent acceptance tester: builds the request prompt, runs one isolated DSH Session with the 600 s pre-merge budget, parses head-bound pass/fail evidence and stores it for review/merge gating |
 | `src/app/tester-ui.ts` | Real-browser UI acceptance for the independent tester: selects `web-ui-smoke` from the Verification Plan, runs the isolated DSH Web + ego-browser harness per head and retains result/screenshot evidence |
-| `src/app/tester-desktop.ts` | Post-merge desktop release acceptance for a deployed main commit: selects `desktop-smoke` at the release phase for desktop/Electron integration changes, reserves exact-commit artifacts, and validates Computer Use evidence, AX markers, screenshot, Environment Pack status and restored app view |
+| `src/app/tester-desktop.ts` | Post-merge desktop release acceptance evidence for a deployed main commit: selects `desktop-smoke` at the release phase, reserves exact-commit artifacts, validates counted `cua_run_code` calls, raster screenshot content, AX markers, Environment Pack status and restored app view |
+| `src/app/release-acceptance.ts` | Post-merge desktop release acceptance flow: observes the deployed main checkout and main ancestry, reads release-phase layers, runs the automatic Computer Use Session when selected, and persists host records, health and failure relays |
+| `src/app/release-types.ts` | Types for post-merge desktop release acceptance records, host observations and automatic Computer Use Sessions |
 | `src/app/setup.ts` | Setup, and `setupChanged`, whether a save changes a field setup reads |
 | `src/app/passes.ts` | Passes, the pass scheduler |
 | `src/app/outbox.ts` | The Outbox: the Engine's `Outbox` port, the receipts and the `reply` effects that send them |
@@ -488,8 +490,9 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/superagent-direct-request.spec.ts` | The main-session `orchestrator_create_issue` tool: owner-authored direct chat request with a single agent mention |
 | `tests/tester.spec.ts` | Independent acceptance-tester evidence parsing, exact-head selection, isolated-Web gating and prompt without desktop Computer Use |
 | `tests/tester-ui.spec.ts` | Verification Plan selection of the pre-merge real-browser layer and release-phase desktop layer for UI versus desktop/Electron changes |
-| `tests/desktop-release.spec.ts` | Post-merge desktop release acceptance planning, exact-deployed-commit Computer Use evidence validation for screenshot, AX markers and restoration |
-| `tests/desktop-release-cli.spec.ts` | Post-merge desktop release acceptance CLI argument parsing and GitHub remote repository derivation |
+| `tests/desktop-release.spec.ts` | Post-merge desktop release acceptance planning, exact-deployed-commit Computer Use evidence validation for cua_run_code count, real raster screenshot content, AX markers and restoration |
+| `tests/desktop-release-cli.spec.ts` | Read-only release acceptance operator command: main-ancestry refusal, host-state verdicts and trusted session-evidence checks |
+| `tests/release-acceptance.spec.ts` | End-to-end post-merge release acceptance: unmerged checkout refusal, baseline/skip/pass host records, pending merge trigger, automatic runtime startup and nightly retry, failure alert/rollback handling and merge-tool pending record |
 | `tests/worktree-cleanup.spec.ts` | Worktree retention cleanup: removes only clean merged worktrees past retention and preserves dirty, unregistered, unmerged or recent work |
 | `tests/superagent-review-runtime.spec.ts` | Runtime integration: a request_changes verdict records evidence and leaves a resumable Worker note |
 | `tests/host-gate.spec.ts` | The merge-side host-acceptance evidence guard: exact PR, head, active gate set and commands |

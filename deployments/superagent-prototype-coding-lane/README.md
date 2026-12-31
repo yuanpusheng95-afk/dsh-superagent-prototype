@@ -13,7 +13,8 @@ generic `teamDefaults` prompts so other deployments keep their existing policy u
   layers with a gateId must reference approved Environment Pack gates; the `web-ui-smoke` browser layer is active via
   the plan-selective `web-ui-smoke` gate. Pre-merge PR gates are `repo-check`, `red-check`, `break-check` and
   `web-ui-smoke`; `desktop-smoke` is post-merge release acceptance at the `release`/`nightly` phases, selected only for
-  the desktop/Electron integration entry points, and never blocks PR review or merge. `live-github-smoke` remains planned.
+  the desktop/Electron integration entry points, never blocks PR review or merge, and runs automatically in the deployed
+  runtime (with host-state records verified by `scripts/desktop-release-acceptance.mjs`). `live-github-smoke` remains planned.
 - `ui-smoke-seed.sqlite`: the sanitized one-Ticket fixture used by the plan-selective `web-ui-smoke` gate for its
   isolated Ticket-detail, superagent-review and Environment-Pack checks.
 - `branch-protection.json`: the intended `main` protection: one approving review mirrored after superagent approval,
