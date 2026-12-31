@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Engine, MemoryRepositories, key, ticketStage, type Assessor, type Executor, type Thread, type Ticket, type Trigger } from '../src/core/index.ts'
+import { Engine, MemoryRepositories, key, ticketStage, type Assessor, type Executor, type PullMergeState, type Thread, type Ticket,
+  type Trigger } from '../src/core/index.ts'
 import { backfillChat, consumerRetry, feishuKind, feishuTriggerId, feishuRef, feishuTime, feishuTrigger, historyEvent }
   from '../src/sources/feishu.ts'
 import { KV } from '../src/kv.ts'
@@ -482,6 +483,15 @@ describe('github source', () => {
     // Polling the same conflicting head again does not queue another wake-up.
     await observePull(h, conflict('h1'))
     expect(current().inputs.filter(input => input.kind === 'merge-sync')).toHaveLength(1)
+    // GitHub's transient unknown/null mergeability keeps the confirmed conflict and its sync request.
+    await observePull(h, { ...conflict('h1'), mergeable: null, mergeable_state: 'unknown' })
+    expect(current().follows![0]!.merge).toMatchObject({ head: 'h1', conflict: true, mergeable: false, mergeableState: 'dirty',
+      sync: { reason: 'conflict', head: 'h1' } })
+    expect(current().inputs.filter(input => input.kind === 'merge-sync')).toHaveLength(1)
+    const integration = await (githubPullModule as unknown as { syncPullIntegration?: (ctx: ReturnType<typeof host>, id: string,
+      pr: Pull, options: { others: Pull[] }) => Promise<{ conflict: boolean; merge?: { conflict?: boolean; sync?: unknown } }> })
+      .syncPullIntegration?.(h, 't1', { ...conflict('h1'), mergeable: null, mergeable_state: 'unknown' }, { others: [] })
+    expect(integration).toMatchObject({ conflict: true, merge: { conflict: true, sync: { reason: 'conflict', head: 'h1' } } })
     // A new head that still conflicts queues a new synchronization input.
     await observePull(h, conflict('h2'))
     expect(current().inputs.filter(input => input.kind === 'merge-sync')).toHaveLength(2)
@@ -542,6 +552,40 @@ describe('github source', () => {
       reason: 'dependency-merged', dependency: 'github:88', thread: 'github:94' })])
     expect(h.executor.deliver).toHaveBeenCalledWith(expect.objectContaining({ id: 't94' }), expect.objectContaining({ id: 'a94' }))
     expect(ticketStage(updated)).toEqual({ stage: 'working', action: 'sync' })
+    h.store.close()
+  })
+  it('does not attach a resolved prerequisite sync to a pull request already moved to a new head', async () => {
+    const h = host()
+    const at = '2026-12-31T00:00:00.000Z'
+    const previous = (id: string, merge: Partial<PullMergeState>) => ({
+      ...openTicket(id), execution: execution('fix-94'), follows: [{ thread: 'github:94', own: true, merge: { observedAt: at, ...merge } }],
+      assignments: [{ id: `a-${id}`, state: 'running' as const, createdAt: '', report: { state: 'ready' as const, summary: '', at: '' } }],
+    })
+    h.store.tickets.save(previous('t94', { head: 'h1', dependsOn: [{ thread: 'github:88' }] }))
+    h.store.tickets.save(previous('t94-old', { head: 'h1', dependsOn: [{ thread: 'github:88' }] }))
+    h.store.tickets.save(previous('t94-synced', { head: 'h1',
+      dependsOn: [{ thread: 'github:88', resolved: { at, outcome: 'merged' } }],
+      sync: { reason: 'dependency-merged', at, head: 'h1', dependency: 'github:88' } }))
+    const pr88 = { ...endedPull(88, '2026-09-09T00:00:00Z'), head: { sha: 'h88', ref: 'agent/fix-88', repo: { full_name: 'acme/widgets' } } }
+    const pr94 = (sha: string): Pull => ({ ...openPull(94), user: { login: 'agent-bot' },
+      head: { sha, ref: 'agent/fix-94', repo: { full_name: 'acme/widgets' } }, base: { ref: 'main', sha: 'main-2' },
+      mergeable: true, mergeable_state: 'clean' })
+    const sync = (githubPullModule as unknown as { syncPullIntegration?: (ctx: ReturnType<typeof host>, id: string, pr: Pull,
+      options: { others: Pull[]; commitsByPull: ReadonlyMap<number, readonly string[]>; at: string }) => Promise<{
+        sync?: unknown; merge?: { sync?: unknown; dependsOn?: unknown[] }; waiting: number[]; conflict: boolean }> }).syncPullIntegration
+    const moved = await sync?.(h, 't94', pr94('h2'), { others: [pr88], commitsByPull: new Map([[94, ['h2']], [88, ['h88']]]), at })
+    expect(moved).toMatchObject({ waiting: [], conflict: false })
+    expect(moved?.sync).toBeUndefined()
+    expect(moved?.merge?.sync).toBeUndefined()
+    expect(moved?.merge?.dependsOn).toEqual([{ thread: 'github:88', resolved: { at: '2026-09-09T00:00:00.000Z', outcome: 'merged' } }])
+    // A remaining sync request from the old head is likewise cleared when the observed head is new.
+    const cleared = await sync?.(h, 't94-synced', pr94('h2'), { others: [pr88], commitsByPull: new Map([[94, ['h2']], [88, ['h88']]]), at })
+    expect(cleared?.sync).toBeUndefined()
+    expect(cleared?.merge?.sync).toBeUndefined()
+    // On the same old head, a resolved prerequisite still requires synchronization.
+    const same = await sync?.(h, 't94-old', pr94('h1'), { others: [pr88], commitsByPull: new Map([[94, ['h1']], [88, ['h88']]]), at })
+    expect(same?.sync).toMatchObject({ reason: 'dependency-merged', head: 'h1', dependency: 'github:88' })
+    expect(same?.merge?.sync).toMatchObject({ reason: 'dependency-merged', head: 'h1' })
     h.store.close()
   })
   it('follows a PR it opened again when it reopens, while another PR it opened is open', async () => {

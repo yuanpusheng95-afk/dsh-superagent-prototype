@@ -7,6 +7,7 @@ import * as githubPull from '../src/sources/github-pull.ts'
 import type { Pull } from '../src/sources/github-pull.ts'
 import { mergeTool, reviewTool, type MainToolsHost } from '../src/app/tools/main.ts'
 import { newReview } from '../src/reviews.ts'
+import { Commands } from '../src/infra/commands.ts'
 import { startRuntime, feishu } from './fixtures/host.ts'
 import { ticketMark } from '../packages/dsh-superagent-client/src/marks.ts'
 import { zh } from '../packages/dsh-superagent-client/src/locales.ts'
@@ -144,6 +145,77 @@ describe('merge pipeline gates on dependency and integration state', () => {
       expect(ticketStage(h.runtime.store.tickets.get(accepted.id)!)).toEqual({ stage: 'working', action: 'dependency' })
       await h.runtime.idle()
       expect(h.relays(h.runtime.masterId).filter(item => item.kind === 'worker_report' && item.state === 'ready')).toEqual([])
+    } finally { await h.stop() }
+  })
+
+  it('detects a live stacked prerequisite during the ready-report path without cached pull requests', async () => {
+    const h = await startRuntime()
+    try {
+      const first = await h.acceptedTicket(feishu('11', '@bot land the prerequisite change'))
+      const second = await h.acceptedTicket(feishu('12', '@bot land the stacked change'))
+      h.runtime.engine.bindThread(first.ticket.id, { source: 'github', id: '88' }, true)
+      const pr = (number: number, sha: string, ref: string, createdAt: string) => ({
+        number, title: `PR ${number}`, state: 'open', html_url: `https://github.com/acme/widgets/pull/${number}`,
+        user: { login: 'agent-bot' }, created_at: createdAt,
+        head: { sha, ref, repo: { full_name: 'acme/widgets' } }, base: { ref: 'main', sha: 'main-1' },
+        mergeable: true, mergeable_state: 'clean',
+      })
+      const reads: string[] = []
+      const pr88 = pr(88, 'head88', `agent/${first.ticket.execution!.name}`, '2026-12-01T00:00:00Z')
+      const pr94 = pr(94, 'head94', `agent/${second.ticket.execution!.name}`, '2026-12-02T00:00:00Z')
+      vi.mocked(Commands.prototype.gh).mockImplementation(async (args: string[]) => {
+        const path = String(args[1] ?? '')
+        const relative = path.replace(/^repos\/acme\/widgets\//, '')
+        reads.push(args.join(' '))
+        if (relative === 'pulls/88') return pr88 as never
+        if (relative === 'pulls/94') return pr94 as never
+        if (relative.startsWith('pulls/88/commits')) return [[{ sha: 'head88' }]] as never
+        if (relative.startsWith('pulls/94/commits')) return [[{ sha: 'head88' }, { sha: 'head94' }]] as never
+        return { default_branch: 'main', permissions: { push: true } } as never
+      })
+      h.deliveries.mockClear()
+      const result = await h.runTool(`worker-${second.ticket.id}`, 'orchestrator_report',
+        { state: 'ready', summary: 'Stacked change ready.', pr_number: 94 })
+      expect(result).toMatchObject({ reported: true, notification: 'internal_only', deferred: { waiting_for: [88] } })
+      expect(reads).toEqual(expect.arrayContaining([
+        'api repos/acme/widgets/pulls/94',
+        'api repos/acme/widgets/pulls/88',
+        'api repos/acme/widgets/pulls/94/commits?per_page=100 --paginate --slurp',
+      ]))
+      const stored = h.runtime.store.tickets.get(second.ticket.id)!
+      expect(stored.follows?.find(item => item.thread === 'github:94')?.merge).toMatchObject({
+        head: 'head94', dependsOn: [{ thread: 'github:88' }] })
+      expect(ticketStage(stored)).toEqual({ stage: 'working', action: 'dependency' })
+      expect(h.runtime.environment.acceptanceHistory(second.ticket.id)).toEqual([])
+      await h.runtime.idle()
+      expect(h.relays(h.runtime.masterId).filter(item => item.kind === 'worker_report' && item.state === 'ready')).toEqual([])
+    } finally { await h.stop() }
+  })
+
+  it('preserves a confirmed conflict through unknown mergeability on the live ready-report path', async () => {
+    const h = await startRuntime()
+    try {
+      const { ticket: accepted, sessionId } = await h.acceptedTicket(feishu('13', '@bot resolve the conflict'))
+      const current = h.runtime.store.tickets.get(accepted.id)!
+      h.runtime.store.tickets.save({ ...current,
+        follows: [{ thread: 'github:94', own: true, merge: { observedAt: at, head: 'h1', mergeable: false,
+          mergeableState: 'dirty', conflict: true, sync: { reason: 'conflict', at, head: 'h1' } } }] })
+      vi.mocked(Commands.prototype.gh).mockImplementation(async (args: string[]) => {
+        const path = String(args[1] ?? '')
+        if (path === 'repos/acme/widgets/pulls/94') return { number: 94, title: 'Conflicting PR', state: 'open',
+          html_url: 'https://github.com/acme/widgets/pull/94', user: { login: 'agent-bot' },
+          head: { sha: 'h1', ref: `agent/${accepted.execution!.name}`, repo: { full_name: 'acme/widgets' } },
+          base: { ref: 'main', sha: 'main-1' }, mergeable: null, mergeable_state: 'unknown' } as never
+        if (path.startsWith('repos/acme/widgets/pulls/')) return [] as never
+        return { default_branch: 'main', permissions: { push: true } } as never
+      })
+      const result = await h.runTool(sessionId, 'orchestrator_report', { state: 'ready', summary: 'Still conflicting.' })
+      expect(result).toMatchObject({ reported: false, notification: 'internal_only', conflict: true })
+      const stored = h.runtime.store.tickets.get(accepted.id)!
+      expect(stored.follows?.[0]?.merge).toMatchObject({ head: 'h1', conflict: true, mergeable: false, mergeableState: 'dirty',
+        sync: { reason: 'conflict', head: 'h1' } })
+      expect(stored.assignments.at(-1)!.report).toBeUndefined()
+      expect(h.runtime.environment.acceptanceHistory(accepted.id)).toEqual([])
     } finally { await h.stop() }
   })
 

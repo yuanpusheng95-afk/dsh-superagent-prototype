@@ -30,6 +30,17 @@ const refOf = (thread: string): ThreadRef => {
 /** True when GitHub reports that the pull request cannot merge cleanly with its base. */
 export const pullConflict = (pr: Pick<Pull, 'mergeable' | 'mergeable_state'>): boolean =>
   pr.mergeable === false || (pr.mergeable_state ?? '') === 'dirty' || (pr.mergeable_state ?? '') === 'conflict'
+const KNOWN_MERGE_STATES = new Set(['clean', 'blocked', 'behind', 'dirty', 'conflict', 'unstable', 'draft', 'has_hooks'])
+/** Whether GitHub reported a computed mergeability decision rather than its transient null/unknown placeholder. */
+const mergeabilityKnown = (pr: Pick<Pull, 'mergeable' | 'mergeable_state'>): boolean =>
+  pr.mergeable === true || pr.mergeable === false || KNOWN_MERGE_STATES.has(pr.mergeable_state ?? '')
+/** Preserves a known conflict on the same head while GitHub recomputes mergeability; a new head cannot inherit it. */
+const conflictFor = (pr: Pull, previous: PullMergeState | undefined): boolean => {
+  if (pullConflict(pr)) return true
+  if (mergeabilityKnown(pr)) return false
+  const sameHead = previous?.head === undefined || previous.head === pr.head.sha
+  return sameHead && previous?.conflict === true
+}
 const observedMerge = (pr: Pull): boolean => pr.mergeable !== undefined || pr.mergeable_state !== undefined || pr.base !== undefined
 /** Whether `other` predates `pr` by creation time, falling back to its lower pull request number. */
 function predates(other: Pull, pr: Pull): boolean {
@@ -82,23 +93,29 @@ function ticketForPull(ctx: SourceContext, number: number): Ticket | undefined {
 function mergeState(pr: Pull, previous: PullMergeState | undefined, at: string, options: {
   dependsOn?: PullDependency[]
   dependencyJustResolved?: PullDependency
-  conflict?: boolean
 } = {}): PullMergeState | undefined {
   if (!observedMerge(pr) && !previous) return undefined
   const head = pr.head.sha
-  const conflict = options.conflict ?? pullConflict(pr)
+  const known = mergeabilityKnown(pr)
+  const conflict = conflictFor(pr, previous)
+  const sameHead = previous?.head === undefined || previous.head === head
   const headChanged = previous?.head !== undefined && previous.head !== head
   let sync: PullSync | undefined = !headChanged && previous?.sync ? previous.sync : undefined
-  if (sync?.reason === 'conflict' && !conflict) sync = undefined
+  // A transient unknown response must not erase an established conflict or its sync request; a known clean result clears it.
+  if (sync?.reason === 'conflict' && known && !conflict) sync = undefined
   if (!sync && conflict) sync = { reason: 'conflict', at, ...(head ? { head } : {}), ...(pr.base?.sha ? { baseSha: pr.base.sha } : {}) }
-  if (!sync && options.dependencyJustResolved?.resolved) sync = {
+  // Resolution of a prerequisite only requires synchronization when it affects the currently observed head.
+  if (!sync && !headChanged && options.dependencyJustResolved?.resolved) sync = {
     reason: options.dependencyJustResolved.resolved.outcome === 'merged' ? 'dependency-merged' : 'dependency-closed',
     at, ...(head ? { head } : {}), ...(pr.base?.sha ? { baseSha: pr.base.sha } : {}), dependency: options.dependencyJustResolved.thread }
   const dependsOn = options.dependsOn ?? previous?.dependsOn
+  const mergeable = known || !sameHead ? pr.mergeable : previous?.mergeable ?? pr.mergeable
+  const mergeableState = known || !sameHead ? pr.mergeable_state : previous?.mergeableState ?? pr.mergeable_state
   return {
-    ...(head ? { head } : {}), ...(pr.base?.ref ? { baseRef: pr.base.ref } : {}), ...(pr.base?.sha ? { baseSha: pr.base.sha } : {}),
-    ...(pr.mergeable !== undefined ? { mergeable: pr.mergeable } : {}),
-    ...(pr.mergeable_state ? { mergeableState: pr.mergeable_state } : {}),
+    ...(head ? { head } : {}), ...(pr.base?.ref ? { baseRef: pr.base.ref } : previous?.baseRef ? { baseRef: previous.baseRef } : {}),
+    ...(pr.base?.sha ? { baseSha: pr.base.sha } : previous?.baseSha ? { baseSha: previous.baseSha } : {}),
+    ...(mergeable !== undefined ? { mergeable } : {}),
+    ...(mergeableState ? { mergeableState } : {}),
     ...(conflict ? { conflict: true } : {}),
     ...(dependsOn?.length ? { dependsOn } : {}),
     ...(sync ? { sync } : {}), observedAt: at,
@@ -138,8 +155,10 @@ export async function syncPullIntegration(ctx: SourceContext, ticketId: string, 
   const previous = ticket?.follows?.find(item => item.thread === thread)?.merge
   const at = options.at ?? new Date().toISOString()
   const others = new Map<number, Pull>()
-  if (options.others) for (const other of options.others) if (other.number !== pr.number) others.set(other.number, other)
-  else {
+  if (options.others) {
+    for (const other of options.others) if (other.number !== pr.number) others.set(other.number, other)
+  } else {
+    // A live ready report passes no cached pulls: scan every open ticket's PR so stacked prerequisites are found now.
     for (const current of ctx.tickets.open()) for (const number of pullsOf(current, true)) {
       if (number === pr.number || others.has(number)) continue
       try { others.set(number, await readPull(ctx, number, options.signal)) } catch { /* keep it unresolved if it was a persisted prerequisite */ }
@@ -203,9 +222,9 @@ export async function syncPullIntegration(ctx: SourceContext, ticketId: string, 
     return { thread: depThread, ...(resolved ? { resolved } : {}) }
   })
   const newlyResolved = dependsOn.filter(dep => dep.resolved && !previousDeps.some(item => item.thread === dep.thread && item.resolved))
-  const conflict = pullConflict(pr)
+  const conflict = conflictFor(pr, previous)
   const merge = mergeState(pr, previous, at, { dependsOn: dependsOn.length ? dependsOn : undefined,
-    dependencyJustResolved: newlyResolved.at(-1), conflict })
+    dependencyJustResolved: newlyResolved.at(-1) })
   const updated = merge ? ctx.tickets.pullObserved(ticketId, { source: SOURCE, id: String(pr.number) }, merge) : undefined
   const sync = merge?.sync
   return { ...(updated ? { ticket: updated } : {}), ...(merge ? { merge } : {}), conflict,
