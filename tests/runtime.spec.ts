@@ -691,6 +691,9 @@ it('records a tester failure instead of leaving a ready head stuck when the test
     const body = (await api('GET', 'tickets?state=open&limit=20')).body as { items: Record<string, unknown>[] }
     expect(body.items.find(item => item.id === ticket.id)).toMatchObject({ stage: 'review', action: 'acceptance-failed',
       review: { phase: 'acceptance-failed', head, prNumber: 43 } })
+    const detail = (await api('GET', `tickets/${ticket.id}`)).body as { tester: Record<string, unknown>[]; testerRuns: Record<string, unknown>[] }
+    expect(detail.tester).toMatchObject([{ head, verdict: 'fail', error: 'tester model unavailable' }])
+    expect(detail.testerRuns).toMatchObject([{ head, state: 'failed' }])
   } finally { stopTester(); controller.prompt.mockClear() }
 })
 

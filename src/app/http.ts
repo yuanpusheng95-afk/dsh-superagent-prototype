@@ -30,6 +30,8 @@ import { sourcesStatus, type SetupState } from './views/sources.ts'
 import { decisionList, search, threadDetail, threadList } from './views/threads.ts'
 import { executorLoad, ticketDetail, ticketList } from './views/tickets.ts'
 import { reviewsForTicket } from '../reviews.ts'
+import { testerRecords } from './tester.ts'
+import { testerRunRecords } from './tester-run.ts'
 import { EnvironmentError, type EnvironmentPack } from '../environment/engine.ts'
 
 export interface HttpHost {
@@ -131,7 +133,8 @@ function ticketPage(runtime: HttpHost, id: string) {
   const detail = ticketDetail(views(runtime), id), ticket = runtime.store.tickets.get(id)
   if (!detail || !ticket) throw new RouteError(404, 'Ticket not found')
   return { ...detail, environment: runtime.configured() ? runtime.ticketEnvironment(ticket) : [],
-    acceptance: runtime.environment.acceptanceHistory(ticket.id), reviews: reviewsForTicket(runtime.store, ticket.id) }
+    acceptance: runtime.environment.acceptanceHistory(ticket.id), reviews: reviewsForTicket(runtime.store, ticket.id),
+    tester: testerRecords(runtime.store, ticket.id), testerRuns: testerRunRecords(runtime.store, ticket.id) }
 }
 export type TicketPageView = ReturnType<typeof ticketPage>
 function promptsView(runtime: HttpHost, revision: number | undefined, offset: number) {

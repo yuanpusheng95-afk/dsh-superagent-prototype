@@ -14,6 +14,7 @@ import { DUTY_TABS, preferencesRoute, type DutyRoute, type DutyTab } from './rou
 import { SettingsPage } from './settings.tsx'
 import { acceptanceSummary, actorName, errorText, gateLabel, gateMeta, healthText, localized, readableMarkers, reasonLabel,
   setupText, skipReasonLabel, valueLabel, when, type T } from './text.ts'
+import { executionTrail } from './trail.ts'
 import { ConfirmButton } from './widgets.tsx'
 
 const short = (value: string | undefined, size = 12): string => !value ? '—' : value.length > size ? value.slice(0, size) : value
@@ -359,24 +360,7 @@ function DutyDossier({ id }: { id: string }) {
   const request = detail.decision?.preview || trigger?.preview || detail.threads[0]?.title || t('duty.noRequestPreview')
   const source = detail.threads[0]?.source ?? detail.mandate.actor.source
   const waiting = detail.review ? reviewWaitText(t, detail.review) : ''
-  const events: { at: string; title: string; meta?: string; tone?: string; icon: IconName }[] = [
-    { at: detail.createdAt, title: t('duty.trailCreated'), tone: 'mint', icon: 'inbox' },
-  ]
-  detail.assignments.forEach((assignment, index) => {
-    events.push({ at: assignment.startedAt ?? assignment.createdAt, title: t('duty.trailAssignment', { number: String(index + 1),
-      state: valueLabel(t, 'assignment', assignment.state) }), tone: assignment.state === 'running' ? 'mint' : '', icon: assignment.state === 'running' ? 'running' : 'terminal' })
-    if (assignment.report) events.push({ at: assignment.report.at, title: t('duty.trailReport', { state: valueLabel(t, 'report', assignment.report.state) }),
-      tone: assignment.report.state === 'failed' || assignment.report.state === 'dropped' ? 'red' : assignment.report.state === 'blocked' ? 'amber' : '',
-      icon: assignment.report.state === 'ready' ? 'check' : assignment.report.state === 'failed' ? 'alert' : 'terminal' })
-  })
-  sortedAcceptance.forEach(item => events.push({ at: item.createdAt, title: t('duty.trailAcceptance', { state: t(`duty.acceptance.${item.status}`) }),
-    meta: item.gates.length > 0 ? t('duty.trailGateCount', { count: String(item.gates.length) }) : undefined,
-    tone: item.status === 'verified' ? 'mint' : item.status === 'rejected' ? 'red' : 'amber', icon: 'shield' }))
-  reviews.forEach(item => events.push({ at: item.createdAt, title: t('duty.trailReview', { verdict: item.verdict === 'approve' ? t('duty.reviewApprove') : t('duty.reviewRequestChanges') }),
-    meta: short(item.head, 12), tone: item.verdict === 'approve' ? 'mint' : 'amber', icon: item.verdict === 'approve' ? 'review' : 'alert' }))
-  if (detail.ended) events.push({ at: detail.ended.at, title: t('duty.trailEnded', { outcome: valueLabel(t, 'outcome', detail.ended.outcome) }),
-    icon: 'stop' })
-  events.sort((a, b) => a.at.localeCompare(b.at))
+  const events = executionTrail(t, detail)
   const openWorker = detail.sessionId
     ? () => { void openSession(detail.sessionId).catch(failure => { notify(errorText(failure)) }) }
     : undefined
@@ -428,7 +412,7 @@ function DutyDossier({ id }: { id: string }) {
           <div className="d-deliverable-title">{detail.title}</div><div className="d-deliverable-meta"><span>{pr ? 'GitHub PR' : t('duty.openInGithub')}</span></div></a>
           : <div className="d-deliverable"><div className="d-deliverable-top"><Icon name="inbox" size={16} />{t('duty.noDeliverable')}</div><div className="d-deliverable-title">{t('duty.noDeliverableHint')}</div></div>}</div>
         <div className="d-side-block"><div className="d-side-label">{t('duty.executionTrail')}</div><div className="d-exec-list">{events.map((event, index) => <div className="d-exec-row" key={`${event.at}-${index}`} data-tone={event.tone}>
-          <span className="d-exec-mark"><Icon name={event.icon} size={10} /></span><div><div className="d-exec-title">{event.title}</div><div className="d-exec-meta">{when(event.at, language)}{event.meta ? ` · ${event.meta}` : ''}</div></div></div>)}</div></div>
+          <span className="d-exec-mark"><Icon name={event.icon} size={10} /></span><div><div className="d-exec-title">{event.title}</div>{event.detail && <div className="d-exec-detail" title={event.detail}>{event.detail}</div>}<div className="d-exec-meta">{when(event.at, language)}{event.meta ? ` · ${event.meta}` : ''}</div></div></div>)}</div></div>
       </aside></div></div>
 }
 

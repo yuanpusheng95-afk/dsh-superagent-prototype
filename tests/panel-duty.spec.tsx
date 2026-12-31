@@ -37,8 +37,52 @@ it('opens on the Duty Desk, shows one real decision brief from the overview, and
   expect(document.querySelector('.d-quote-request')?.textContent).toContain('@bot 修一下')
   expect(document.querySelector('.d-empty strong')?.textContent).toBe(zh['duty.noEvidence'])
   expect(document.querySelector('.d-side-block')?.textContent).toContain('GitHub #42')
-  expect(all('.d-exec-title').map(item => item.textContent)).toEqual([zh['duty.trailCreated'], zh['duty.trailAssignment'].replace('{number}', '1')
-    .replace('{state}', zh['assignment.running']), zh['duty.trailReport'].replace('{state}', zh['report.progress'])])
+  expect(all('.d-exec-title').map(item => item.textContent)).toEqual([zh['duty.trailCreated'],
+    zh['duty.trailAssignmentStarted'].replace('{number}', '1'), zh['duty.trailReport'].replace('{state}', zh['report.progress'])])
+})
+
+it('shows a detailed chronological execution trail across revisions, gates, independent acceptance and reviews', async () => {
+  const head = '2'.repeat(40)
+  const base = server.ticketDetails.t1!
+  server.ticketDetails.t1 = {
+    ...base,
+    createdAt: '2026-09-23T00:00:00Z',
+    assignments: [{ id: 'a1', state: 'ended', createdAt: '2026-09-23T00:00:30Z', startedAt: '2026-09-23T00:01:00Z',
+      endedAt: '2026-09-23T01:00:00Z', report: { state: 'ready', summary: 'Ready report summary', at: '2026-09-23T00:30:00Z' } }],
+    inputs: [...base.inputs, { id: 'sync-1', kind: 'merge-sync', thread: 'github:94', reason: 'dependency-merged',
+      dependency: 'github:88', head: '1'.repeat(40), at: '2026-09-23T00:20:00Z', delivered: true,
+      text: 'Prerequisite pull request #88 merged, so #94 must synchronize with the latest main.' }],
+    acceptance: [{ ...evidence(), id: 'acc-1', createdAt: '2026-09-23T00:31:00Z', commit: head, status: 'verified',
+      gates: [gate(), gate({ gateId: 'web-ui-smoke', name: 'Web UI smoke', status: 'skipped', exitCode: 0,
+        skipReason: 'web-ui-smoke 未在 ready 阶段被选中（变更路径 2 个）' })] }],
+    tester: [{ ticketId: 't1', head, verdict: 'pass', summary: 'Exact head verified independently.', checks: ['ran tests'], failures: [],
+      at: '2026-09-23T00:32:00Z', ui: { required: true, ran: true, ok: true, head, summary: 'ui ok' } }],
+    testerRuns: [{ ticketId: 't1', head: '9'.repeat(40), state: 'stalled', step: 'session', queuedAt: '2026-09-23T00:15:00Z',
+      startedAt: '2026-09-23T00:16:00Z', updatedAt: '2026-09-23T00:25:00Z', finishedAt: '2026-09-23T00:25:00Z',
+      error: 'tester Session did not finish within 600s' }],
+    reviews: [{ id: 'rev-1', ticketId: 't1', prNumber: 94, head, verdict: 'approve',
+      summary: 'Approved after independent acceptance.', findings: [], reviewer: 'superagent', sessionId: 'main-1',
+      hostAcceptanceId: 'acc-1', createdAt: '2026-09-23T00:33:00Z' }],
+    ended: { at: '2026-09-23T01:00:00Z', by: 'executor', outcome: 'merged' },
+  }
+  at({ page: 'dossier', id: 't1' })
+  await mount()
+  const rows = all('.d-exec-row')
+  expect(rows.map(row => row.querySelector('.d-exec-title')?.textContent)).toEqual([
+    '工单创建', '派工 #1 开始执行', '合并同步 · 前置 #88 已合并，待同步 main', '独立验收超时',
+    'Worker 报告：就绪', '主机验收 · 主机已验证', '独立验收 · 通过', '总管审查 · 批准合并', '派工 #1 结束', '工单结束 · PR 已合并',
+  ])
+  const row = (title: string) => rows.find(item => item.querySelector('.d-exec-title')?.textContent === title)?.textContent ?? ''
+  expect(row('合并同步 · 前置 #88 已合并，待同步 main')).toContain('#94 · 111111111111')
+  expect(row('合并同步 · 前置 #88 已合并，待同步 main')).toContain('Prerequisite pull request #88 merged')
+  expect(row('独立验收超时')).toContain('999999999999')
+  expect(row('独立验收超时')).toContain('tester Session did not finish within 600s')
+  expect(row('Worker 报告：就绪')).toContain('Ready report summary')
+  expect(row('主机验收 · 主机已验证')).toContain('222222222222 · 2 个门禁（通过 1 · 已跳过 1）')
+  expect(row('独立验收 · 通过')).toContain('222222222222 · 真实浏览器 UI 通过')
+  expect(row('独立验收 · 通过')).toContain('Exact head verified independently.')
+  expect(row('总管审查 · 批准合并')).toContain('222222222222')
+  expect(row('总管审查 · 批准合并')).toContain('Approved after independent acceptance.')
 })
 
 it('shows a long attention question whole in the decision brief instead of gluing its cut preview to the fallback', async () => {
