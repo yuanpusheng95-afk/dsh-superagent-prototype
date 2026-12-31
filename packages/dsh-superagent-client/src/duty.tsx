@@ -1,8 +1,8 @@
 /** Duty Desk: the attention-first daily surface over the existing Source → Eval → Ticket → Assignment model. */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { ApiResponse } from '../../../src/app/api.ts'
 import type { AcceptanceEvidence, EnvironmentCase } from '../../../src/environment/model.ts'
-import type { EffectivenessView, Problem, RuntimeHealthItem, SourceStatusRow, TicketPageView, TicketRow } from './api.ts'
+import type { EffectivenessView, Problem, ReviewPhase, RuntimeHealthItem, SourceStatusRow, TicketPageView, TicketRow } from './api.ts'
 import { usePoll } from './api.ts'
 import { Icon, type IconName, type TagTone } from './controls.tsx'
 import type { DeploymentForm } from './deployment.tsx'
@@ -432,19 +432,33 @@ function DutyDossier({ id }: { id: string }) {
       </aside></div></div>
 }
 
-const REVIEW_ORDER: Record<string, number> = { confirm: 0, 'acceptance-result': 1, 'acceptance-timeout': 2, 'acceptance-failed': 3,
-  revision: 4, 'acceptance-running': 5, 'acceptance-queued': 6, review: 7 }
-const reviewRank = (ticket: TicketRow): number => ticket.stage === 'review' ? REVIEW_ORDER[ticket.review?.phase ?? ticket.action ?? 'review'] ?? 9 : 9
+/** Review phases in the order the Work page shows them: decisions and failures needing a handoff first. */
+const REVIEW_PHASES: readonly ReviewPhase[] = ['confirm', 'acceptance-result', 'acceptance-timeout', 'acceptance-failed',
+  'revision', 'acceptance-running', 'acceptance-queued', 'review']
+const reviewPhaseOf = (ticket: TicketRow): ReviewPhase => {
+  if (ticket.stage !== 'review') return 'review'
+  const phase = ticket.review?.phase ?? ticket.action
+  return phase && (REVIEW_PHASES as readonly string[]).includes(phase) ? phase as ReviewPhase : 'review'
+}
 function DutyWork() {
   const { t, call, navigate } = usePanel()
   const open = useDutyPoll(() => call('GET tickets', { query: { state: 'open', limit: 100 } }))
   const ended = useDutyPoll(() => call('GET tickets', { query: { state: 'ended', limit: 100 } }))
   const [filter, setFilter] = useState<'all' | 'person' | 'review' | 'working' | 'idle' | 'ended'>('all')
+  const [reviewFilter, setReviewFilter] = useState<'all' | ReviewPhase>('all')
+  useEffect(() => {
+    if (reviewFilter === 'all' || !open.data) return
+    if (!open.data.items.some(ticket => ticket.stage === 'review' && reviewPhaseOf(ticket) === reviewFilter)) setReviewFilter('all')
+  }, [open.data, reviewFilter])
   if (!open.data || !ended.data) return <StateNotice error={open.error ?? ended.error} onRetry={async () => { await Promise.all([open.reload(), ended.reload()]) }} />
   const language = LANG(t)
   const reviewTickets = open.data.items.filter(ticket => ticket.stage === 'review')
-    .sort((a, b) => reviewRank(a) - reviewRank(b) || b.updatedAt.localeCompare(a.updatedAt))
-  const allGroups = [
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const reviewPhaseGroups = REVIEW_PHASES.map(phase => {
+    const items = reviewTickets.filter(ticket => reviewPhaseOf(ticket) === phase)
+    return { key: `review:${phase}`, phase, label: ticketMark(t, { stage: 'review', action: phase, ended: undefined }).label, items }
+  }).filter(group => group.items.length > 0)
+  const allGroups: { key: 'person' | 'review' | 'working' | 'idle' | 'ended'; label: string; items: TicketRow[] }[] = [
     { key: 'person' as const, label: t('duty.groupPerson'), items: open.data.items.filter(ticket => ticket.stage === 'person') },
     { key: 'review' as const, label: t('duty.groupReview'), items: reviewTickets },
     { key: 'working' as const, label: t('duty.groupWorking'), items: open.data.items.filter(ticket => ticket.stage === 'working') },
@@ -452,11 +466,24 @@ function DutyWork() {
     { key: 'ended' as const, label: t('duty.groupEnded'), items: ended.data.items },
   ]
   const total = allGroups.reduce((count, group) => count + group.items.length, 0)
-  const groups = allGroups.filter(group => (filter === 'all' || filter === group.key) && group.items.length > 0)
+  const groups: { key: string; label: string; items: TicketRow[] }[] = []
+  for (const group of allGroups) {
+    if (filter !== 'all' && filter !== group.key) continue
+    if (group.key === 'review') {
+      for (const item of reviewPhaseGroups) {
+        if (reviewFilter === 'all' || item.phase === reviewFilter) groups.push({ key: item.key, label: item.label, items: item.items })
+      }
+    } else if (group.items.length > 0) {
+      groups.push({ key: group.key, label: group.label, items: group.items })
+    }
+  }
   const filters = [{ key: 'all' as const, label: t('duty.filterAll'), count: total }, ...allGroups.map(group => ({ key: group.key, label: group.label, count: group.items.length }))]
+  const reviewFilters = [{ key: 'all' as const, label: t('duty.reviewFilterAll'), count: reviewTickets.length },
+    ...reviewPhaseGroups.map(group => ({ key: group.phase, label: group.label, count: group.items.length }))]
   return <div className="d-view"><div className="d-view-head"><div className="d-view-eyebrow"><span>WORK · ONE REPOSITORY</span></div><h1 className="d-h1">{t('duty.workTitle')}</h1>
     <p className="d-sub">{t('duty.workSub')}</p></div>
-    {total > 0 && <div className="d-filter-row" role="group" aria-label={t('duty.workTitle')}>{filters.map(item => <button type="button" key={item.key} className="d-filter-chip" aria-pressed={filter === item.key} onClick={() => setFilter(item.key)}>{item.label}<span>{item.count}</span></button>)}</div>}
+    {total > 0 && <div className="d-filter-row" role="group" aria-label={t('duty.workTitle')}>{filters.map(item => <button type="button" key={item.key} className="d-filter-chip" aria-pressed={filter === item.key} onClick={() => { setFilter(item.key); if (item.key === 'review') setReviewFilter('all') }}>{item.label}<span>{item.count}</span></button>)}</div>}
+    {filter === 'review' && reviewTickets.length > 0 && <div className="d-filter-row d-filter-subrow" role="group" aria-label={t('duty.reviewFilterLabel')}>{reviewFilters.map(item => <button type="button" key={item.key} className="d-filter-chip" aria-pressed={reviewFilter === item.key} onClick={() => setReviewFilter(item.key)}>{item.label}<span>{item.count}</span></button>)}</div>}
     {groups.length === 0 ? <EmptyBlock title={t('duty.noTickets')} text={t('duty.workSub')} /> : groups.map(group => <section className="d-work-group" key={group.key}>
       <div className="d-work-group-head"><span className="d-work-group-title">{group.label}</span><span className="d-work-group-count">{t('duty.ticketCount', { count: String(group.items.length) })}</span></div>
       {group.items.map(ticket => { const mark = ticketMark(t, ticket); const waiting = ticket.review ? reviewWaitText(t, ticket.review) : ''

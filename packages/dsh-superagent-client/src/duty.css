@@ -516,6 +516,8 @@
 }
 /* Workspace v2: secondary pages */
 .d-filter-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.d-filter-subrow { margin-top: 8px; }
+.d-filter-subrow .d-filter-chip { height: 26px; font-size: 11.5px; }
 .d-filter-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--d-line); border-radius: 8px; background: var(--d-surface); color: var(--d-text-2); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; }
 .d-filter-chip:hover { background: var(--d-hover); color: var(--d-text); }
 .d-filter-chip[aria-pressed='true'] { border-color: color-mix(in srgb, var(--d-accent) 35%, var(--d-line)); background: var(--d-accent-soft); color: var(--d-accent); font-weight: 600; }

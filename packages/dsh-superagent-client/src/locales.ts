@@ -1114,6 +1114,8 @@ const TEXT = {
   'duty.groupWorking': ['运行中', 'Working'],
   'duty.groupIdle': ['等待新触发', 'Waiting'],
   'duty.groupEnded': ['已结束', 'Ended'],
+  'duty.reviewFilterLabel': ['审查阶段', 'Review stages'],
+  'duty.reviewFilterAll': ['全部审查阶段', 'All review stages'],
   'duty.ticketCount': ['{count} 个 Ticket', '{count} ticket(s)'],
   'duty.noTickets': ['还没有 Ticket。新请求到达后会出现在这里。', 'No Tickets yet. New requests will appear here.'],
   'duty.sourcesTitle': ['来源', 'Sources'],

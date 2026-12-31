@@ -79,7 +79,7 @@ it('does not count a Ticket awaiting superagent review as needing you and lists 
   expect(document.querySelector('.d-brief-title')?.textContent).toBe('修复回归')
   expect(all('.d-queue-row').map(row => row.querySelector('.d-queue-title')?.textContent)).toEqual(['截图工具'])
   await click(zh['duty.nav.work'])
-  const group = all('.d-work-group').find(item => item.querySelector('.d-work-group-title')?.textContent === zh['duty.groupReview'])
+  const group = all('.d-work-group').find(item => item.querySelector('.d-work-group-title')?.textContent === zh['stage.review'])
   expect(group).toBeTruthy()
   expect(group?.textContent).toContain('优化工作区')
   expect(group?.textContent).toContain(zh['stage.review'])
@@ -106,9 +106,12 @@ it('shows refined review phases, who each waits for, and the same state in the T
     action: 'confirm', review: confirmRow.review, summary: confirmRow.summary, updatedAt: confirmRow.updatedAt }
   at({ page: 'work' })
   await mount()
-  const group = all('.d-work-group').find(item => item.querySelector('.d-work-group-title')?.textContent === '审查与验收')
-  expect(group).toBeTruthy()
-  const rows = [...group!.querySelectorAll<HTMLElement>('.d-ticket-row')]
+  await click(all('.d-filter-chip').find(item => item.textContent?.startsWith('审查与验收'))!)
+  expect(all('.d-work-group-title').map(item => item.textContent)).toEqual([
+    '等待本地确认', '验收结果待总管处理', '独立验收超时', '独立验收未通过',
+    '等待 Worker 修订', '独立验收运行中', '独立验收排队中', '等待总管审查',
+  ])
+  const rows = all('.d-ticket-row')
   expect(rows.map(row => [row.querySelector('.d-ticket-title')?.textContent, row.querySelector('.d-pill')?.textContent])).toEqual([
     ['本地确认', '等待本地确认'],
     ['验收结果', '验收结果待总管处理'],
@@ -136,8 +139,12 @@ it('shows refined review phases, who each waits for, and the same state in the T
 
   at({ page: 'work' })
   await remount(en)
-  const englishGroup = all('.d-work-group').find(item => item.querySelector('.d-work-group-title')?.textContent === 'Review & acceptance')
-  const englishRows = [...englishGroup!.querySelectorAll<HTMLElement>('.d-ticket-row')]
+  await click(all('.d-filter-chip').find(item => item.textContent?.startsWith('Review & acceptance'))!)
+  expect(all('.d-work-group-title').map(item => item.textContent)).toEqual([
+    'Awaiting local confirmation', 'Acceptance result pending', 'Acceptance timed out', 'Acceptance failed',
+    'Awaiting Worker revision', 'Acceptance running', 'Queued for acceptance', 'Awaiting superagent review',
+  ])
+  const englishRows = all('.d-ticket-row')
   expect(englishRows.map(row => row.querySelector('.d-pill')?.textContent)).toEqual([
     'Awaiting local confirmation', 'Acceptance result pending', 'Acceptance timed out', 'Acceptance failed',
     'Awaiting Worker revision', 'Acceptance running', 'Queued for acceptance', 'Awaiting superagent review',
@@ -150,6 +157,39 @@ it('shows refined review phases, who each waits for, and the same state in the T
     .toContain('The independent acceptance tester passed; waiting for the supervisor to process the result, review and merge · 888888888888')
   expect(englishRows.find(row => row.querySelector('.d-ticket-title')?.textContent === '本地确认')?.textContent)
     .toContain('Superagent approved; waiting for your local build/restart confirmation before merge')
+})
+
+it('splits the Review & acceptance bucket into phase sections and lets the user filter by phase', async () => {
+  const reviewTicket = (id: string, title: string, phase: 'acceptance-queued' | 'acceptance-running' | 'revision' | 'review', updatedAt: string) =>
+    ({ ...ticketSummary({ id, title, summary: `${title} summary`, updatedAt }, { stage: 'review', action: phase }),
+      review: { phase, head: 'c'.repeat(40), prNumber: 99 } })
+  server.tickets.open = [
+    reviewTicket('r-queued', '排队工单', 'acceptance-queued', '2026-09-25T04:00:00Z'),
+    reviewTicket('r-running', '运行工单', 'acceptance-running', '2026-09-25T03:00:00Z'),
+    reviewTicket('r-review', '审查工单', 'review', '2026-09-25T02:00:00Z'),
+    reviewTicket('r-revision', '修订工单', 'revision', '2026-09-25T01:00:00Z'),
+  ]
+  at({ page: 'work' })
+  await mount()
+  await click(all('.d-filter-chip').find(item => item.textContent?.startsWith('审查与验收'))!)
+  expect(all('.d-work-group-title').map(item => item.textContent)).toEqual([
+    '等待 Worker 修订', '独立验收运行中', '独立验收排队中', '等待总管审查',
+  ])
+  expect(all('.d-work-group-count').map(item => item.textContent)).toEqual(['1 个 Ticket', '1 个 Ticket', '1 个 Ticket', '1 个 Ticket'])
+
+  const phaseChips = all('.d-filter-subrow .d-filter-chip')
+  expect(phaseChips.map(item => item.textContent)).toEqual([
+    '全部审查阶段4', '等待 Worker 修订1', '独立验收运行中1', '独立验收排队中1', '等待总管审查1',
+  ])
+  await click(phaseChips.find(item => item.textContent?.startsWith('独立验收运行中'))!)
+  expect(all('.d-work-group-title').map(item => item.textContent)).toEqual(['独立验收运行中'])
+  expect(all('.d-ticket-title').map(item => item.textContent)).toEqual(['运行工单'])
+  expect(all('.d-filter-subrow .d-filter-chip').find(item => item.textContent?.startsWith('独立验收运行中'))?.getAttribute('aria-pressed')).toBe('true')
+
+  await click(all('.d-filter-subrow .d-filter-chip').find(item => item.textContent?.startsWith('全部审查阶段'))!)
+  expect(all('.d-ticket-title').map(item => item.textContent)).toEqual(['修订工单', '运行工单', '排队工单', '审查工单'])
+  await click(all('.d-filter-chip').find(item => item.textContent?.startsWith('运行中'))!)
+  expect(all('.d-filter-subrow').length).toBe(0)
 })
 
 it('leaves the calm brief unchanged when nothing waits for a person', async () => {
