@@ -1,9 +1,11 @@
 /** Ticket stage classification and retry eligibility (docs/003). */
 import { latestAssignment, pullMergeState, unresolvedDependencies, waitsForPerson, type Ticket } from './model.ts'
 
-/** High-level execution stage of a ticket: waiting on a person, waiting for review, working (queued or integrating), idle, or ended. */
+/** What a ready Ticket with a `review` stage is waiting for, refined from the persisted acceptance, tester and review records. */
+export type ReviewPhase = 'acceptance' | 'acceptance-timeout' | 'acceptance-failed' | 'review' | 'revision' | 'confirm'
+/** High-level execution stage of a ticket: waiting on a person, waiting in the review pipeline, working (queued or integrating), idle, or ended. */
 export type TicketStage = { stage: 'person'; action: 'delivery' | 'answer' | 'blocked' | 'failed' }
-  | { stage: 'review' }
+  | { stage: 'review'; action?: ReviewPhase }
   | { stage: 'working'; action?: 'queued' | 'dependency' | 'conflict' | 'sync' }
   | { stage: 'idle' } | { stage: 'ended' }
 

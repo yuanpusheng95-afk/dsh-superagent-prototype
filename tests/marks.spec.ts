@@ -35,3 +35,16 @@ it('marks each Thread stage, Source state and Decision outcome', () => {
     ['续做', 'success', 'done', 'refresh'], ['停止', 'danger', 'idle', 'stop'], ['忽略', 'neutral', 'idle', 'dismiss'],
     ['未完成', 'warning', 'warning', 'alert'], ['忽略（可接单，仅观察）', 'warning', 'idle', 'dismiss']])
 })
+
+it('marks each review phase by whom or what it waits for', () => {
+  const phases = ['acceptance', 'acceptance-timeout', 'acceptance-failed', 'review', 'revision', 'confirm'] as const
+  const marks = phases.map(action => ticketMark(t, { stage: 'review', action, ended: undefined }))
+  expect(marks.map(({ label, tone, dot, icon }) => [label, tone, dot, icon])).toEqual([
+    ['等待独立验收', 'info', 'ongoing', 'shield'],
+    ['独立验收超时', 'warning', 'warning', 'clock'],
+    ['独立验收未通过', 'warning', 'warning', 'alert'],
+    ['等待总管审查', 'info', 'ongoing', 'review'],
+    ['等待 Worker 修订', 'info', 'ongoing', 'refresh'],
+    ['等待本地确认', 'warning', 'warning', 'ask'],
+  ])
+})

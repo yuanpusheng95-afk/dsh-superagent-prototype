@@ -1,11 +1,34 @@
 /** Pure mappers from domain states (Tickets, Threads, Sources, Decisions) to UI status indicators. */
-import type { DecisionRow, SourceStatusRow, ThreadRow, TicketStage, TicketSummary } from './api.ts'
+import type { DecisionRow, ReviewPhase, SourceStatusRow, ThreadRow, TicketReview, TicketStage, TicketSummary } from './api.ts'
 import type { DshSuperagentKey } from './locales.ts'
 import { valueLabel, type T } from './text.ts'
 import type { DotState, IconName, TagTone } from './controls.tsx'
 
 export interface Mark { label: string; tone: TagTone; dot: DotState; icon: IconName }
 
+function reviewMark(t: T, phase: ReviewPhase | undefined): Mark {
+  switch (phase) {
+    case 'acceptance': return { label: t('review.acceptance'), tone: 'info', dot: 'ongoing', icon: 'shield' }
+    case 'acceptance-timeout': return { label: t('review.acceptanceTimeout'), tone: 'warning', dot: 'warning', icon: 'clock' }
+    case 'acceptance-failed': return { label: t('review.acceptanceFailed'), tone: 'warning', dot: 'warning', icon: 'alert' }
+    case 'revision': return { label: t('review.revision'), tone: 'info', dot: 'ongoing', icon: 'refresh' }
+    case 'confirm': return { label: t('review.confirm'), tone: 'warning', dot: 'warning', icon: 'ask' }
+    default: return { label: t('stage.review'), tone: 'info', dot: 'ongoing', icon: 'review' }
+  }
+}
+const shortHead = (head: string | undefined): string => head ? ` · ${head.slice(0, 12)}` : ''
+/** One sentence naming whom or what a ready Ticket's refined review phase waits for. */
+export function reviewWaitText(t: T, review: Pick<TicketReview, 'phase' | 'head' | 'prNumber'> | undefined): string {
+  if (!review) return ''
+  switch (review.phase) {
+    case 'acceptance': return t('reviewWait.acceptance', { head: shortHead(review.head) })
+    case 'acceptance-timeout': return t('reviewWait.acceptanceTimeout')
+    case 'acceptance-failed': return t('reviewWait.acceptanceFailed')
+    case 'revision': return t('reviewWait.revision')
+    case 'confirm': return t('reviewWait.confirm')
+    default: return t('reviewWait.review', { head: shortHead(review.head) })
+  }
+}
 export function ticketMark(t: T, ticket: TicketStage & Pick<TicketSummary, 'ended'>): Mark {
   switch (ticket.stage) {
     case 'ended': return { label: valueLabel(t, 'outcome', ticket.ended?.outcome), tone: 'neutral', dot: 'idle', icon: 'stop' }
@@ -16,7 +39,7 @@ export function ticketMark(t: T, ticket: TicketStage & Pick<TicketSummary, 'ende
       return { label: t(`stage.${action}`), tone: action === 'failed' ? 'danger' : 'warning', dot: action === 'failed' ? 'error'
         : 'warning', icon }
     }
-    case 'review': return { label: t('stage.review'), tone: 'info', dot: 'ongoing', icon: 'review' }
+    case 'review': return reviewMark(t, ticket.action)
     case 'working':
       if (ticket.action === 'queued') return { label: t('stage.queued'), tone: 'neutral', dot: 'idle', icon: 'queue' }
       if (ticket.action === 'dependency') return { label: t('stage.dependency'), tone: 'warning', dot: 'warning', icon: 'queue' }

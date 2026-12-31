@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Api, ApiRequest, ApiResponse } from '../../../src/app/api.ts'
 import { USER_ERRORS, type UserErrorCode } from '../../../src/core/errors.ts'
-import type { TicketStage } from '../../../src/core/stage.ts'
+import type { ReviewPhase, TicketStage } from '../../../src/core/stage.ts'
+import type { TicketReview } from '../../../src/app/views/review.ts'
 import type { SetupProblem } from '../../../src/setup.ts'
 
 /** Host rejection identified by a structured user error code and interpolation values. */
@@ -135,7 +136,7 @@ export type EffectivenessView = OverviewView['effectiveness']
 export type DroppedReply = SourceStatusRow['dropped'][number]
 export type SearchView = ApiResponse<'GET search'>
 export type TicketSummary = SearchView['tickets'][number]
-export type { TicketStage }
+export type { ReviewPhase, TicketReview, TicketStage }
 export type HistoryView = ApiResponse<'GET policy/history'>
 export type PromptsView = ApiResponse<'GET prompts'>
 export type PromptConfig = PromptsView['defaults']

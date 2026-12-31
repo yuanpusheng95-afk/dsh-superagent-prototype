@@ -217,6 +217,8 @@
 .d-ticket-main { flex: 1 1 0; min-width: 0; }
 .d-ticket-title { display: block; color: var(--d-text); font-size: 13px; line-height: 20px; font-weight: 550; }
 .d-ticket-sub { display: block; margin: 3px 0 0; color: var(--d-text-3); font-size: 11.5px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-ticket-wait { display: block; margin: 3px 0 0; color: var(--d-text-2); font-size: 11.5px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-ticket-wait + .d-ticket-sub { margin-top: 1px; }
 .d-ticket-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
 .d-ticket-time { color: var(--d-text-4); font-family: var(--ds-font-family-code, Menlo, monospace); font-size: 9px; line-height: 15px; }
 .d-source-list { border-top: 1px solid var(--d-line-strong); }

@@ -8,7 +8,8 @@ import type { SetupProblem } from '../../setup.ts'
 import { anyoneAllowed } from '../../policy.ts'
 import type { SuperagentReview } from '../../reviews.ts'
 import type { Store } from '../store.ts'
-import { awaitingEval, newestFirst, ownersOf, snapshot, threadSummary, type ViewHost } from './records.ts'
+import { awaitingEval, newestFirst, ownersOf, snapshot, threadSummary, type Snapshot, type ViewHost } from './records.ts'
+import { reviewView, type TicketReview } from './review.ts'
 import { sourceHealth, sourcesStatus, type HealthMap, type SetupState } from './sources.ts'
 import { ticketRow, type ExecutorLoad } from './tickets.ts'
 import { preview } from './text.ts'
@@ -21,7 +22,7 @@ const DAY_MS = 86_400_000
 /** One real runtime problem surfaced by the Briefing, derived from persisted records, Source health, or Nightly files. */
 export type RuntimeHealthItem =
   | { kind: 'ticket-stalled'; tone: 'error' | 'warning'; action: 'blocked' | 'failed' | 'delivery'; ticket: { id: string; title: string }; detail?: string }
-  | { kind: 'ticket-review'; tone: 'warning'; ticket: { id: string; title: string } }
+  | { kind: 'ticket-review'; tone: 'warning'; ticket: { id: string; title: string }; review?: TicketReview }
   | { kind: 'gate-rejected'; tone: 'error'; ticket: { id: string; title: string }; reason?: AcceptanceReason; gates: { total: number; failed: number } }
   | { kind: 'source-error'; tone: 'error'; source: { id: string; title: Localized; health: (Health & { name: string })[]; problem?: SetupProblem } }
   | { kind: 'nightly-failed'; tone: 'error'; run: { startedAt: string; date?: string; error?: string } }
@@ -82,9 +83,9 @@ function recordedReviews(store: Store): SuperagentReview[] {
 const HEALTH_ORDER: Record<RuntimeHealthItem['kind'], number> = { 'ticket-stalled': 0, 'gate-rejected': 1, 'ticket-review': 2,
   'source-error': 3, 'nightly-failed': 4, 'nightly-unpublished': 5 }
 /** Problems for the Briefing: stalled Tickets, review waits, rejected gates, failing Sources and failed/unpublished Nightly runs. */
-function runtimeHealth(host: ViewHost, health: HealthMap, setup: SetupState, acceptance: ReturnType<typeof acceptanceHistories>,
+function runtimeHealth(view: Snapshot, health: HealthMap, setup: SetupState, acceptance: ReturnType<typeof acceptanceHistories>,
   nightly: NightlyView | undefined, since: string): RuntimeHealthItem[] {
-  const { store } = host
+  const { store } = view
   const items: RuntimeHealthItem[] = []
   for (const ticket of store.tickets.open().sort(newestFirst)) {
     const stage = ticketStage(ticket)
@@ -94,7 +95,7 @@ function runtimeHealth(host: ViewHost, health: HealthMap, setup: SetupState, acc
       items.push({ kind: 'ticket-stalled', tone: stage.action === 'blocked' ? 'warning' : 'error', action: stage.action,
         ticket: { id: ticket.id, title: ticket.title }, ...detail ? { detail: preview(detail, 140) } : {} })
     } else if (stage.stage === 'review') {
-      items.push({ kind: 'ticket-review', tone: 'warning', ticket: { id: ticket.id, title: ticket.title } })
+      items.push({ kind: 'ticket-review', tone: 'warning', ticket: { id: ticket.id, title: ticket.title }, review: reviewView(view, ticket) })
     }
   }
   for (const { ticketId, records } of acceptance) {
@@ -104,7 +105,7 @@ function runtimeHealth(host: ViewHost, health: HealthMap, setup: SetupState, acc
     items.push({ kind: 'gate-rejected', tone: 'error', ticket: { id: ticket.id, title: ticket.title }, ...latest.reason ? { reason: latest.reason } : {},
       gates: { total: latest.gates.length, failed: latest.gates.filter(gate => gate.status !== 'passed' && gate.status !== 'skipped').length } })
   }
-  for (const source of sourcesStatus(host, health, setup)) {
+  for (const source of sourcesStatus(view, health, setup)) {
     if (source.state !== 'error') continue
     items.push({ kind: 'source-error', tone: 'error', source: { id: source.id, title: source.title,
       health: source.health.filter(part => part.state === 'error'), ...source.problem ? { problem: source.problem } : {} } })
@@ -220,7 +221,7 @@ export function overview(host: ViewHost, health: HealthMap, policyVersionValue: 
     flow: { received, filtered, triggers: received - filtered, judged: judgement.judged, accepted: judgement.accepted,
       evaluating: evaluating.length, dropped: store.read.droppedSince(since) },
     policyVersion: policyVersionValue,
-    health: runtimeHealth(host, health, setupState, acceptance, nightly, healthSince),
+    health: runtimeHealth(view, health, setupState, acceptance, nightly, healthSince),
     effectiveness: effectivenessOf(store, acceptance, nightly, healthSince),
   }
 }
