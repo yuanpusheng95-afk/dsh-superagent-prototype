@@ -1,7 +1,7 @@
 {
   "slug": "after",
   "repoRoot": "/Users/zzsy/.dsh/state/superagent-prototype/work/stacked-pr-rebase-queue-306010b3b53d",
-  "commit": "56ba6a9272d41787e8e061f21d74838e6b0dbed8",
+  "commit": "39261b124e9618b0624a81de39c047edb547c16f",
   "seedDb": "/tmp/dsh-merge-queue-evidence/seed-merge-queue.sqlite",
   "viewport": {
     "width": 1440,
