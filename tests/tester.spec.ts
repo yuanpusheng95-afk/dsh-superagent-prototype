@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as testerModule from '../src/app/tester.ts'
-import { appendTesterEvidence, buildTesterPrompt, latestTesterEvidence, parseTesterVerdict, runTesterSession, testerEvidencePasses, testerRecords } from '../src/app/tester.ts'
+import { appendTesterEvidence, buildTesterPrompt, latestTesterEvidence, parseTesterVerdict, pendingTesterWork, runTesterSession, testerEvidencePasses, testerRecords } from '../src/app/tester.ts'
 import type { TesterEvidence } from '../src/app/tester.ts'
 
 describe('independent acceptance tester evidence', () => {
@@ -84,5 +84,22 @@ describe('independent acceptance tester evidence', () => {
     expect(desktopPrompt).toContain('/tmp/desktop/smoke.png')
     expect(desktopPrompt).toContain('acme/widgets')
     expect(desktopPrompt).toContain('restored')
+  })
+  it('finds ready verified heads with no tester evidence when recovering after a runtime restart', () => {
+    const head = 'a'.repeat(40)
+    const base = { id: 't1', ended: undefined, execution: { directory: '/tmp/t1' },
+      assignments: [{ id: 'a1', state: 'running', report: { state: 'ready' } }] }
+    const ticket = base as never
+    const acceptance = { status: 'verified', commit: head, pullRequest: { number: 12, url: 'https://example.test/12' } } as never
+    expect(pendingTesterWork([ticket], () => acceptance, () => [])).toEqual([
+      { ticketId: 't1', head, directory: '/tmp/t1', prNumber: 12 },
+    ])
+    expect(pendingTesterWork([ticket], () => acceptance, () => [{ ticketId: 't1', head, verdict: 'fail', summary: 'old', checks: [], failures: [], at: '' }]))
+      .toEqual([])
+    expect(pendingTesterWork([ticket], () => acceptance, () => [{ ticketId: 't1', head: 'b'.repeat(40), verdict: 'pass', summary: 'old', checks: [], failures: [], at: '' }]))
+      .toHaveLength(1)
+    expect(pendingTesterWork([{ ...base, ended: { at: '2026-12-31T00:00:00Z' } } as never], () => acceptance, () => [])).toEqual([])
+    expect(pendingTesterWork([{ ...base, assignments: [{ id: 'a1', state: 'running', report: { state: 'waiting' } }] } as never], () => acceptance, () => [])).toEqual([])
+    expect(pendingTesterWork([ticket], () => ({ status: 'rejected', commit: head } as never), () => [])).toEqual([])
   })
 })

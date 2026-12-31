@@ -75,7 +75,7 @@ import { WorkerWorkspace } from './worker-workspace.ts'
 import { runMechanicalMerge } from './merge-cli.ts'
 import { NightlyScheduler, runNightlyWithDsh } from './nightly-scheduler.ts'
 import { GitHubPrWatcher } from './github-pr-watcher.ts'
-import { appendTesterEvidence, latestTesterEvidence, runTesterSession, testerRecords, testerSessionTimeout, type TesterEvidence } from './tester.ts'
+import { appendTesterEvidence, latestTesterEvidence, pendingTesterWork, runTesterSession, testerRecords, testerSessionTimeout, type TesterEvidence } from './tester.ts'
 import { inspectTesterChangeSet, runTesterUiSmoke } from './tester-ui.ts'
 import { finalizeTesterDesktop, planTesterDesktop } from './tester-desktop.ts'
 import { cleanupEndedWorktrees } from './worktree-cleanup.ts'
@@ -303,6 +303,7 @@ export class Runtime extends Service implements SourceHost {
     this.passes.start()
     this.effects.start()
     this.scheduleWorktreeCleanup()
+    this.resumeTesterTasks()
     this.runtimeHealth.set({ state: 'ready', detail: 'Orchestrator is ready', at: now() })
   }
 
@@ -334,7 +335,20 @@ export class Runtime extends Service implements SourceHost {
   }
 
   /** Enable the independent acceptance tester component. */
-  startTester(): () => void { this.testerCount++; return () => { this.testerCount = Math.max(0, this.testerCount - 1) } }
+  startTester(): () => void {
+    this.testerCount++
+    if (this.testerCount === 1) void this.ready.then(() => this.resumeTesterTasks()).catch(error => {
+      this.ctx.logger.warn('dsh-superagent could not resume acceptance tester tasks: %s', String(error))
+    })
+    return () => { this.testerCount = Math.max(0, this.testerCount - 1) }
+  }
+
+  /** Retry ready heads whose Tester task was lost during a Runtime reload/restart. */
+  private resumeTesterTasks(): void {
+    if (this.testerCount === 0 || this.closing()) return
+    for (const task of pendingTesterWork(this.store.tickets.list(), id => this.environment.latestAcceptance(id),
+      id => testerRecords(this.store, id))) this.beginTesterTask(task)
+  }
 
   /** Start one independent tester Session for a verified ready head, at most once per ticket/head. */
   beginTesterTask(input: { ticketId: string; head: string; prNumber?: number; directory?: string }): void {

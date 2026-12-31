@@ -3,6 +3,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Store } from './store.ts'
 import { KV } from '../kv.ts'
 import { TESTER_PRESET } from './sessions.ts'
+import type { Ticket } from '../core/index.ts'
+import type { AcceptanceEvidence } from '../environment/model.ts'
 import type { TesterUiEvidence } from './tester-ui.ts'
 import { DESKTOP_SMOKE_MARKERS, type TesterDesktopEvidence, type TesterDesktopPlan } from './tester-desktop.ts'
 
@@ -39,6 +41,35 @@ type TesterStore = Pick<Store, 'get' | 'set' | 'atomic'>
 
 export function testerRecords(store: TesterStore, ticketId: string): TesterEvidence[] {
   return store.get(KV.tester.records(ticketId)) ?? []
+}
+
+export interface PendingTesterWork {
+  ticketId: string
+  head: string
+  directory: string
+  prNumber?: number
+}
+
+/**
+ * Finds open Tickets whose latest Worker report is ready and host-verified but whose exact head has no Tester evidence.
+ * Used on Runtime startup/reload so an in-flight Tester task interrupted by a restart is retried automatically.
+ */
+export function pendingTesterWork(tickets: readonly Ticket[],
+  acceptanceOf: (ticketId: string) => AcceptanceEvidence | undefined,
+  recordsOf: (ticketId: string) => readonly TesterEvidence[]): PendingTesterWork[] {
+  const work: PendingTesterWork[] = []
+  for (const ticket of tickets) {
+    if (ticket.ended) continue
+    const assignment = ticket.assignments.at(-1)
+    const directory = ticket.execution?.directory
+    if (!assignment || assignment.state !== 'running' || assignment.report?.state !== 'ready' || !directory) continue
+    const acceptance = acceptanceOf(ticket.id)
+    if (!acceptance || acceptance.status !== 'verified' || !acceptance.commit) continue
+    if (latestTesterEvidence(recordsOf(ticket.id), acceptance.commit)) continue
+    work.push({ ticketId: ticket.id, head: acceptance.commit, directory,
+      ...(acceptance.pullRequest ? { prNumber: acceptance.pullRequest.number } : {}) })
+  }
+  return work
 }
 export function latestTesterEvidence(records: readonly TesterEvidence[], head: string): TesterEvidence | undefined {
   return [...records].reverse().find(record => record.head === head)
