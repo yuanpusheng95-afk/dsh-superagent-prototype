@@ -886,6 +886,43 @@ describe('a worker whose turn ends at the output token limit', () => {
     await vi.waitFor(() => expect(latestAssignment(ticket())?.report?.state).toBe('waiting'))
     expect(continued(one.sessionId)).toHaveLength(0)
   })
+  it('drops an automatic continuation when the ticket is stopped during prompt resolution', async () => {
+    const one = await h.acceptedTicket(feishu('1', '@bot 修一'))
+    const agent = h.agents.get(one.sessionId)!
+    const gate = deferred()
+    const held = holdSession(one.sessionId, gate.promise)
+    endTurn(one.sessionId, 1, 'max-tokens')
+    idle(one.sessionId)
+    await waitUntil(held)
+    // Stop the ticket while sessions.prompt is still resolving the worker Session.
+    h.runtime.engine.stopTicket(one.ticket.id)
+    await h.runtime.idle()
+    gate.resolve()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(continued(one.sessionId)).toHaveLength(0)
+    expect(agent.status).toBe('idle')
+    expect(h.runtime.store.tickets.get(one.ticket.id)?.ended).toMatchObject({ by: 'human' })
+  })
+  it('drops an automatic continuation when a person message finishes a newer turn during prompt resolution', async () => {
+    const one = await h.acceptedTicket(feishu('1', '@bot 修一'))
+    const ticket = () => h.runtime.store.tickets.get(one.ticket.id)!
+    const gate = deferred()
+    const held = holdSession(one.sessionId, gate.promise)
+    endTurn(one.sessionId, 1, 'max-tokens')
+    idle(one.sessionId)
+    await waitUntil(held)
+    // A human follow-up is delivered and finishes a newer turn while the old continuation waits.
+    h.runtime.receive(feishu('2', 'please also fix X', { mentions: [], root_id: 'om_1' }))
+    await h.runtime.idle()
+    await vi.waitFor(() => expect(h.agents.get(one.sessionId)!.status).toBe('running'))
+    endTurn(one.sessionId, 2, 'completed')
+    idle(one.sessionId)
+    await vi.waitFor(() => expect(latestAssignment(ticket())?.report?.state).toBe('waiting'))
+    gate.resolve()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(continued(one.sessionId)).toHaveLength(0)
+    expect(h.agents.get(one.sessionId)!.status).toBe('idle')
+  })
   it('handles a continued turn that finishes before the prompt persistence flush returns', async () => {
     const one = await h.acceptedTicket(feishu('1', '@bot 修一'))
     const ticket = () => h.runtime.store.tickets.get(one.ticket.id)!

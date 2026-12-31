@@ -48,6 +48,8 @@ const fromPerson = (input?: TicketInput): boolean => !!input && (humanInput(inpu
  * DshExecutor catches it to mark the ticket failed immediately rather than retrying automatically, because an existing directory counts as prepared and an automatic retry would treat whatever a failed prepare command left behind in the directory as a prepared workspace.
  */
 class PrepareFailed extends Error {}
+/** Internal error thrown when an automatic continuation is no longer valid at delivery time. */
+class StaleContinuation extends Error {}
 const PASSING = new RegExp(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'EPIPE', 'UND_ERR', 'socket hang up', 'fetch failed',
   'network error', 'overloaded', 'rate limit', '\\b(?:408|429|50[0-4])\\b'].join('|'), 'i')
 /**
@@ -636,8 +638,18 @@ export class DshExecutor implements Executor {
     this.continuations.set(assignment.id, attempts + 1)
     this.continuing.set(assignment.id, end.seq)
     const done = (waking: boolean) => {
-      if (waking) this.slots.free(ticket.id)
-      if (this.continuing.get(assignment.id) === end.seq) this.continuing.delete(assignment.id)
+      const current = this.continuing.get(assignment.id)
+      if (waking && (current === undefined || current === end.seq)) this.slots.free(ticket.id)
+      if (current === end.seq) this.continuing.delete(assignment.id)
+    }
+    /** Whether this continuation still names the live Assignment's latest truncated turn, with the worker idle. */
+    const stillCurrent = (): boolean => {
+      if (this.host.closing() || this.continuing.get(assignment.id) !== end.seq) return false
+      const current = this.host.store.tickets.get(ticket.id)
+      if (!current || !liveTicket(current) || runningAssignment(current)?.id !== assignment.id) return false
+      const latest = this.turnEnds.get(ticket.id)
+      if (latest?.assignmentId !== assignment.id || latest.seq !== end.seq || latest.kind !== 'max-tokens') return false
+      return this.host.context.agents.get(workerSessionId(ticket.id) as SessionId)?.status !== 'running'
     }
     const go = () => {
       if (this.continuing.get(assignment.id) !== end.seq) return
@@ -647,11 +659,7 @@ export class DshExecutor implements Executor {
         this.continuing.delete(assignment.id); this.continuations.delete(assignment.id); return
       }
       // A newer turn or an already running worker makes this scheduled continuation stale.
-      const latest = this.turnEnds.get(ticket.id)
-      if (latest?.assignmentId !== assignment.id || latest.seq !== end.seq || latest.kind !== 'max-tokens'
-        || this.host.context.agents.get(workerSessionId(ticket.id) as SessionId)?.status === 'running') {
-        this.continuing.delete(assignment.id); return
-      }
+      if (!stillCurrent()) { this.continuing.delete(assignment.id); return }
       if (this.host.paused()) { this.after(SLOT_WAIT_MS, go); return }
       const waking = !this.running(current)
       try { if (waking) this.slots.reserve(ticket.id, 'wake') } catch (failure) {
@@ -659,10 +667,15 @@ export class DshExecutor implements Executor {
         this.after(SLOT_WAIT_MS, go); return
       }
       // The turn end sequence keeps the request id unique across later truncations of the same Assignment,
-      // while a retry of this continuation stays idempotent.
-      const sent = this.host.sessions.prompt(workerSessionId(ticket.id), `continue:${assignment.id}:${end.seq}`, AUTO_CONTINUE_TEXT, 'queue')
+      // while a retry of this continuation stays idempotent. Delivery rechecks the ticket and turn after
+      // the asynchronous Session resolution and history load, so a stop or newer turn drops it.
+      const authorize = () => {
+        if (!stillCurrent()) throw new StaleContinuation('Automatic continuation is no longer current')
+      }
+      const sent = this.host.sessions.prompt(workerSessionId(ticket.id), `continue:${assignment.id}:${end.seq}`, AUTO_CONTINUE_TEXT, 'queue', authorize)
       void this.background(sent.then(() => { done(waking) }).catch(failure => {
         done(waking)
+        if (failure instanceof StaleContinuation) return
         const latest = this.host.store.tickets.get(ticket.id)
         if (latest && liveTicket(latest) && runningAssignment(latest)?.id === assignment.id) this.failed(ticket.id, String(failure))
       }))
