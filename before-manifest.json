@@ -1,0 +1,26 @@
+{
+  "slug": "before",
+  "repoRoot": "/tmp/dsh-merge-queue-evidence/baseline",
+  "commit": "ab57bbe6434d2d23212a653da3f37127cd77f814",
+  "seedDb": "/tmp/dsh-merge-queue-evidence/seed-merge-queue.sqlite",
+  "viewport": {
+    "width": 1440,
+    "height": 1100
+  },
+  "result": {
+    "ok": true,
+    "title": "DeepSeek Harness",
+    "clicked": true,
+    "error": null,
+    "diagnostics": {
+      "consoleErrors": [],
+      "pageErrors": [],
+      "networkErrors": [],
+      "failedRequests": []
+    }
+  },
+  "screenshots": {
+    "work": "/tmp/dsh-merge-queue-evidence/out-before/before-work.png",
+    "ticket": "/tmp/dsh-merge-queue-evidence/out-before/before-ticket.png"
+  }
+}

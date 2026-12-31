@@ -1,0 +1,26 @@
+{
+  "slug": "after",
+  "repoRoot": "/Users/zzsy/.dsh/state/superagent-prototype/work/stacked-pr-rebase-queue-306010b3b53d",
+  "commit": "56ba6a9272d41787e8e061f21d74838e6b0dbed8",
+  "seedDb": "/tmp/dsh-merge-queue-evidence/seed-merge-queue.sqlite",
+  "viewport": {
+    "width": 1440,
+    "height": 1100
+  },
+  "result": {
+    "ok": true,
+    "title": "DeepSeek Harness",
+    "clicked": true,
+    "error": null,
+    "diagnostics": {
+      "consoleErrors": [],
+      "pageErrors": [],
+      "networkErrors": [],
+      "failedRequests": []
+    }
+  },
+  "screenshots": {
+    "work": "/tmp/dsh-merge-queue-evidence/out-after/after-work.png",
+    "ticket": "/tmp/dsh-merge-queue-evidence/out-after/after-ticket.png"
+  }
+}
