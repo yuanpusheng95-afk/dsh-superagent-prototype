@@ -1,7 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { desktopSmokeRequired, webUiSmokeRequired } from '../src/app/tester-ui.ts'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import { writeProjectPack, type ProjectPack } from '../src/app/project-pack.ts'
+import { desktopSmokeRequired, inspectTesterChangeSet, runTesterUiSmoke, webUiSmokeRequired } from '../src/app/tester-ui.ts'
 import { VerificationPlanSchema } from '../src/verification/plan.ts'
 import { isolatedProfileBundles, uiSmokeTaskName } from '../scripts/dsh-web-smoke.mjs'
 
@@ -46,4 +49,65 @@ it('reuses or creates a managed ego browser page instead of assuming task.page("
   const script = readFileSync(join(import.meta.dirname, '..', 'scripts', 'dsh-web-smoke.mjs'), 'utf8')
   expect(script).toContain('(await task.pages())[0] ?? (await task.newPage())')
   expect(script).not.toContain('const page = task.page("p1");')
+})
+
+it('selects any active browser-e2e layer from a generic project pack, without relying on the DSH layer id', () => {
+  const genericPlan = VerificationPlanSchema.parse({
+    version: 1, profile: 'acme-web',
+    layers: [{ id: 'browser-smoke', name: 'Browser smoke', kind: 'browser-e2e', phases: ['ready'],
+      anyChangedPaths: ['client/**'], recipe: 'ui-smoke', required: true, status: 'active', evidence: ['screenshots'] }],
+  })
+  expect(webUiSmokeRequired(genericPlan, ['client/src/App.vue'])).toBe(true)
+  expect(webUiSmokeRequired(genericPlan, ['README.md'])).toBe(false)
+})
+
+it('runs a host project-pack browser recipe without any DSH verification plan or smoke files in the target checkout', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tester-project-pack-'))
+  try {
+    const stateDir = join(dir, 'state')
+    const workspace = join(dir, 'workspace')
+    mkdirSync(workspace, { recursive: true })
+    const head = 'a'.repeat(40), base = 'b'.repeat(40)
+    const pack: ProjectPack = {
+      version: 1, id: 'acme-web', name: 'Acme Web',
+      repository: { provider: 'github', slug: 'acme/widgets', baseBranch: 'trunk' },
+      verification: { version: 1, profile: 'acme-web', layers: [{ id: 'browser-smoke', name: 'Browser smoke',
+        kind: 'browser-e2e', phases: ['ready'], anyChangedPaths: ['client/**'], recipe: 'ui-smoke',
+        required: true, status: 'active', evidence: ['screenshots'] }] },
+      recipes: { 'ui-smoke': { kind: 'command', command: 'node',
+        args: ['smoke.mjs', '--head', '{head}', '--out', '{outDir}/result.json'], cwd: '{workspace}',
+        resultPath: '{outDir}/result.json', resultFormat: 'generic', runner: 'playwright-script', timeoutSeconds: 240 } },
+    }
+    writeProjectPack(stateDir, pack)
+    const reader = (text: string) => ({ readFrom: () => ({ text, nextOffset: text.length, lossy: false }) })
+    const calls: string[][] = []
+    const subprocess = {
+      spawn: (spec: { argv: string[] }) => {
+        calls.push([...spec.argv])
+        if (spec.argv[0] === 'git') {
+          const output = spec.argv.includes('rev-parse') ? `${head}\n`
+            : spec.argv.includes('merge-base') ? `${base}\n` : 'client/src/App.vue\n'
+          return { done: Promise.resolve({ exitCode: 0, signal: null }),
+            collected: { stdout: reader(output), stderr: reader('') } }
+        }
+        const out = spec.argv[spec.argv.indexOf('--out') + 1]!
+        writeFileSync(out, JSON.stringify({ ok: true, head, summary: 'Project browser smoke passed',
+          screenshots: ['client.png'], runner: 'playwright-script' }))
+        return { done: Promise.resolve({ exitCode: 0, signal: null }),
+          collected: { stdout: reader(''), stderr: reader('') } }
+      },
+    } as unknown as SubprocessRuntime
+    const change = await inspectTesterChangeSet({ directory: workspace, head, stateDir, subprocess })
+    expect(calls.some(argv => argv.includes('merge-base') && argv.includes('origin/trunk'))).toBe(true)
+    expect(change).toMatchObject({ ok: true, base, changedPaths: ['client/src/App.vue'], uiRequired: true,
+      projectPack: { id: 'acme-web' } })
+    const evidence = await runTesterUiSmoke({ ticketId: 'ticket-1', directory: workspace, head, stateDir, subprocess, changeSet: change })
+    expect(evidence).toMatchObject({ required: true, ran: true, ok: true, head, base, runner: 'playwright-script',
+      screenshots: ['client.png'], summary: 'Project browser smoke passed' })
+    expect(calls.some(argv => argv[0] === 'node' && argv[1] === 'smoke.mjs')).toBe(true)
+    const skipped = await runTesterUiSmoke({ ticketId: 'ticket-1', directory: workspace, head, stateDir, subprocess,
+      changeSet: { ...change, changedPaths: ['README.md'] } })
+    expect(skipped).toMatchObject({ required: false, ran: false, ok: true,
+      summary: 'No browser-e2e layer is selected by the project verification plan for this change set' })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

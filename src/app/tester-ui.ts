@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { captureAsWorker } from '../infra/environment.ts'
+import { loadProjectPack, projectPackDir, runProjectRecipe, type ProjectPack, type RecipeRunResult } from './project-pack.ts'
 import { selectVerificationLayers, VerificationPlanSchema, type VerificationPlan } from '../verification/plan.ts'
 
 export interface TesterUiEvidence {
@@ -38,25 +39,33 @@ export interface TesterChangeSet {
   base?: string
   changedPaths: string[]
   plan?: VerificationPlan
+  /** Host-owned pack when the project is configured outside the target repository. */
+  projectPack?: ProjectPack
   uiRequired: boolean
   summary?: string
   error?: string
 }
 
-/** True when the active verification plan selects the real-browser layer for these changed paths. */
+/** True when the active verification plan selects any active real-browser layer for these changed paths. */
 export function webUiSmokeRequired(plan: VerificationPlan, changedPaths: readonly string[]): boolean {
-  const layer = selectVerificationLayers(plan, { phase: 'ready', changedPaths: [...changedPaths] }).find(item => item.id === 'web-ui-smoke')
-  return layer?.kind === 'browser-e2e' && layer.status === 'active'
+  return selectVerificationLayers(plan, { phase: 'ready', changedPaths: [...changedPaths] })
+    .some(layer => layer.kind === 'browser-e2e' && layer.status === 'active')
 }
 
 /** Desktop release acceptance selects its layer from the same Verification Plan at the release phase. */
 export { desktopSmokeRequired } from './tester-desktop.ts'
 
 /** Resolve the exact head, change base, changed paths and selected verification layers once for one tester run. */
-export async function inspectTesterChangeSet(input: Pick<TesterUiInput, 'directory' | 'head' | 'subprocess' | 'env' | 'signal'>): Promise<TesterChangeSet> {
+export async function inspectTesterChangeSet(input: Pick<TesterUiInput, 'directory' | 'head' | 'subprocess' | 'env' | 'signal' | 'stateDir'>): Promise<TesterChangeSet> {
   const scoped = (ms: number) => input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms)
   const git = (args: string[]) => captureAsWorker(input.subprocess, ['git', '-C', input.directory, ...args], input.directory,
     scoped(30_000), input.env, { stdout: 1 << 16, stderr: 1 << 16 })
+  let projectPack: ProjectPack | undefined
+  try { projectPack = loadProjectPack(input.stateDir) } catch (error) {
+    return { ok: false, head: input.head, changedPaths: [], uiRequired: false,
+      summary: 'Could not read the host project pack for UI test applicability',
+      error: `Acceptance could not read the host project pack: ${error instanceof Error ? error.message : String(error)}` }
+  }
   const headResult = await git(['rev-parse', 'HEAD'])
   const actualHead = headResult.stdout.trim()
   if (headResult.exitCode !== 0 || actualHead !== input.head) {
@@ -64,9 +73,10 @@ export async function inspectTesterChangeSet(input: Pick<TesterUiInput, 'directo
     return { ok: false, head: input.head, changedPaths: [], uiRequired: false,
       summary: 'Could not determine UI test applicability', error }
   }
-  const baseResult = await git(['merge-base', 'HEAD', 'origin/main'])
+  const baseBranch = projectPack?.repository.baseBranch ?? 'main'
+  const baseResult = await git(['merge-base', 'HEAD', `origin/${baseBranch}`])
   if (baseResult.exitCode !== 0) {
-    const error = `Acceptance could not resolve the change base against origin/main: ${baseResult.error ?? ((baseResult.stderr || baseResult.stdout).trim() || 'git merge-base failed')}`
+    const error = `Acceptance could not resolve the change base against origin/${baseBranch}: ${baseResult.error ?? ((baseResult.stderr || baseResult.stdout).trim() || 'git merge-base failed')}`
     return { ok: false, head: input.head, changedPaths: [], uiRequired: false,
       summary: 'Could not determine UI test applicability', error }
   }
@@ -78,6 +88,10 @@ export async function inspectTesterChangeSet(input: Pick<TesterUiInput, 'directo
       summary: 'Could not determine UI test applicability', error }
   }
   const changedPaths = changedResult.stdout.split('\n').map(path => path.trim()).filter(Boolean)
+  if (projectPack) {
+    return { ok: true, head: input.head, base, changedPaths, plan: projectPack.verification,
+      uiRequired: webUiSmokeRequired(projectPack.verification, changedPaths), projectPack }
+  }
   const planPath = join(input.directory, 'deployments', 'superagent-prototype-coding-lane', 'verification-plan.json')
   try {
     const plan = VerificationPlanSchema.parse(JSON.parse(readFileSync(planPath, 'utf8')))
@@ -103,6 +117,7 @@ export async function runTesterUiSmoke(input: TesterUiInput): Promise<TesterUiEv
     return { required: false, ran: false, ok: false, head: input.head, ...(base ? { base } : {}), changedPaths: changedPaths.slice(0, 200),
       summary: change.summary ?? 'Could not determine UI test applicability', error: change.error ?? 'Acceptance change set could not be determined' }
   }
+  if (change.projectPack) return runProjectPackSmoke(input, change, change.projectPack, base, changedPaths)
   const required = change.uiRequired
   if (!required) {
     return { required: false, ran: false, ok: true, head: input.head, base, changedPaths: changedPaths.slice(0, 200),
@@ -149,4 +164,41 @@ export async function runTesterUiSmoke(input: TesterUiInput): Promise<TesterUiEv
     return { required: true, ran: true, ok: false, head: input.head, base, runner: 'ego-browser', changedPaths, evidencePath: resultPath,
       summary: 'Real browser UI smoke result could not be parsed', error: `Could not parse ${resultPath}: ${error instanceof Error ? error.message : String(error)}` }
   }
+}
+
+/** Run every active browser-e2e recipe selected by the host project pack for the ready phase. */
+async function runProjectPackSmoke(input: TesterUiInput, change: TesterChangeSet, pack: ProjectPack,
+  base: string, changedPaths: string[]): Promise<TesterUiEvidence> {
+  const layers = selectVerificationLayers(pack.verification, { phase: 'ready', changedPaths: [...changedPaths] })
+    .filter(layer => layer.kind === 'browser-e2e' && layer.status === 'active')
+  if (layers.length === 0) return { required: false, ran: false, ok: true, head: input.head, base, changedPaths: changedPaths.slice(0, 200),
+    summary: 'No browser-e2e layer is selected by the project verification plan for this change set' }
+  const baseOut = join(input.stateDir, 'tester-ui', input.ticketId.slice(0, 16), input.head.slice(0, 12))
+  const results: RecipeRunResult[] = []
+  for (const layer of layers) {
+    const recipeId = layer.recipe
+    const recipe = recipeId ? pack.recipes[recipeId] : undefined
+    const outDir = join(baseOut, layer.id)
+    if (!recipe || !recipeId) {
+      results.push({ ok: false, ran: false, runner: recipeId ?? layer.id, summary: `Recipe ${recipeId ?? '(missing)'} is missing`,
+        evidencePath: join(outDir, 'result.json'), screenshots: [],
+        error: `Verification layer ${layer.id} references missing project-pack recipe ${recipeId ?? '(none)'}` })
+      continue
+    }
+    results.push(await runProjectRecipe({
+      recipeId, head: input.head, base, changedPaths, workspace: input.directory,
+      packDir: projectPackDir(input.stateDir), outDir, subprocess: input.subprocess,
+      ...(input.env ? { env: input.env } : {}), ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}),
+    }, recipe))
+  }
+  const firstFailure = results.find(result => !result.ok)
+  const ok = results.every(result => result.ok)
+  const screenshots = [...new Set(results.flatMap(result => result.screenshots))]
+  const runners = [...new Set(results.map(result => result.runner))].filter(Boolean).join(', ')
+  const summary = results.map(result => result.summary).filter(Boolean).join('; ') || 'Project verification completed'
+  return { required: true, ran: results.some(result => result.ran), ok, head: input.head, base,
+    runner: runners || pack.id, changedPaths: changedPaths.slice(0, 200),
+    evidencePath: results[0]?.evidencePath ?? join(baseOut, 'result.json'), screenshots, summary,
+    ...(ok ? {} : { error: firstFailure?.error ?? 'Project browser verification failed' }) }
 }

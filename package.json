@@ -39,6 +39,7 @@
     "test:e2e:web": "node scripts/dsh-web-smoke.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm build",
     "copy-review": "node scripts/copy-review-merge.mjs",
+    "project-pack:install": "node --experimental-transform-types scripts/install-project-pack.ts",
     "nightly:run": "node scripts/nightly-run.mjs",
     "live-github-smoke": "node scripts/live-github-smoke.mjs"
   },

@@ -530,7 +530,7 @@ export class Runtime extends Service implements SourceHost {
         .filter(Boolean).join(':')
       const env = { ...Object.fromEntries(this.ticketEnvironment(ticket).map(variable => [variable.key, variable.value])), ...dshHostPaths(),
         PATH: testerPath, ...(process.env.DSH_HOME ? { DSH_HOME: process.env.DSH_HOME } : {}) }
-      const change = await inspectTesterChangeSet({ directory: input.directory!, head: input.head,
+      const change = await inspectTesterChangeSet({ directory: input.directory!, head: input.head, stateDir: this.machine.stateDir,
         subprocess: this.ctx.subprocess, env, signal: this.lifetime })
       if (this.closing()) return
       update({ step: 'ui-smoke' })
