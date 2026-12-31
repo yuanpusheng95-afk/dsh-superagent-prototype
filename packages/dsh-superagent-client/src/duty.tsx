@@ -393,6 +393,14 @@ function DutyDossier({ id }: { id: string }) {
     <div className="d-dossier-grid"><main><section className="d-section"><div className="d-section-heading"><h2>{t('duty.sourceRequest')}</h2><span>{t('duty.sourceRequestMeta')}</span></div>
       <p className="d-quote-request">“{readableMarkers(t, request)}”</p><p className="d-quote-source">{t('duty.requestSource', { source: sourceName(t, source),
         actor: actorName(t, detail.mandate.actor), strength: valueLabel(t, 'strength', detail.strength), policy: short(detail.mandate.policyVersion, 8) })}</p></section>
+      {detail.merge && <section className="d-section"><div className="d-section-heading"><h2>{t('mergeQueue')}</h2>
+        <span>{detail.merge.thread?.replace(/^github:/, '#') ?? ''}</span></div><div className="d-evidence">
+        <p className="d-evidence-summary">{detail.merge.thread?.replace(/^github:/, '#') ?? ''}{detail.merge.mergeableState ? ` · ${detail.merge.mergeableState}` : ''}</p>
+        {detail.merge.sync && <p className="d-evidence-summary">{t('mergeSync')} · {t(`mergeSync.${detail.merge.sync.reason}`, {
+          dependency: detail.merge.sync.dependency?.replace(/^github:/, '#') ?? '' })}</p>}
+        {detail.merge.dependsOn?.length ? <p className="d-evidence-summary">{t('mergeOrder')} · {detail.merge.dependsOn.map(item =>
+          `${item.thread.replace(/^github:/, '#')} (${item.resolved ? valueLabel(t, 'outcome', item.resolved.outcome) : t('mergePending')})`).join(' → ')}</p> : null}
+      </div></section>}
       <section className="d-section"><div className="d-section-heading"><h2>{t('duty.hostEvidence')}</h2><span>{t('duty.evidenceCount', { count: String(sortedAcceptance.length) })}</span></div>
         {sortedAcceptance.length === 0 ? <div className="d-empty"><span className="d-empty-mark"><Icon name="shield" size={15} /></span><div><strong>{t('duty.noEvidence')}</strong></div></div>
           : sortedAcceptance.map(item => <article className="d-evidence" data-state={item.status} key={item.id}><div className="d-evidence-head">

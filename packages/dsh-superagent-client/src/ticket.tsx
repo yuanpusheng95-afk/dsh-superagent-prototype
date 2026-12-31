@@ -23,7 +23,8 @@ function InputLine({ input, earlier = [] }: { input: Input; earlier?: { id: stri
       </button></div> : <div className="dt-row-title">{valueLabel(t, 'input', input.kind)}</div>}
       <div className="dt-row-meta">{input.kind === 'trigger' && <span>{valueLabel(t, 'input', input.kind)}</span>}<When
         at={input.at} /></div>
-      {(input.kind === 'text' || input.kind === 'note') && input.text && <div className="dt-row-quote"><MarkdownLite text={input.text} /></div>}
+      {(input.kind === 'text' || input.kind === 'note' || input.kind === 'merge-sync') && input.text
+        && <div className="dt-row-quote"><MarkdownLite text={input.text} /></div>}
       {trigger?.handback && <Hint>{t('inputHandedBack', { reason: trigger.handback.reason })}</Hint>}
       <Earlier items={earlier} />
     </div>
@@ -154,6 +155,15 @@ export function TicketPage({ id }: { id: string }) {
       <span className="dt-banner-label">{t('deliveryFailedPrefix')}</span>{data.deliveryError}
     </p>}
     <MandateDetails ticket={data} actor={actor} />
+    {data.merge && <Section title={t('mergeQueue')} icon="pull" count={data.merge.dependsOn?.length || undefined}>
+      <KeyValues rows={[
+        [t('mergePull'), `${data.merge.thread?.replace(/^github:/, '#') ?? ''}${data.merge.mergeableState ? ` · ${data.merge.mergeableState}` : ''}`],
+        ...(data.merge.sync ? [[t('mergeSync'), t(`mergeSync.${data.merge.sync.reason}`, {
+          dependency: data.merge.sync.dependency?.replace(/^github:/, '#') ?? '' })] as [string, string]] : []),
+        ...(data.merge.dependsOn?.length ? [[t('mergeOrder'), data.merge.dependsOn.map(item =>
+          `${item.thread.replace(/^github:/, '#')} (${item.resolved ? valueLabel(t, 'outcome', item.resolved.outcome) : t('mergePending')})`).join(' → ')] as [string, string]] : []),
+      ]} />
+    </Section>}
     {undelivered.length > 0 && <Section title={t('undeliveredInputs')} count={undelivered.length}>
       <Hint>{data.deliveryError ? t('inputRetryHint') : data.paused ? t('inputPausedHint') : t('inputWaitingHint')}</Hint>
       <InputList inputs={undelivered} />

@@ -1,5 +1,5 @@
 /** Compact, bounded model-facing projections of triggers, tickets, threads, and decisions; full texts stay behind readable resources. */
-import { latestReport, reasonText, threadKey, ticketStage, type Decision, type Mandate, type Thread, type Ticket, type TicketInput,
+import { latestReport, pullMergeState, reasonText, threadKey, ticketStage, type Decision, type Mandate, type Thread, type Ticket, type TicketInput,
   type Trigger, type TriggerDisposition } from '../core/index.ts'
 import { pullOf } from '../sources/github-pull.ts'
 import { batchLine, inputResource } from '../executor/dsh.ts'
@@ -14,22 +14,29 @@ export function triggerCard(trigger: Trigger, disposition?: TriggerDisposition) 
       delivered_to: disposition.fanout } } : {}) }
 }
 /** The states a ticket card shows: an open ticket's stage (docs/003), and an ended ticket's outcome. */
-export const TICKET_STATES = ['person/delivery', 'person/answer', 'person/blocked', 'person/failed', 'review', 'working', 'working/queued', 'idle',
-  'completed', 'merged', 'closed', 'dropped', 'stopped'] as const
+export const TICKET_STATES = ['person/delivery', 'person/answer', 'person/blocked', 'person/failed', 'review', 'working', 'working/queued',
+  'working/dependency', 'working/conflict', 'working/sync', 'idle', 'completed', 'merged', 'closed', 'dropped', 'stopped'] as const
 export type TicketCardState = typeof TICKET_STATES[number]
 function cardState(ticket: Ticket): TicketCardState {
   if (ticket.ended) return ticket.ended.outcome
   const stage = ticketStage(ticket)
   if (stage.stage === 'person') return `person/${stage.action}`
   if (stage.stage === 'review') return 'review'
-  return stage.stage === 'idle' ? 'idle' : stage.stage === 'working' && stage.action ? 'working/queued' : 'working'
+  return stage.stage === 'idle' ? 'idle' : stage.stage === 'working' && stage.action ? `working/${stage.action}` : 'working'
 }
 export function ticketCard(ticket: Ticket) {
   const ended = ticket.ended && { at: ticket.ended.at, by: ticket.ended.by, reason: ticket.ended.reason ?? ticket.ended.outcome }
   const { attention } = ticket
+  const merge = pullMergeState(ticket)
+  const mergeQueue = merge && { ...(merge.head ? { head: merge.head } : {}), ...(merge.baseRef ? { base_ref: merge.baseRef } : {}),
+    ...(merge.mergeableState ? { mergeable_state: merge.mergeableState } : {}), ...(merge.conflict ? { conflict: true } : {}),
+    ...(merge.dependsOn?.length ? { depends_on: merge.dependsOn.map(item => ({ thread: item.thread,
+      ...(item.resolved ? { resolved: item.resolved } : {}) })) } : {}),
+    ...(merge.sync ? { sync: { reason: merge.sync.reason, at: merge.sync.at, ...(merge.sync.dependency ? { dependency: merge.sync.dependency } : {}) } } : {}) }
   return { ticket_id: ticket.id, title: ticket.title, state: cardState(ticket), strength: ticket.mandate.strength,
     ...(pullOf(ticket) ? { pr_number: pullOf(ticket) } : {}), ...(ended ? { ended } : {}),
     ...(attention ? { attention: { question: attention.question, ...attention.triggerId ? { trigger_id: attention.triggerId } : {} } } : {}),
+    ...(mergeQueue ? { merge: mergeQueue } : {}),
     preview: preview(latestReport(ticket)?.summary ?? ''), read: `ticket/${ticket.id}` }
 }
 /** Strips `policyVersion`, an internal hash that callers never query by. */
@@ -41,6 +48,8 @@ export function inputLine(ticket: Ticket, input: TicketInput, worker = false) {
   const read = { read: inputResource(ticket.id, input.id) }
   const names = input.kind === 'trigger' || input.kind === 'resumed' ? { trigger_id: input.triggerId }
     : input.kind === 'reopen' && !worker ? { decision_id: input.decisionId }
+    : input.kind === 'merge-sync' ? { thread: input.thread, reason: input.reason,
+      ...(input.dependency ? { dependency: input.dependency } : {}) }
     : input.kind !== 'text' && input.kind !== 'answer' ? read
     : input.text.length <= INPUT_TEXT ? { text: input.text }
     : { preview: preview(input.text).slice(0, INPUT_TEXT), chars: input.text.length, ...read }

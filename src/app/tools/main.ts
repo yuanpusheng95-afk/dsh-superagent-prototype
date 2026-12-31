@@ -2,8 +2,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { z } from 'zod'
-import { UserError, followupOwners, key, reasonText, type Decision, type DecisionKind, type EngineForMainSession, type EngineForPeople }
-  from '../../core/index.ts'
+import { UserError, followupOwners, key, pullMergeState, reasonText, unresolvedDependencies, type Decision, type DecisionKind,
+  type EngineForMainSession, type EngineForPeople } from '../../core/index.ts'
 import { IM_WORDS, NOTE_WORDS, wordCount } from '../../infra/text.ts'
 import { AssessmentSchema, EvalReadSchema, WorktreeNameSchema, type MasterAssessor } from '../assessment.ts'
 import { ticketCard } from '../cards.ts'
@@ -76,13 +76,21 @@ export function reviewTool(host: MainToolsHost, agent: Agent): Tool {
       }
       const pull = await host.commands.api(z.looseObject({ number: z.number(), state: z.string(), draft: z.boolean().nullish(),
         title: z.string(), user: z.object({ login: z.string() }), head: z.object({ sha: z.string() }),
-        base: z.object({ ref: z.string() }) }), `pulls/${pullNumber}`)
+        base: z.object({ ref: z.string() }), mergeable: z.boolean().nullish(), mergeable_state: z.string().nullish() }), `pulls/${pullNumber}`)
       if (pull.state !== 'open' || pull.draft) throw new UserError('reviewPullNotOpen')
       if (pull.head.sha !== args.head) throw new UserError('reviewPullHeadMoved', { reviewed: args.head, current: pull.head.sha })
       const source = ticket.origin ? host.store.triggers?.get(ticket.origin.triggerId) : undefined
       const sourcePr = source?.source === 'github' && source.meta?.isPr === true && source.meta?.number === pull.number
       if (pull.user.login !== host.commands.deployment.github.login && !sourcePr) throw new UserError('reviewPullAuthor')
       if (args.verdict === 'approve') {
+        const merge = pullMergeState(ticket)
+        const waiting = unresolvedDependencies(merge)
+        if (waiting.length) throw new UserError('reviewNeedsDependencies', {
+          prerequisites: waiting.map(item => item.thread.replace(/^github:/, '#')).join(', ') })
+        if (merge?.conflict || pull.mergeable === false || ['dirty', 'conflict'].includes(pull.mergeable_state ?? '')) {
+          throw new UserError('reviewPullConflicts')
+        }
+        if (merge?.sync) throw new UserError('reviewPullNeedsSync')
         if (host.testerEnabled?.()) {
           const tester = latestTesterEvidence(testerRecords(host.store, ticket.id), args.head)
           if (!tester) throw new UserError('reviewNeedsTesterEvidence')
@@ -142,6 +150,12 @@ export function mergeTool(host: MainToolsHost): Tool {
       const review = latestReviewForHead(reviewsForTicket(host.store, ticket.id), args.head)
       if (!review || review.verdict !== 'approve') throw new UserError('mergeNeedsApproval')
       if (host.testerEnabled?.() && !testerEvidencePasses(latestTesterEvidence(testerRecords(host.store, ticket.id), args.head), args.head)) throw new UserError('mergeNeedsTesterPass')
+      const merge = pullMergeState(ticket)
+      const waiting = unresolvedDependencies(merge)
+      if (waiting.length) throw new UserError('mergeNeedsDependencies', {
+        prerequisites: waiting.map(item => item.thread.replace(/^github:/, '#')).join(', ') })
+      if (merge?.sync) throw new UserError('mergePullNeedsSync')
+      if (merge?.conflict) throw new UserError('mergePullConflicts', { state: merge.mergeableState ?? 'conflicting' })
       if (!ticket.execution?.directory) throw new Error('Ticket has no execution directory for the mechanical merge')
       const result = await host.mergePull({ prNumber: review.prNumber, head: args.head, cwd: ticket.execution.directory })
       return { merged: result.merged, exit_code: result.exitCode, ...(result.signal ? { signal: result.signal } : {}),
