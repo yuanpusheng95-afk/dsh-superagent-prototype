@@ -44,6 +44,12 @@
       "title": "回归测试必须能捕获本次变更",
       "text": "在满足基线红测试后，行为变更还必须通过反向变更验证：保留文件、接口和其他代码，仅撤销本次逻辑修改时，新增或更新的回归测试必须失败。测试必须执行被修改的路径或运算符；只证明旧版本失败不足以证明它保护了本次行为。",
       "enabled": true
+    },
+    {
+      "id": "desktop-smoke-release-acceptance",
+      "title": "Desktop Computer Use smoke is post-merge release acceptance",
+      "text": "Run desktop Computer Use smoke only as release acceptance after the merged main revision is deployed, and only when the change set modifies the desktop/Electron integration paths selected by the verification plan. Do not require Computer Use, switch the deployment to a PR branch, or restart the live app on a PR head before review or merge. Pre-merge gates are host acceptance (repo-check, red-check, break-check), the isolated DSH Web UI smoke when selected, and independent tester evidence. When deployed-main desktop acceptance fails, fix the failure or roll back the release immediately.",
+      "enabled": true
     }
   ],
   "replayControls": [

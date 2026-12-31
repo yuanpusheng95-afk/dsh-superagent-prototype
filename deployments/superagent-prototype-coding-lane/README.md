@@ -7,12 +7,13 @@ generic `teamDefaults` prompts so other deployments keep their existing policy u
   `runtime/worker`, `runtime/dispatch`, `runtime/work` and the team `delivery` text. The superagent reviews with
   `orchestrator_review` and merges with `orchestrator_merge_pr`; the Worker reports ready and never merges.
 - `environment-pack.json`: the active Coding Environment Pack r10 gates (`repo-check`, `red-check`, `break-check`, `web-ui-smoke`), engineering rules
-  (`red-evidence-first`, `wait-for-superagent-review`, `regression-test-must-catch-change`), and replay controls. Gate/rule activation is never done by copying
+  (`red-evidence-first`, `wait-for-superagent-review`, `regression-test-must-catch-change`, `desktop-smoke-release-acceptance`), and replay controls. Gate/rule activation is never done by copying
   this file directly: create a candidate, replay a gate or review a rule, and approve it as operator.
 - `verification-plan.json`: the per-application verification policy mapped to phases and changed paths. Active
   layers with a gateId must reference approved Environment Pack gates; the `web-ui-smoke` browser layer is active via
-  the plan-selective `web-ui-smoke` gate, while desktop/live E2E layers remain planned and never count as passed until
-  their isolated runners record evidence.
+  the plan-selective `web-ui-smoke` gate. Pre-merge PR gates are `repo-check`, `red-check`, `break-check` and
+  `web-ui-smoke`; `desktop-smoke` is post-merge release acceptance at the `release`/`nightly` phases, selected only for
+  the desktop/Electron integration entry points, and never blocks PR review or merge. `live-github-smoke` remains planned.
 - `ui-smoke-seed.sqlite`: the sanitized one-Ticket fixture used by the plan-selective `web-ui-smoke` gate for its
   isolated Ticket-detail, superagent-review and Environment-Pack checks.
 - `branch-protection.json`: the intended `main` protection: one approving review mirrored after superagent approval,

@@ -16,12 +16,15 @@ it('requires the real browser layer for client UI changes and skips docs or serv
   expect(webUiSmokeRequired(plan, [])).toBe(false)
 })
 
-it('requires the Computer Use desktop layer for packaged desktop/runtime changes and skips unrelated paths', () => {
-  expect(desktopSmokeRequired(plan, ['package.json'])).toBe(true)
-  expect(desktopSmokeRequired(plan, ['cordis.patch.yml'])).toBe(true)
-  expect(desktopSmokeRequired(plan, ['src/app/runtime.ts'])).toBe(true)
-  expect(desktopSmokeRequired(plan, ['src/app/sessions.ts'])).toBe(true)
+it('selects the Computer Use desktop layer at release only for desktop/Electron integration changes, not broad paths', () => {
+  for (const path of ['package.json', 'cordis.patch.yml', 'src/app/runtime.ts', 'src/app/sessions.ts']) {
+    expect(desktopSmokeRequired(plan, [path]), path).toBe(false)
+  }
+  expect(desktopSmokeRequired(plan, ['packages/dsh-superagent-client/package.json'])).toBe(true)
+  expect(desktopSmokeRequired(plan, ['packages/dsh-superagent-client/src/index.tsx'])).toBe(true)
+  expect(desktopSmokeRequired(plan, ['packages/dsh-superagent-client/src/app.tsx'])).toBe(true)
   expect(desktopSmokeRequired(plan, ['packages/dsh-superagent-client/src/duty.tsx'])).toBe(false)
+  expect(desktopSmokeRequired(plan, ['src/app/http.ts'])).toBe(false)
   expect(desktopSmokeRequired(plan, ['docs/007-architecture.md'])).toBe(false)
   expect(desktopSmokeRequired(plan, [])).toBe(false)
 })

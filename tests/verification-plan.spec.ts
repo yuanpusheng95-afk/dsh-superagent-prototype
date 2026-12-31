@@ -16,14 +16,21 @@ it('selects layers by phase and changed path globs without dropping planned poli
   expect(ui.map(layer => layer.id)).toEqual(['repo-check', 'web-ui-smoke'])
   expect(ui.find(layer => layer.id === 'web-ui-smoke')).toMatchObject({ status: 'active', gateId: 'web-ui-smoke' })
   expect(plannedRequiredLayers(ui)).toEqual([])
-  const desktop = selectVerificationLayers(plan, { phase: 'ready', changedPaths: ['src/app/sessions.ts'] })
-  expect(desktop.map(layer => layer.id)).toEqual(['repo-check', 'desktop-smoke'])
-  expect(desktop.find(layer => layer.id === 'desktop-smoke')).toMatchObject({ status: 'active', kind: 'desktop-e2e', recipe: 'dsh-cua-current-desktop' })
-  expect(plannedRequiredLayers(desktop)).toEqual([])
+  for (const path of ['package.json', 'cordis.patch.yml', 'src/app/runtime.ts', 'src/app/sessions.ts']) {
+    expect(selectVerificationLayers(plan, { phase: 'ready', changedPaths: [path] }).map(layer => layer.id)).toEqual(['repo-check'])
+    expect(selectVerificationLayers(plan, { phase: 'release', changedPaths: [path] }).map(layer => layer.id)).toEqual([])
+  }
+  const release = selectVerificationLayers(plan, { phase: 'release', changedPaths: ['packages/dsh-superagent-client/src/index.tsx'] })
+  expect(release.map(layer => layer.id)).toEqual(['web-ui-smoke', 'desktop-smoke'])
+  expect(release.find(layer => layer.id === 'desktop-smoke')).toMatchObject({ status: 'active', kind: 'desktop-e2e', recipe: 'dsh-cua-current-desktop', phases: ['release', 'nightly'] })
+  expect(plannedRequiredLayers(release)).toEqual([])
+  expect(selectVerificationLayers(plan, { phase: 'release', changedPaths: ['packages/dsh-superagent-client/src/duty.tsx'] }).map(layer => layer.id)).toEqual(['web-ui-smoke'])
   const tests = selectVerificationLayers(plan, { phase: 'merge', changedPaths: ['tests/reviews.spec.ts'] })
   expect(tests.map(layer => layer.id)).toEqual(['repo-check', 'red-check'])
   const nightly = selectVerificationLayers(plan, { phase: 'nightly', changedPaths: ['src/app/sessions.ts'] })
-  expect(nightly.map(layer => layer.id)).toEqual(['desktop-smoke', 'live-github-smoke'])
+  expect(nightly.map(layer => layer.id)).toEqual(['live-github-smoke'])
+  const nightlyDesktop = selectVerificationLayers(plan, { phase: 'nightly', changedPaths: ['packages/dsh-superagent-client/src/app.tsx'] })
+  expect(nightlyDesktop.map(layer => layer.id)).toEqual(['desktop-smoke', 'live-github-smoke'])
 })
 
 it('matches documented glob forms for nested and root-level paths', () => {

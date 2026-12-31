@@ -75,9 +75,8 @@ import { WorkerWorkspace } from './worker-workspace.ts'
 import { runMechanicalMerge } from './merge-cli.ts'
 import { NightlyScheduler, runNightlyWithDsh } from './nightly-scheduler.ts'
 import { GitHubPrWatcher } from './github-pr-watcher.ts'
-import { appendTesterEvidence, latestTesterEvidence, pendingTesterWork, runTesterSession, testerRecords, testerSessionTimeout, type TesterEvidence } from './tester.ts'
+import { appendTesterEvidence, latestTesterEvidence, pendingTesterWork, runTesterSession, testerRecords, type TesterEvidence } from './tester.ts'
 import { inspectTesterChangeSet, runTesterUiSmoke } from './tester-ui.ts'
-import { finalizeTesterDesktop, planTesterDesktop } from './tester-desktop.ts'
 import { cleanupEndedWorktrees } from './worktree-cleanup.ts'
 import { Settings } from './settings.ts'
 import { sourceContextOf, type SourceContextDeps } from './source-context.ts'
@@ -371,32 +370,22 @@ export class Runtime extends Service implements SourceHost {
       subprocess: this.ctx.subprocess, env, signal: this.lifetime })
     const ui = await runTesterUiSmoke({ ticketId: ticket.id, directory: input.directory!, head: input.head,
       subprocess: this.ctx.subprocess, env, stateDir: this.machine.stateDir, signal: this.lifetime, changeSet: change })
-    const desktopPlan = planTesterDesktop(change, { ticketId: ticket.id, stateDir: this.machine.stateDir, repository: this.setup.deployment.repository })
     let evidence: TesterEvidence
     if (!ui.ok) {
       const message = ui.error ?? ui.summary ?? 'Real UI acceptance did not complete'
-      const desktop = finalizeTesterDesktop(desktopPlan, 0)
       evidence = { ticketId: ticket.id, head: input.head, verdict: 'fail',
         summary: ui.required ? 'Real browser UI acceptance failed for this head' : 'Acceptance tester could not determine UI test applicability',
         checks: ui.required ? [`real browser UI smoke: ${ui.summary ?? 'failed'}`] : ['UI test applicability check'], failures: [message],
-        at: new Date().toISOString(), error: message, ui, desktop }
+        at: new Date().toISOString(), error: message, ui }
     } else {
       try {
         const result = await runTesterSession(this.ctx, { ticketId: ticket.id, head: input.head, title: ticket.title, request, directory: input.directory!,
-          ...(input.prNumber ? { prNumber: input.prNumber } : {}), ui, desktop: desktopPlan,
-          timeoutMs: testerSessionTimeout(desktopPlan.required) })
-        const desktop = finalizeTesterDesktop(desktopPlan, result.cuaCalls)
-        evidence = desktopPlan.required && !desktop.ok
-          ? { ticketId: ticket.id, head: input.head, ...result.evidence, verdict: 'fail',
-              summary: 'Independent desktop Computer Use acceptance did not produce valid evidence for this head',
-              failures: [...result.evidence.failures, desktop.error ?? 'Desktop Computer Use acceptance failed'],
-              error: desktop.error, ui, desktop }
-          : { ticketId: ticket.id, head: input.head, ...result.evidence, ui, desktop }
+          ...(input.prNumber ? { prNumber: input.prNumber } : {}), ui })
+        evidence = { ticketId: ticket.id, head: input.head, ...result.evidence, ui }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        const desktop = finalizeTesterDesktop(desktopPlan, 0)
         evidence = { ticketId: ticket.id, head: input.head, verdict: 'fail', summary: `Acceptance tester failed: ${message}`,
-          checks: [], failures: [message], at: new Date().toISOString(), error: message, ui, desktop }
+          checks: [], failures: [message], at: new Date().toISOString(), error: message, ui }
       }
     }
     appendTesterEvidence(this.store, evidence)
@@ -404,8 +393,6 @@ export class Runtime extends Service implements SourceHost {
     const lines = [`Independent acceptance tester for ticket ${ticket.id} at head ${input.head}: ${passed ? 'PASS' : 'FAIL'}.`, evidence.summary,
       ...(evidence.ui?.required ? [`- real browser UI (${evidence.ui.runner ?? 'ego-browser'}): ${evidence.ui.ok ? 'passed' : 'failed'}${evidence.ui.evidencePath ? ` — ${evidence.ui.evidencePath}` : ''}`]
         : evidence.ui ? ['- real browser UI: not selected for this change set'] : []),
-      ...(evidence.desktop?.required ? [`- desktop Computer Use (${evidence.desktop.runner ?? 'cua'}): ${evidence.desktop.ok ? 'passed' : 'failed'}${evidence.desktop.screenshot ? ` — ${evidence.desktop.screenshot}` : ''}`]
-        : evidence.desktop ? ['- desktop Computer Use: not selected for this change set'] : []),
       ...evidence.checks.map(check => `- checked: ${check}`), ...evidence.failures.map(failure => `- failure: ${failure}`),
       passed ? 'You may now call orchestrator_review approve for this exact head (if your own review finds no blocker).' : 'Do not approve. Call orchestrator_review with verdict request_changes and these tester findings so the Worker can revise this head.']
     this.sessions.relay(`tester-result:${ticket.id}:${input.head}`, lines.join('\n'))
