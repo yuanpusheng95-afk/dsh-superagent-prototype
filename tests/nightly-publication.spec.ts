@@ -28,7 +28,7 @@ it('publishes only nightly files to a new branch, pushes it, and opens a PR with
     execFileSync('git', ['-C', root, 'push', 'origin', 'main']); const base = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
     writeFileSync(join(root, 'LESSONS.md'), '# old lessons\n\n## 2026-12-24\n\n### New lesson\n')
     writeFileSync(join(root, 'tests/new.spec.ts'), 'export {}\n'); writeFileSync(join(root, 'OTHER.md'), 'user dirty change\n')
-    const gh = join(dir, 'gh.mjs'); writeFileSync(gh, `#!${process.execPath}\nimport fs from 'node:fs'; const a=process.argv.slice(2); if(a[0]==='auth'&&a[1]==='token'){console.log('fake-token')} else if(a[0]==='api'){const i=a.indexOf('--input'); fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({args:a,payload:JSON.parse(fs.readFileSync(a[i+1],'utf8'))})); console.log(JSON.stringify({html_url:'https://example.test/pr/1',number:1}))} else process.exit(2)\n`); chmodSync(gh, 0o755)
+    const gh = join(dir, 'gh.mjs'); writeFileSync(gh, `#!${process.execPath}\nimport fs from 'node:fs'; const a=process.argv.slice(2); if(a[0]==='auth'&&a[1]==='token'){console.log(a[a.indexOf('--user')+1]==='agent-bot'?'agent-token':'owner-token')} else if(a[0]==='api'){const i=a.indexOf('--input'); fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({token:process.env.GH_TOKEN,args:a,payload:JSON.parse(fs.readFileSync(a[i+1],'utf8'))})); console.log(JSON.stringify({html_url:'https://example.test/pr/1',number:1}))} else process.exit(2)\n`); chmodSync(gh, 0o755)
     const pushEnv = join(dir, 'push-env.json')
     const gitWrapper = join(dir, 'git-wrapper.mjs')
     writeFileSync(gitWrapper, `#!${process.execPath}\nimport { spawnSync } from 'node:child_process'; import fs from 'node:fs'; const a=process.argv.slice(2); if(a.includes('push')) fs.writeFileSync(${JSON.stringify(pushEnv)}, JSON.stringify({ token: process.env.GH_TOKEN ?? null, config: process.env.GH_CONFIG_DIR ?? null })); const r=spawnSync('/usr/bin/git', a, { stdio: 'inherit', env: process.env }); process.exit(r.status ?? 1)\n`)
@@ -39,7 +39,8 @@ it('publishes only nightly files to a new branch, pushes it, and opens a PR with
     expect(execFileSync('git', ['-C', remote, 'rev-parse', 'refs/heads/main'], { encoding: 'utf8' }).trim()).toBe(base)
     expect(execFileSync('git', ['-C', remote, 'show', `refs/heads/${result.branch}:LESSONS.md`], { encoding: 'utf8' })).toContain('New lesson')
     expect(execFileSync('git', ['-C', remote, 'show', `refs/heads/${result.branch}:OTHER.md`], { encoding: 'utf8' })).toBe('old other\n')
-    expect(JSON.parse(readFileSync(pushEnv, 'utf8'))).toEqual({ token: 'fake-token', config: join(dir, '.config', 'gh') })
+    expect(JSON.parse(readFileSync(pushEnv, 'utf8'))).toEqual({ token: 'agent-token', config: join(dir, '.config', 'gh') })
+    expect(JSON.parse(readFileSync(record, 'utf8')).token).toBe('agent-token')
     expect(JSON.parse(readFileSync(record, 'utf8')).payload).toMatchObject({ head: result.branch, base: 'main' })
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

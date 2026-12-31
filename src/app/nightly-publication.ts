@@ -14,9 +14,9 @@ export interface PublishNightlyInput {
 
 export const nightlyBranchName = (date: string, commit: string): string => `nightly/${date}-${commit.slice(0, 8)}`
 
-/** Git push credentials for Nightly branches: use the repository owner so branch-protection last-push approval can come from the agent account. */
-export function nightlyPushEnvironment(env: NodeJS.ProcessEnv, ghConfig: string, ownerToken: string): NodeJS.ProcessEnv {
-  return { ...env, GH_CONFIG_DIR: ghConfig, ...(ownerToken ? { GH_TOKEN: ownerToken } : {}) }
+/** Git push credentials for Nightly branches: use the same publishing account as the PR author so last-push approval can come from the other account. */
+export function nightlyPushEnvironment(env: NodeJS.ProcessEnv, ghConfig: string, publisherToken: string): NodeJS.ProcessEnv {
+  return { ...env, GH_CONFIG_DIR: ghConfig, ...(publisherToken ? { GH_TOKEN: publisherToken } : {}) }
 }
 
 interface RunResult { code: number | null; stdout: string; stderr: string; error?: string }
@@ -101,8 +101,16 @@ export async function publishNightlyBranch(input: PublishNightlyInput): Promise<
     if (!status) return { ok: true }
     checked(await run(git, ['-C', temp, '-c', 'user.name=dsh-superagent-nightly', '-c', 'user.email=nightly@users.noreply.github.com', 'commit', '-m', `nightly: record ${input.date} lessons and tests`], { cwd: temp, env }), 'git commit')
     const owner = input.repo.split('/')[0] ?? ''
-    const ownerToken = await run(gh, ['auth', 'token', '--hostname', 'github.com', '--user', owner], { cwd: input.root, env: { ...env, GH_CONFIG_DIR: ghConfig } })
-    const token = ownerToken.code === 0 ? ownerToken.stdout.trim() : ''
+    const authEnv = { cwd: input.root, env: { ...env, GH_CONFIG_DIR: ghConfig } }
+    const ownerToken = await run(gh, ['auth', 'token', '--hostname', 'github.com', '--user', owner], authEnv)
+    const agentLogin = input.agentLogin?.trim()
+    const agentToken = agentLogin
+      ? await run(gh, ['auth', 'token', '--hostname', 'github.com', '--user', agentLogin], authEnv)
+      : undefined
+    // The branch pusher and PR author must be the same account; otherwise branch protection's last-push approval rule
+    // cannot be satisfied by the only other account (GitHub also forbids approving one's own PR).
+    const token = agentToken?.code === 0 && agentToken.stdout.trim() ? agentToken.stdout.trim()
+      : ownerToken.code === 0 ? ownerToken.stdout.trim() : ''
     const apiEnv = { ...env, GH_CONFIG_DIR: ghConfig, ...(token ? { GH_TOKEN: token } : {}) }
     let commit = checked(await run(git, ['-C', temp, 'rev-parse', 'HEAD'], { cwd: temp, env }), 'git rev-parse HEAD')
     let branch = nightlyBranchName(input.date, commit)
