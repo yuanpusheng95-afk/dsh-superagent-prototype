@@ -63,7 +63,11 @@ function startServer({ dshHome, env }) {
   })
 }
 
-function egoScript({ url, outDir, resultPath, seed }) {
+export function uiSmokeTaskName(pid = process.pid, now = Date.now()) {
+  return `DSH superagent isolated Web UI smoke ${pid}-${now}`
+}
+
+function egoScript({ url, outDir, resultPath, seed, taskName }) {
   return [
     `const url = ${JSON.stringify(url)};`,
     `const outDir = ${JSON.stringify(outDir)};`,
@@ -71,7 +75,7 @@ function egoScript({ url, outDir, resultPath, seed }) {
     `const seed = ${JSON.stringify(seed)};`,
     'const fs = await import("node:fs/promises");',
     'const path = await import("node:path");',
-    'const task = await taskSpace("DSH superagent isolated Web UI smoke");',
+    `const task = await taskSpace(${JSON.stringify(taskName)});`,
     'const page = task.page("p1");',
     'const result = { ok: false, labels: [], tabs: [], title: null, error: null, diagnostics: { consoleErrors: [], pageErrors: [], networkErrors: [], failedRequests: [] } };',
     'const wait = ms => new Promise(resolve => setTimeout(resolve, ms));',
@@ -237,7 +241,7 @@ async function main() {
     server = started.child
     const resultPath = join(outDir, 'dsh-web-smoke-result.json')
     const startedAt = new Date().toISOString()
-    const script = egoScript({ url: started.url, outDir, resultPath, seed })
+    const script = egoScript({ url: started.url, outDir, resultPath, seed, taskName: uiSmokeTaskName() })
     const run = spawnSync(ego, ['nodejs'], { input: script, encoding: 'utf8', timeout: 90_000, env })
     if (run.status !== 0) throw new Error(`ego-browser smoke script failed (exit ${run.status}). ${(run.stderr || '').slice(-1000)}`)
     if (!existsSync(resultPath)) throw new Error('ego-browser smoke script did not write a result')

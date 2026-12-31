@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { desktopSmokeRequired, webUiSmokeRequired } from '../src/app/tester-ui.ts'
 import { VerificationPlanSchema } from '../src/verification/plan.ts'
-import { isolatedProfileBundles } from '../scripts/dsh-web-smoke.mjs'
+import { isolatedProfileBundles, uiSmokeTaskName } from '../scripts/dsh-web-smoke.mjs'
 
 const plan = VerificationPlanSchema.parse(JSON.parse(readFileSync(join(import.meta.dirname, '..', 'deployments',
   'superagent-prototype-coding-lane', 'verification-plan.json'), 'utf8')))
@@ -32,4 +32,9 @@ it('links the umbrella bundle and every packaged component into the isolated Web
   expect(Object.keys(bundles)).toEqual(expect.arrayContaining(['dsh-superagent', 'dsh-superagent-client', 'dsh-superagent-tester',
     'dsh-superagent-review', 'dsh-superagent-merge', 'dsh-superagent-nightly']))
   for (const [name, path] of Object.entries(bundles)) expect(existsSync(path), name).toBe(true)
+})
+
+it('gives every isolated UI smoke run its own ego-browser task space', () => {
+  expect(uiSmokeTaskName(100, 1)).toBe('DSH superagent isolated Web UI smoke 100-1')
+  expect(uiSmokeTaskName(100, 2)).not.toBe(uiSmokeTaskName(100, 1))
 })
