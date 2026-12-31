@@ -98,6 +98,8 @@ While a prerequisite is unresolved, a Worker's `ready` report is recorded but ho
 
 When a pull request conflicts with its base or a prerequisite closes, the Source records a `sync` request and queues one automatic `merge-sync` Input for that observed head and reason. That Input wakes the Worker, which fetches `origin`, rebases the ticket branch onto `origin/main`, resolves conflicts, pushes the new head and reports ready again. The new head clears the stale sync request and must pass host acceptance and independent tester evidence for that exact commit; acceptance, tester evidence or review bound to the earlier head is never reused. `orchestrator_review` approval and `orchestrator_merge_pr` refuse while prerequisites are unresolved, the pull request conflicts with its base, or synchronization is pending.
 
+A ready claim is checked again after host acceptance: if polling recorded a conflict, sync request or prerequisite while the gates ran, the claim is refused or deferred and that newer state is preserved. If the followed pull request's integration state cannot be read from GitHub and no persisted blocker exists, the claim fails closed without running host acceptance, the tester or review.
+
 By default, the Executor never enables auto-merge as the agent account: GitHub attributes the merge to whoever enabled it. Delivery requirements must name another account's CLI for merging. Without one, people merge the pull request.
 
 The default instructions allow auto-merge only for a pull request opened for the Ticket, when it is ready, the required approvals cover the head commit, and additions plus deletions total fewer than 200 lines. Before pushing another revision, the Executor withdraws auto-merge.
