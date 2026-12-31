@@ -17,8 +17,12 @@ export function ticketMark(t: T, ticket: TicketStage & Pick<TicketSummary, 'ende
         : 'warning', icon }
     }
     case 'review': return { label: t('stage.review'), tone: 'info', dot: 'ongoing', icon: 'review' }
-    case 'working': return ticket.action === 'queued' ? { label: t('stage.queued'), tone: 'neutral', dot: 'idle', icon: 'queue' }
-      : { label: t('stage.working'), tone: 'info', dot: 'ongoing', icon: 'running' }
+    case 'working':
+      if (ticket.action === 'queued') return { label: t('stage.queued'), tone: 'neutral', dot: 'idle', icon: 'queue' }
+      if (ticket.action === 'dependency') return { label: t('stage.dependency'), tone: 'warning', dot: 'warning', icon: 'queue' }
+      if (ticket.action === 'conflict') return { label: t('stage.conflict'), tone: 'warning', dot: 'warning', icon: 'alert' }
+      if (ticket.action === 'sync') return { label: t('stage.sync'), tone: 'warning', dot: 'warning', icon: 'refresh' }
+      return { label: t('stage.working'), tone: 'info', dot: 'ongoing', icon: 'running' }
     default: return { label: t('stage.idle'), tone: 'neutral', dot: 'idle', icon: 'clock' }
   }
 }

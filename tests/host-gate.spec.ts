@@ -98,6 +98,30 @@ it('readReviewDecision picks the latest review matching the PR and head, ignorin
   }
 })
 
+it('refuses mechanical merge while the followed pull request waits on a prerequisite, conflicts or needs main sync', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'host-gate-merge-queue-'))
+  try {
+    const dbPath = join(directory, 'orchestrator.sqlite'); const db = new DatabaseSync(dbPath)
+    db.exec('CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE ticket (id TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE trigger (id TEXT PRIMARY KEY, value TEXT NOT NULL, at TEXT NOT NULL)')
+    const set = (key: string, value: unknown) => db.prepare('INSERT OR REPLACE INTO kv VALUES (?, ?)').run(key, JSON.stringify(value))
+    set('environment:pack-revision', 1)
+    set('environment:pack-version:1', { revision: 1, rules: [], gates: [{ id: 'repo-check', name: 'Repo', command: 'pnpm check', timeoutSeconds: 60 }] })
+    set('environment:acceptance:ticket-1', [record({ ticketId: 'ticket-1', pullRequest: { number: 11 }, commit: head })])
+    const saveTicket = (merge: unknown) => db.prepare('INSERT OR REPLACE INTO ticket VALUES (?, ?)').run('ticket-1', JSON.stringify({
+      id: 'ticket-1', origin: { triggerId: 'trigger-pr-11' }, follows: [{ thread: 'github:11', own: true, merge }] }))
+    saveTicket({ observedAt: '2026-12-31T00:00:00Z', dependsOn: [{ thread: 'github:88' }] })
+    expect(checkHostAcceptance({ prNumber: 11, head, dbPath })).toMatchObject({ verified: false, reason: expect.stringContaining('waits for prerequisite') })
+    saveTicket({ observedAt: '2026-12-31T00:00:00Z', conflict: true, mergeableState: 'dirty' })
+    expect(checkHostAcceptance({ prNumber: 11, head, dbPath })).toMatchObject({ verified: false, reason: expect.stringContaining('conflicts with its base') })
+    saveTicket({ observedAt: '2026-12-31T00:00:00Z', dependsOn: [{ thread: 'github:88', resolved: { at: '2026-12-31T00:00:00Z', outcome: 'merged' } }],
+      sync: { reason: 'dependency-merged', at: '2026-12-31T00:00:00Z' } })
+    expect(checkHostAcceptance({ prNumber: 11, head, dbPath })).toMatchObject({ verified: false, reason: expect.stringContaining('synchronize with the latest main') })
+    saveTicket({ observedAt: '2026-12-31T00:00:00Z', dependsOn: [{ thread: 'github:88', resolved: { at: '2026-12-31T00:00:00Z', outcome: 'merged' } }] })
+    expect(checkHostAcceptance({ prNumber: 11, head, dbPath })).toMatchObject({ verified: true, ticketId: 'ticket-1' })
+    db.close()
+  } finally { rmSync(directory, { recursive: true, force: true }) }
+})
+
 it('marks a verified acceptance as a source PR from the ticket origin trigger', () => {
   const directory = mkdtempSync(join(tmpdir(), 'host-gate-source-'))
   try {

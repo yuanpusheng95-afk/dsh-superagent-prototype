@@ -41,10 +41,14 @@ export function checkHostAcceptance({ prNumber, head, dbPath = defaultStateDb() 
     let directory
     let sourceIssue
     let sourcePr = false
+    let merge
     if (ticketRow) {
       try {
         const ticket = JSON.parse(ticketRow.value)
         directory = ticket.execution?.directory
+        const follows = Array.isArray(ticket.follows) ? ticket.follows : []
+        const active = follows.filter(item => !item?.closed).at(-1) ?? follows.at(-1)
+        merge = active?.merge
         for (const channel of ticket.channels ?? []) {
           if (channel?.source !== 'github') continue
           const match = /\/issues\/(\d+)(?:$|[?#])/.exec(channel?.address?.url ?? '')
@@ -56,6 +60,12 @@ export function checkHostAcceptance({ prNumber, head, dbPath = defaultStateDb() 
         if (trigger?.source === 'github' && trigger.meta?.isPr === true && trigger.meta?.number === prNumber) sourcePr = true
       } catch {}
     }
+    const waiting = Array.isArray(merge?.dependsOn) ? merge.dependsOn.filter(item => !item?.resolved) : []
+    if (waiting.length) {
+      return { verified: false, revision, reason: `PR #${prNumber} waits for prerequisite pull request(s) ${waiting.map(item => String(item.thread ?? '').replace(/^github:/, '#')).join(', ')} to merge before merge` }
+    }
+    if (merge?.conflict) return { verified: false, revision, reason: `PR #${prNumber} conflicts with its base branch; the Worker must rebase before merge` }
+    if (merge?.sync) return { verified: false, revision, reason: `PR #${prNumber} must synchronize with the latest main before merge` }
     return { ...verdict, revision, ...(directory ? { directory } : {}), ...(sourceIssue ? { sourceIssue } : {}), ...(sourcePr ? { sourcePr: true } : {}) }
   } catch (error) {
     return { verified: false, reason: `could not read host acceptance evidence: ${error instanceof Error ? error.message : String(error)}` }

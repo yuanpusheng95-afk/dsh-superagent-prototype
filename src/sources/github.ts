@@ -9,7 +9,7 @@ import { automatedNotice, branchCiTrigger, ciTrigger, commentTrigger, CommentSch
   from './github-trigger.ts'
 import { githubLink, sendGithub } from './github-channel.ts'
 import type { GithubComment, PullRef } from './github-trigger.ts'
-import { observePull, pullsOf, readPull, type Pull } from './github-pull.ts'
+import { observePull, pullCommits, pullsOf, readPull, syncPullIntegration, type Pull } from './github-pull.ts'
 import { health, sourceContext, type Health, type SourceContext, type SourceHost } from './host.ts'
 import { KV } from '../kv.ts'
 import { cursorAt, pause, POLL_HORIZON_MS, polled, pollThreads as pollEach } from './poll.ts'
@@ -449,11 +449,34 @@ async function intakeComments(ctx: SourceContext, ref: PullRef, since: string, r
 }
 export async function pollTicketPulls(ctx: SourceContext, signal?: AbortSignal, round = newRound(signal)): Promise<void> {
   const numbers = [...new Set(ctx.tickets.open().flatMap(ticket => pullsOf(ticket, true)))]
+  const openPulls = new Map<number, Pull>()
   for (const number of numbers) {
     if (stopped(ctx, round)) return
     try {
       const pr = await pull(ctx, round, number)
-      if (pr.state !== 'closed' && !pr.merged) await pollChecks(ctx, round, number, pr)
+      if (pr.state !== 'closed' && !pr.merged) {
+        openPulls.set(number, pr)
+        await pollChecks(ctx, round, number, pr)
+      }
+    } catch (error) { if (!stopped(ctx, round)) failed(ctx, round, number, error) }
+  }
+  // Detect stacked prerequisites and mergeability across the open pull requests, then update each ticket's merge queue state.
+  const others = [...openPulls.values()]
+  const knownPullNumbers = new Set(ctx.threads.subscribed(SOURCE).filter(thread => thread.meta.isPr === true && typeof thread.meta.headSha === 'string')
+    .map(thread => Number(thread.meta.number)).filter(number => Number.isInteger(number) && number > 0))
+  const commits = new Map<number, string[]>()
+  for (const [number] of openPulls) {
+    if (stopped(ctx, round)) return
+    if (others.some(other => other.number !== number) || [...knownPullNumbers].some(other => other !== number)) {
+      commits.set(number, await pullCommits(ctx, number, round.signal))
+    }
+  }
+  for (const [number, pr] of openPulls) {
+    if (stopped(ctx, round)) return
+    try {
+      for (const ticket of ctx.tickets.open().filter(item => pullsOf(item, true).includes(number))) {
+        await syncPullIntegration(ctx, ticket.id, pr, { signal: round.signal, others, commitsByPull: commits, at: round.started })
+      }
     } catch (error) { if (!stopped(ctx, round)) failed(ctx, round, number, error) }
   }
 }

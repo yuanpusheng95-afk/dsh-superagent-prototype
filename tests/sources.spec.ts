@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Engine, MemoryRepositories, key, type Assessor, type Executor, type Thread, type Ticket, type Trigger } from '../src/core/index.ts'
+import { Engine, MemoryRepositories, key, ticketStage, type Assessor, type Executor, type Thread, type Ticket, type Trigger } from '../src/core/index.ts'
 import { backfillChat, consumerRetry, feishuKind, feishuTriggerId, feishuRef, feishuTime, feishuTrigger, historyEvent }
   from '../src/sources/feishu.ts'
 import { KV } from '../src/kv.ts'
@@ -7,9 +7,10 @@ import { apply as applyFeishu, pollThreads as pollFeishuThreads } from '../src/s
 import { runFeishu } from '../src/sources/feishu-loops.ts'
 import { commentTrigger, githubAddress, githubChannel, issueTrigger, type GithubComment, type GithubIssue } from '../src/sources/github-trigger.ts'
 import { claimPull, observePull, pullEndNotices, pullOf, ticketBranch, type Pull } from '../src/sources/github-pull.ts'
+import * as githubPullModule from '../src/sources/github-pull.ts'
 import { ciCounts, ciFact, ciSummary } from '../src/sources/github-read.ts'
 import { apply as applyGithub, GITHUB_POLL_ROUND_TIMEOUT_MS, GITHUB_WATCH_RESTART_DELAY_MS, githubKind, pollFailure, pollRound } from '../src/sources/github.ts'
-import { pollThreads as pollGithubThreads } from '../src/sources/github.ts'
+import { pollThreads as pollGithubThreads, pollTicketPulls } from '../src/sources/github.ts'
 import { SourceRegistry } from '../src/sources/registry.ts'
 import { cursorAt, POLL_HORIZON_MS } from '../src/sources/poll.ts'
 import { Store } from '../src/app/store.ts'
@@ -463,6 +464,84 @@ describe('github source', () => {
     expect(h.store.tickets.get('t3')).toMatchObject({ ended: { outcome: 'merged', at: '2026-09-03T00:00:00.000Z' } })
     // A PR's end is kept on the tickets that follow it, so binding and closing write no key-value record.
     expect(h.store.keys('github-')).toEqual([])
+    h.store.close()
+  })
+  it('records pull request conflicts and queues worker synchronization once per head', async () => {
+    const h = host()
+    h.store.tickets.save({ ...openTicket('t1'), execution: execution('fix-1'), follows: [{ thread: 'github:9', own: true }],
+      assignments: [{ id: 'a1', state: 'running', createdAt: '', report: { state: 'ready', summary: 'Done', at: '' } }] })
+    const conflict = (sha: string, state = 'dirty', mergeable = false): Pull => ({ ...agentsPull(9, 'agent/fix-1'), mergeable,
+      mergeable_state: state, head: { sha, ref: 'agent/fix-1', repo: { full_name: 'acme/widgets' } }, base: { ref: 'main', sha: 'main-1' } })
+    await observePull(h, conflict('h1'))
+    const current = () => h.store.tickets.get('t1')!
+    expect(current().follows![0]!.merge).toMatchObject({ head: 'h1', conflict: true, mergeable: false, mergeableState: 'dirty',
+      sync: { reason: 'conflict', head: 'h1' } })
+    expect(current().inputs.filter(input => input.kind === 'merge-sync')).toHaveLength(1)
+    expect(ticketStage(current())).toEqual({ stage: 'working', action: 'conflict' })
+    expect(h.executor.deliver).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }), expect.objectContaining({ id: 'a1' }))
+    // Polling the same conflicting head again does not queue another wake-up.
+    await observePull(h, conflict('h1'))
+    expect(current().inputs.filter(input => input.kind === 'merge-sync')).toHaveLength(1)
+    // A new head that still conflicts queues a new synchronization input.
+    await observePull(h, conflict('h2'))
+    expect(current().inputs.filter(input => input.kind === 'merge-sync')).toHaveLength(2)
+    // A clean new head clears the stale conflict and sync request.
+    await observePull(h, conflict('h3', 'clean', true))
+    expect(current().follows![0]!.merge).toMatchObject({ head: 'h3', mergeable: true, mergeableState: 'clean' })
+    expect(current().follows![0]!.merge).not.toHaveProperty('conflict')
+    expect(current().follows![0]!.merge).not.toHaveProperty('sync')
+    h.store.close()
+  })
+  it('reads every page of PR commits in history order with per_page=100 for stack detection', async () => {
+    const h = host()
+    const calls: string[][] = []
+    vi.spyOn(h.commands, 'run').mockImplementation(async (_program, args) => {
+      calls.push(args)
+      const page = (start: number, count: number) => Array.from({ length: count }, (_, index) => ({ sha: `sha-${start + index}` }))
+      return JSON.stringify([page(0, 100), page(100, 1)])
+    })
+    const readCommits = (githubPullModule as unknown as { pullCommits?: (ctx: typeof h, number: number) => Promise<string[]> }).pullCommits
+    const commits = await readCommits?.(h, 94)
+    expect(calls).toEqual([['api', 'repos/acme/widgets/pulls/94/commits?per_page=100', '--paginate', '--slurp']])
+    expect(commits).toHaveLength(101)
+    expect(commits?.slice(0, 2)).toEqual(['sha-0', 'sha-1'])
+    expect(commits?.at(-1)).toBe('sha-100')
+    h.store.close()
+  })
+  it('records stacked PR dependencies in merge order and wakes the successor when the prerequisite merges', async () => {
+    const h = host()
+    const follower = (id: string, number: number) => ({ ...openTicket(id), execution: execution(`fix-${number}`),
+      follows: [{ thread: `github:${number}`, own: true }],
+      assignments: [{ id: `a${number}`, state: 'running' as const, createdAt: '', report: { state: 'ready' as const, summary: 'Done', at: '' } }] })
+    h.store.tickets.save(follower('t88', 88))
+    h.store.tickets.save(follower('t94', 94))
+    const open = (number: number, sha: string, ref: string): Pull => ({ ...openPull(number), user: { login: 'agent-bot' },
+      head: { sha, ref, repo: { full_name: 'acme/widgets' } }, base: { ref: 'main', sha: 'main-1' },
+      mergeable: true, mergeable_state: 'clean' })
+    const reads = github(h, {
+      'pulls/88': open(88, 'head88', 'agent/fix-88'), 'pulls/94': open(94, 'head94', 'agent/fix-94'),
+      'pulls/88/commits': [{ sha: 'head88' }], 'pulls/94/commits': [{ sha: 'head88' }, { sha: 'head94' }],
+      'commits/head88/check-runs': { check_runs: [] }, 'commits/head94/check-runs': { check_runs: [] },
+    })
+    await pollTicketPulls(h)
+    expect(reads).toContain('pulls/94/commits?per_page=100')
+    const next = () => h.store.tickets.get('t94')!
+    expect(next().follows![0]!.merge).toMatchObject({ head: 'head94', mergeableState: 'clean',
+      dependsOn: [{ thread: 'github:88' }] })
+    expect(ticketStage(next())).toEqual({ stage: 'working', action: 'dependency' })
+    expect(next().inputs.filter(input => input.kind === 'merge-sync')).toEqual([])
+    expect(h.store.tickets.get('t88')!.follows![0]!.merge?.dependsOn).toBeUndefined()
+    vi.mocked(h.executor.deliver).mockClear()
+    await observePull(h, endedPull(88, '2026-09-09T00:00:00Z'))
+    expect(h.store.tickets.get('t88')).toMatchObject({ ended: { outcome: 'merged' } })
+    const updated = next()
+    expect(updated.follows![0]!.merge).toMatchObject({
+      dependsOn: [{ thread: 'github:88', resolved: { outcome: 'merged' } }],
+      sync: { reason: 'dependency-merged', dependency: 'github:88', head: 'head94' } })
+    expect(updated.inputs.filter(input => input.kind === 'merge-sync')).toEqual([expect.objectContaining({ kind: 'merge-sync',
+      reason: 'dependency-merged', dependency: 'github:88', thread: 'github:94' })])
+    expect(h.executor.deliver).toHaveBeenCalledWith(expect.objectContaining({ id: 't94' }), expect.objectContaining({ id: 'a94' }))
+    expect(ticketStage(updated)).toEqual({ stage: 'working', action: 'sync' })
     h.store.close()
   })
   it('follows a PR it opened again when it reopens, while another PR it opened is open', async () => {

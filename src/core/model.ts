@@ -257,6 +257,8 @@ export type TicketInput =
   | { id: string; kind: 'answer'; question: string; text: string; at: string }
   /** A fact the main Session gave the ticket from other work: context, which asks for nothing and grants nothing. */
   | { id: string; kind: 'note'; text: string; at: string }
+  /** A Source's automatic request to synchronize a pull request after a conflict or prerequisite merge. */
+  | { id: string; kind: 'merge-sync'; thread: string; reason: PullSyncReason; at: string; head?: string; baseSha?: string; dependency?: string }
 
 /**
  * How a Policy change bears on a ticket: the rules it was accepted under that changed, with their instruction now, or no
@@ -313,8 +315,50 @@ export interface Ticket {
  * closed. `followsDone` holds once no Thread of its own is open, or, when the ticket has no `own` Thread, once every followed
  * Thread closed; the ticket then ends unless its work has not finished (see `Tickets.unfinished`).
  */
-export interface Follow { thread: string; own: boolean; closed?: { at: string; outcome: 'merged' | 'closed' } }
+export interface Follow { thread: string; own: boolean; closed?: { at: string; outcome: 'merged' | 'closed' }; merge?: PullMergeState }
+/** A prerequisite pull request of this one, in merge order (earliest first). */
+export interface PullDependency {
+  /** Thread key of the prerequisite pull request. */
+  thread: string
+  /** Set once the prerequisite closed; unresolved prerequisites hold acceptance and review. */
+  resolved?: { at: string; outcome: 'merged' | 'closed' }
+}
+export type PullSyncReason = 'dependency-merged' | 'dependency-closed' | 'conflict'
+/** Why a pull request must be synchronized with the latest base branch before acceptance or review. */
+export interface PullSync {
+  reason: PullSyncReason
+  at: string
+  /** Pull request head when synchronization was requested; a newer observed head makes this request stale. */
+  head?: string
+  /** Prerequisite pull request thread whose close requested the sync. */
+  dependency?: string
+  baseSha?: string
+}
+/** Pull-request integration state reported by its Source: mergeability, prerequisite merge order, and pending sync. */
+export interface PullMergeState {
+  head?: string
+  baseRef?: string
+  baseSha?: string
+  mergeable?: boolean | null
+  /** Provider mergeability state such as clean, blocked, dirty, behind or unknown. */
+  mergeableState?: string
+  /** True when the provider reports that the branch conflicts with its base. */
+  conflict?: boolean
+  dependsOn?: PullDependency[]
+  sync?: PullSync
+  observedAt: string
+}
 export interface Execution { name: string; directory: string; assignment: string }
+/** The pull request a ticket currently works on: its last open Follow, else its last Follow. */
+export function activeFollow(ticket: Pick<Ticket, 'follows'>): Follow | undefined {
+  const follows = ticket.follows ?? []
+  return follows.filter(item => !item.closed).at(-1) ?? follows.at(-1)
+}
+/** Observed merge-queue state of the active pull request, if any. */
+export const pullMergeState = (ticket: Pick<Ticket, 'follows'>): PullMergeState | undefined => activeFollow(ticket)?.merge
+/** Prerequisites that have not merged or closed yet. */
+export const unresolvedDependencies = (merge: Pick<PullMergeState, 'dependsOn'> | undefined): PullDependency[] =>
+  (merge?.dependsOn ?? []).filter(item => !item.resolved)
 
 /** Whether a ticket is open: it has not ended. */
 export const liveTicket = (ticket: Pick<Ticket, 'ended'>): boolean => !ticket.ended

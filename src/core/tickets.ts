@@ -2,7 +2,7 @@
 import { key } from './ids.ts'
 import { UserError } from './errors.ts'
 import { latestAssignment, latestReport, liveTicket, readUntil, runningAssignment, settled, threadKey, waitsForPerson } from './model.ts'
-import type { Assignment, ChannelRef, Evaluation, Follow, Mandate, PolicyEffect, ThreadRef, Ticket, TicketEndBy, TicketInput, TicketOutcome,
+import type { Assignment, ChannelRef, Evaluation, Follow, Mandate, PolicyEffect, PullMergeState, ThreadRef, Ticket, TicketEndBy, TicketInput, TicketOutcome,
   Trigger, TriggerDisposition } from './model.ts'
 import type { AssessmentOutcome } from './ports.ts'
 import { EnginePart, type EngineOptions } from './part.ts'
@@ -11,7 +11,8 @@ import { canRetry } from './stage.ts'
 
 const sameChannel = (a: ChannelRef, b: ChannelRef): boolean => JSON.stringify(a) === JSON.stringify(b)
 /** Whether an Input is a message no person wrote, such as CI's, a bot's, or the main Session's note. */
-export const automatic = (input: TicketInput | undefined): boolean => input?.kind === 'note' || (input?.kind === 'trigger' && !input.human)
+export const automatic = (input: TicketInput | undefined): boolean => input?.kind === 'note' || input?.kind === 'merge-sync'
+  || (input?.kind === 'trigger' && !input.human)
 /**
  * Whether a ticket's worker read a Trigger Input before `until`, its latest report or turn end: its Session took the message
  * into a step before then. One delivered before reads were recorded counts as read once it reached the worker by then.
@@ -69,6 +70,32 @@ export class Tickets extends EnginePart {
     ticket.updatedAt = this.now()
     this.repo.tickets.save(ticket)
     return ticket
+  }
+  /**
+   * Record a Source's observation of a pull request a ticket follows: its mergeability, prerequisite merge order, and a
+   * pending synchronization request. A sync request queues one automatic `merge-sync` Input per observed head/reason so
+   * the worker wakes to rebase and revalidate; a stale ticket or unbound thread is ignored.
+   */
+  pullObserved(ticketId: string, thread: ThreadRef, merge: PullMergeState | undefined): Ticket | undefined {
+    const ticket = this.repo.tickets.get(ticketId)
+    if (!ticket || !liveTicket(ticket)) return undefined
+    const followed = threadKey(thread)
+    const follow = ticket.follows?.find(item => item.thread === followed)
+    if (!follow) return undefined
+    if (JSON.stringify(follow.merge) !== JSON.stringify(merge)) {
+      if (merge) follow.merge = merge
+      else delete follow.merge
+      ticket.updatedAt = this.now()
+      this.repo.tickets.save(ticket)
+    }
+    if (merge?.sync) {
+      const sync = merge.sync
+      this.addInput(ticket, { id: key('input', ticketId, 'merge-sync', followed, merge.head ?? '', sync.reason,
+        sync.dependency ?? '', sync.baseSha ?? ''), kind: 'merge-sync', at: sync.at, thread: followed, reason: sync.reason,
+      ...(merge.head ? { head: merge.head } : {}), ...(sync.baseSha ? { baseSha: sync.baseSha } : {}),
+      ...(sync.dependency ? { dependency: sync.dependency } : {}) })
+    }
+    return this.require(ticketId)
   }
   /**
    * Record that a Thread open tickets follow closed, and end each one done with its Threads (see `followsDone`), unless its
