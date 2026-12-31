@@ -40,14 +40,17 @@ function makeRepo() {
 const desktopChange = { 'packages/dsh-superagent-client/src/app.tsx': 'export const desktop = true\n' }
 const docsChange = { 'docs/release.md': 'release notes\n' }
 
-function makeSession(options: { cuaCalls?: number; screenshot?: Buffer; head?: string } = {}): Mock<ReleaseSessionRunner> {
+function makeSession(options: { cuaCalls?: number; screenshot?: Buffer; head?: string; verdict?: 'pass' | 'fail'; write?: boolean } = {}): Mock<ReleaseSessionRunner> {
   return vi.fn<ReleaseSessionRunner>(async (input: ReleaseSessionInput) => {
     const cuaCalls = options.cuaCalls ?? 2
-    writeFileSync(input.screenshotPath, options.screenshot ?? screenshotPng())
-    writeFileSync(input.resultPath, JSON.stringify({ ok: true, head: options.head ?? input.head, runner: 'cua', app: 'DSH Desktop',
-      windowId: 'window-1', repository: input.repository, markers: ['简报', '工作', '来源', '标准与复盘'], environmentPack: 'r12 active', restored: true, error: null }))
-    return { evidence: { verdict: cuaCalls > 0 ? 'pass' : 'fail', summary: cuaCalls > 0 ? 'desktop smoke observed' : 'no Computer Use call',
-      checks: ['desktop smoke'], failures: cuaCalls > 0 ? [] : ['cua_run_code was not called'] }, sessionId: 'release-session-1', cuaCalls }
+    if (options.write !== false) {
+      writeFileSync(input.screenshotPath, options.screenshot ?? screenshotPng())
+      writeFileSync(input.resultPath, JSON.stringify({ ok: true, head: options.head ?? input.head, runner: 'cua', app: 'DSH Desktop',
+        windowId: 'window-1', repository: input.repository, markers: ['简报', '工作', '来源', '标准与复盘'], environmentPack: 'r12 active', restored: true, error: null }))
+    }
+    const verdict = options.verdict ?? (cuaCalls > 0 ? 'pass' : 'fail')
+    return { evidence: { verdict, summary: verdict === 'pass' ? 'desktop smoke observed' : 'session rejected', checks: ['desktop smoke'],
+      failures: verdict === 'pass' ? [] : [cuaCalls > 0 ? 'screenshot/behavior mismatch' : 'cua_run_code was not called'] }, sessionId: 'release-session-1', cuaCalls }
   })
 }
 
@@ -244,4 +247,32 @@ it('prompts the automatic Computer Use Session and counts real cua_run_code call
   expect(prompt).toContain('/tmp/stage/shot.png')
   expect(prompt).toContain(head)
   expect(prompt).toContain('packages/dsh-superagent-client/src/app.tsx')
+})
+
+it('clears staging artifacts between attempts and rejects a passing retry that produces no new evidence', async () => {
+  const repo = makeRepo()
+  const stagingRoot = mkdtempSync(join(tmpdir(), 'release-acceptance-staging-'))
+  const hostCtx = await withHost(repo, makeSession({ cuaCalls: 2, verdict: 'fail' }), { stagingRoot })
+  const { stateDir, store, host } = hostCtx
+  try {
+    await checkDesktopReleaseAcceptance(host, { trigger: 'deploy' })
+    const desktop = repo.commit(desktopChange, 'desktop integration change')
+    recordMergedRelease(store, { prNumber: 13, mergedHead: '1'.repeat(40), mainSha: desktop }, fixedNow)
+    const failed = await checkDesktopReleaseAcceptance(host, { trigger: 'deploy' })
+    expect(failed).toMatchObject({ head: desktop, status: 'failed', required: true })
+    expect(failed?.error).toContain('Session verdict fail')
+    const stagingDir = join(stagingRoot, desktop.slice(0, 12))
+    expect(existsSync(join(stagingDir, 'dsh-desktop-release-result.json'))).toBe(true)
+    expect(existsSync(join(stagingDir, 'dsh-desktop-release.png'))).toBe(true)
+    // The first attempt wrote valid PNG/result staging files, but its Session verdict was fail. The retry writes nothing.
+    host.runSession = makeSession({ cuaCalls: 2, verdict: 'pass', write: false })
+    const retry = await checkDesktopReleaseAcceptance(host, { trigger: 'deploy' })
+    expect(retry).toMatchObject({ head: desktop, status: 'failed', required: true, cuaCalls: 2, sessionId: 'release-session-1' })
+    expect(retry?.error).toContain('was not written')
+    expect(store.get(KV.release.accepted)).toMatchObject({ commit: repo.base })
+    expect(store.get(KV.release.pending)).toMatchObject({ mainSha: desktop })
+    expect(releaseAcceptanceRecords(store, desktop).map(record => record.status)).toEqual(['failed', 'failed'])
+    expect(existsSync(join(stagingDir, 'dsh-desktop-release-result.json'))).toBe(false)
+    expect(existsSync(join(stateDir, 'release-desktop', desktop.slice(0, 12), 'dsh-desktop-release-result.json'))).toBe(false)
+  } finally { store.close(); rmSync(repo.dir, { recursive: true, force: true }); rmSync(stateDir, { recursive: true, force: true }); rmSync(stagingRoot, { recursive: true, force: true }) }
 })

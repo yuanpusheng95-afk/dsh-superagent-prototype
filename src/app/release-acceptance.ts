@@ -62,7 +62,7 @@ export function buildDesktopReleasePrompt(input: ReleaseSessionInput): string {
     'Read the accessibility tree and screenshot first, capture the original view/conversation, invoke the Superagent sidebar entry with the least disruptive background action, and verify the four tab markers, repository context, Briefing summary and current Environment Pack status (read the active revision from the local state database with bash if not visible on the Briefing).',
     `Save the real window screenshot to ${input.screenshotPath} (for example by copying the path from the Computer Use screenshot result with node:fs/promises) and write the observed evidence JSON to ${input.resultPath}.`,
     `Evidence JSON shape (use observed values): ${resultShape}`,
-    `The evidence head MUST equal the deployed commit ${input.head}; the screenshot must be the real PNG/JPEG/WebP/GIF capture from the app, and the original app view/conversation must be visibly restored before restored is true.`,
+    `The evidence head MUST equal the deployed commit ${input.head}; the screenshot must be the real complete PNG or WebP capture from the app, and the original app view/conversation must be visibly restored before restored is true.`,
     'You MUST invoke cua_run_code at least once; the host independently counts cua_run_code calls from this Session and validates the image content, markers and restoration.',
     'Finish with exactly one JSON verdict object and no prose outside it:',
     '{"verdict":"pass","summary":"concise evidence-backed conclusion","checks":["what you checked"],"failures":["specific failure; use [] on pass"]}',
@@ -199,7 +199,8 @@ export async function checkDesktopReleaseAcceptance(host: ReleaseAcceptanceHost,
     return fail({ base, changedPaths, required: true, cuaCalls: 0, summary: 'Release acceptance Session failed' },
       `Computer Use release acceptance Session failed: ${error instanceof Error ? error.message : String(error)}`)
   }
-  const evidence = finalizeDesktopRelease(releasePlan, { cuaCalls: session.cuaCalls, sessionId: session.sessionId })
+  const verdictPassed = session.evidence.verdict === 'pass'
+  const evidence = finalizeDesktopRelease(releasePlan, { cuaCalls: session.cuaCalls, sessionId: session.sessionId, exportArtifacts: verdictPassed })
   const failure = !evidence.ok ? (evidence.error ?? 'invalid Computer Use release acceptance evidence')
     : session.evidence.verdict !== 'pass' ? `Session verdict fail: ${session.evidence.failures.join('; ') || session.evidence.summary}` : undefined
   const evidenceFields = {

@@ -1,7 +1,8 @@
 /** Post-merge Computer Use desktop release acceptance for a deployed main commit: selects the release layer and validates exact-commit evidence. */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inflateSync } from 'node:zlib'
 import { selectVerificationLayers, type VerificationPlan } from '../verification/plan.ts'
 
 export const DESKTOP_SMOKE_MARKERS = ['简报', '工作', '来源', '标准与复盘'] as const
@@ -57,7 +58,7 @@ export interface DesktopReleaseInput {
 
 export interface ScreenshotInspection {
   ok: boolean
-  format?: 'png' | 'jpeg' | 'webp' | 'gif'
+  format?: 'png' | 'webp'
   width?: number
   height?: number
   error?: string
@@ -80,11 +81,14 @@ export function planDesktopRelease(input: DesktopReleaseInput): DesktopReleasePl
   const stagingDir = input.stagingDir ?? join(tmpdir(), 'dsh-superagent-desktop-release', input.head.slice(0, 12))
   mkdirSync(artifactDir, { recursive: true })
   mkdirSync(stagingDir, { recursive: true })
+  const resultPath = join(stagingDir, 'dsh-desktop-release-result.json')
+  const screenshotPath = join(stagingDir, 'dsh-desktop-release.png')
+  // Each attempt must produce fresh evidence: never reuse staging artifacts left by an earlier failed attempt.
+  rmSync(resultPath, { force: true })
+  rmSync(screenshotPath, { force: true })
   return { required: true, ...shared,
     ...(input.repository ? { repository: input.repository } : {}),
-    artifactDir, stagingDir,
-    resultPath: join(stagingDir, 'dsh-desktop-release-result.json'),
-    screenshotPath: join(stagingDir, 'dsh-desktop-release.png'),
+    artifactDir, stagingDir, resultPath, screenshotPath,
     artifactResultPath: join(artifactDir, 'dsh-desktop-release-result.json'),
     artifactScreenshotPath: join(artifactDir, 'dsh-desktop-release.png') }
 }
@@ -113,13 +117,21 @@ function validDimensions(format: NonNullable<ScreenshotInspection['format']>, wi
   if (width < MIN_SCREENSHOT_WIDTH || height < MIN_SCREENSHOT_HEIGHT) return failed(`${format} screenshot is too small (${width}x${height}; expected at least ${MIN_SCREENSHOT_WIDTH}x${MIN_SCREENSHOT_HEIGHT})`)
   return { ok: true, format, width, height }
 }
+const PNG_COLOR_CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }
+function validPngColorType(colorType: number, bitDepth: number): boolean {
+  if (colorType === 0) return [1, 2, 4, 8, 16].includes(bitDepth)
+  if (colorType === 2 || colorType === 4 || colorType === 6) return bitDepth === 8 || bitDepth === 16
+  return false
+}
 function inspectPng(bytes: Buffer): ScreenshotInspection {
   if (bytes.length < 8 + 25 + 12) return failed('PNG is truncated')
   let offset = 8
   let width = 0
   let height = 0
+  let bitDepth = 0
+  let colorType = 0
   let sawHeader = false
-  let imageBytes = 0
+  const imageChunks: Buffer[] = []
   let sawEnd = false
   while (offset + 12 <= bytes.length) {
     const length = bytes.readUInt32BE(offset)
@@ -132,86 +144,105 @@ function inspectPng(bytes: Buffer): ScreenshotInspection {
       if (type !== 'IHDR' || length !== 13) return failed('PNG must start with a 13-byte IHDR chunk')
       width = bytes.readUInt32BE(dataStart)
       height = bytes.readUInt32BE(dataStart + 4)
+      bitDepth = bytes[dataStart + 8]!
+      colorType = bytes[dataStart + 9]!
+      if (!validPngColorType(colorType, bitDepth)) return failed(`PNG IHDR has unsupported color type ${colorType} / bit depth ${bitDepth}`)
+      if (bytes[dataStart + 10] !== 0 || bytes[dataStart + 11] !== 0) return failed('PNG IHDR compression or filter method is invalid')
+      if (bytes[dataStart + 12] !== 0) return failed('interlaced PNG screenshots are not supported')
       sawHeader = true
-    } else if (type === 'IDAT') imageBytes += length
+    } else if (type === 'IDAT') imageChunks.push(bytes.subarray(dataStart, dataEnd))
     else if (type === 'IEND') { sawEnd = true; offset = dataEnd + 4; break }
     offset = dataEnd + 4
   }
   if (!sawHeader) return failed('PNG has no IHDR header')
-  if (!imageBytes) return failed('PNG has no IDAT image data')
+  if (!imageChunks.length) return failed('PNG has no IDAT image data')
   if (!sawEnd) return failed('PNG is missing its IEND chunk')
   if (offset !== bytes.length) return failed('PNG has trailing bytes')
-  return validDimensions('png', width, height)
-}
-function inspectJpeg(bytes: Buffer): ScreenshotInspection {
-  let offset = 2
-  let width = 0
-  let height = 0
-  while (offset + 2 <= bytes.length) {
-    if (bytes[offset] !== 0xff) return failed('JPEG marker is invalid')
-    while (offset < bytes.length && bytes[offset] === 0xff) offset++
-    if (offset >= bytes.length) break
-    const marker = bytes[offset++]!
-    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue
-    if (marker === 0xd9) break
-    if (offset + 2 > bytes.length) return failed('JPEG segment is truncated')
-    const length = bytes.readUInt16BE(offset)
-    if (length < 2 || offset + length > bytes.length) return failed('JPEG segment length is invalid')
-    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-      if (length < 7) return failed('JPEG frame header is truncated')
-      height = bytes.readUInt16BE(offset + 3)
-      width = bytes.readUInt16BE(offset + 5)
-    }
-    if (marker === 0xda) {
-      if (!width || !height) return failed('JPEG has no frame dimensions before scan data')
-      const eoi = bytes.lastIndexOf(Buffer.from([0xff, 0xd9]))
-      if (eoi < offset + length) return failed('JPEG is missing its EOI marker')
-      return validDimensions('jpeg', width, height)
-    }
-    offset += length
+  const dimensions = validDimensions('png', width, height)
+  if (!dimensions.ok) return dimensions
+  const channels = PNG_COLOR_CHANNELS[colorType]!
+  const expectedBytes = height * (1 + Math.ceil(width * channels * bitDepth / 8))
+  let pixels: Buffer
+  try { pixels = inflateSync(Buffer.concat(imageChunks)) } catch (error) {
+    return failed(`PNG IDAT compressed image data is invalid: ${error instanceof Error ? error.message : String(error)}`)
   }
-  return failed('JPEG has no scan data')
+  if (pixels.length !== expectedBytes) return failed(`PNG pixel data length ${pixels.length} does not match ${width}x${height} (${expectedBytes} bytes expected)`)
+  return dimensions
+}
+function parseVp8Chunk(bytes: Buffer, dataStart: number, length: number): { ok: true; width: number; height: number } | { ok: false; error: string } {
+  if (length < 14) return { ok: false, error: 'WebP VP8 frame is too short for a key frame header and partition data' }
+  if (bytes[dataStart + 3] !== 0x9d || bytes[dataStart + 4] !== 0x01 || bytes[dataStart + 5] !== 0x2a) return { ok: false, error: 'WebP VP8 start code is missing' }
+  const tag = bytes[dataStart]! | (bytes[dataStart + 1]! << 8) | (bytes[dataStart + 2]! << 16)
+  if ((tag & 1) !== 0) return { ok: false, error: 'WebP VP8 first frame is not a key frame' }
+  const firstPartition = (tag >>> 5) & 0x7ffff
+  if (firstPartition < 2 || length < 10 + firstPartition) return { ok: false, error: 'WebP VP8 frame partition data is missing or truncated' }
+  const width = bytes.readUInt16LE(dataStart + 6) & 0x3fff
+  const height = bytes.readUInt16LE(dataStart + 8) & 0x3fff
+  return { ok: true, width, height }
+}
+function parseVp8lChunk(bytes: Buffer, dataStart: number, length: number): { ok: true; width: number; height: number } | { ok: false; error: string } {
+  if (length < 10) return { ok: false, error: 'WebP VP8L frame is too short for a lossless header and image data' }
+  if (bytes[dataStart] !== 0x2f) return { ok: false, error: 'WebP VP8L signature is missing' }
+  const bits = bytes.readUInt32LE(dataStart + 1)
+  const width = (bits & 0x3fff) + 1
+  const height = ((bits >>> 14) & 0x3fff) + 1
+  return { ok: true, width, height }
 }
 function inspectWebp(bytes: Buffer): ScreenshotInspection {
   if (bytes.length < 20) return failed('WebP is truncated')
   const riffSize = bytes.readUInt32LE(4)
-  if (riffSize + 8 > bytes.length) return failed('WebP RIFF length exceeds file size')
-  const chunk = bytes.toString('ascii', 12, 16)
-  let width = 0
-  let height = 0
-  if (chunk === 'VP8X') {
-    if (bytes.length < 30) return failed('WebP VP8X header is truncated')
-    width = 1 + bytes.readUIntLE(24, 3)
-    height = 1 + bytes.readUIntLE(27, 3)
-  } else if (chunk === 'VP8 ') {
-    if (bytes.length < 30) return failed('WebP VP8 frame header is truncated')
-    if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) return failed('WebP VP8 start code is missing')
-    width = bytes.readUInt16LE(26) & 0x3fff
-    height = bytes.readUInt16LE(28) & 0x3fff
-  } else if (chunk === 'VP8L') {
-    if (bytes.length < 25) return failed('WebP VP8L header is truncated')
-    if (bytes[20] !== 0x2f) return failed('WebP VP8L signature is missing')
-    const bits = bytes.readUInt32LE(21)
-    width = (bits & 0x3fff) + 1
-    height = ((bits >>> 14) & 0x3fff) + 1
-  } else return failed(`WebP chunk ${chunk || '(missing)'} is not supported`)
-  return validDimensions('webp', width, height)
-}
-function inspectGif(bytes: Buffer): ScreenshotInspection {
-  if (bytes.length < 13) return failed('GIF is truncated')
-  const width = bytes.readUInt16LE(6)
-  const height = bytes.readUInt16LE(8)
-  return validDimensions('gif', width, height)
+  if (riffSize + 8 !== bytes.length) return failed('WebP RIFF length does not match the file size')
+  if (bytes.toString('ascii', 8, 12) !== 'WEBP') return failed('WebP RIFF signature is missing')
+  let offset = 12
+  let canvas: { width: number; height: number } | undefined
+  let frame: { width: number; height: number } | undefined
+  let sawImageFrame = false
+  while (offset + 8 <= bytes.length) {
+    const type = bytes.toString('ascii', offset, offset + 4)
+    const length = bytes.readUInt32LE(offset + 4)
+    const dataStart = offset + 8
+    const dataEnd = dataStart + length
+    const paddedEnd = dataEnd + (length & 1)
+    if (dataEnd > bytes.length || paddedEnd > bytes.length) return failed(`WebP ${type} chunk is truncated`)
+    if (type === 'VP8X') {
+      if (length < 10) return failed('WebP VP8X header is truncated')
+      canvas = { width: 1 + bytes.readUIntLE(dataStart + 4, 3), height: 1 + bytes.readUIntLE(dataStart + 7, 3) }
+    } else if (type === 'VP8 ') {
+      const parsed = parseVp8Chunk(bytes, dataStart, length)
+      if (!parsed.ok) return failed(parsed.error)
+      frame ??= { width: parsed.width, height: parsed.height }
+      sawImageFrame = true
+    } else if (type === 'VP8L') {
+      const parsed = parseVp8lChunk(bytes, dataStart, length)
+      if (!parsed.ok) return failed(parsed.error)
+      frame ??= { width: parsed.width, height: parsed.height }
+      sawImageFrame = true
+    } else if (type === 'ANMF') {
+      // Animated WebP frames wrap a VP8/VP8L bitstream after a 16-byte frame header.
+      if (length < 16 + 12) return failed('WebP ANMF frame is truncated')
+      const innerType = bytes.toString('ascii', dataStart + 16, dataStart + 20)
+      const innerLength = bytes.readUInt32LE(dataStart + 20)
+      if (dataStart + 24 + innerLength > dataEnd) return failed('WebP ANMF inner frame is truncated')
+      const parsed = innerType === 'VP8 ' ? parseVp8Chunk(bytes, dataStart + 24, innerLength)
+        : innerType === 'VP8L' ? parseVp8lChunk(bytes, dataStart + 24, innerLength) : { ok: false as const, error: `unsupported WebP ANMF inner chunk ${innerType}` }
+      if (!parsed.ok) return failed(parsed.error)
+      frame ??= { width: parsed.width, height: parsed.height }
+      sawImageFrame = true
+    }
+    offset = paddedEnd
+  }
+  if (offset !== bytes.length) return failed('WebP has a truncated or trailing chunk')
+  if (!sawImageFrame) return failed('WebP has no image frame data (header-only files are invalid)')
+  const dims = canvas ?? frame!
+  return validDimensions('webp', dims.width, dims.height)
 }
 
-/** Validate screenshot bytes as a real raster image of meaningful dimensions; arbitrary non-image files are rejected. */
+/** Validate screenshot bytes as a complete PNG or WebP raster image of meaningful dimensions; header-only or arbitrary files are rejected. */
 export function inspectScreenshotBytes(bytes: Buffer): ScreenshotInspection {
   if (bytes.length === 0) return failed('screenshot is empty')
   if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return inspectPng(bytes)
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return inspectJpeg(bytes)
   if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return inspectWebp(bytes)
-  if (bytes.length >= 6 && (bytes.toString('ascii', 0, 6) === 'GIF87a' || bytes.toString('ascii', 0, 6) === 'GIF89a')) return inspectGif(bytes)
-  return failed('screenshot is not a recognized PNG, JPEG, WebP or GIF image')
+  return failed('screenshot is not a complete PNG or WebP image with supported frame data')
 }
 
 /** Read and validate the screenshot file retained as release acceptance evidence. */
@@ -231,7 +262,7 @@ export function inspectScreenshotFile(path: string): ScreenshotInspection {
  * Validate the Computer Use desktop smoke recorded for a deployed commit. A pass requires at least one real
  * `cua_run_code` call from the trusted session log, a valid raster screenshot, and result JSON bound to the exact deployed head.
  */
-export function finalizeDesktopRelease(plan: DesktopReleasePlan, options: { cuaCalls: number; sessionId?: string }): DesktopReleaseEvidence {
+export function finalizeDesktopRelease(plan: DesktopReleasePlan, options: { cuaCalls: number; sessionId?: string; exportArtifacts?: boolean }): DesktopReleaseEvidence {
   const shared = { head: plan.head, ...(plan.base ? { base: plan.base } : {}), ...(plan.changedPaths ? { changedPaths: plan.changedPaths.slice(0, 200) } : {}) }
   if (!plan.required) return { required: false, ran: false, ok: true, ...shared, summary: plan.summary ?? 'desktop-smoke is not selected by the verification plan for this deployed change set' }
   const fail = (error: string): DesktopReleaseEvidence => {
@@ -272,8 +303,11 @@ export function finalizeDesktopRelease(plan: DesktopReleasePlan, options: { cuaC
   const screenshot = inspectScreenshotFile(plan.screenshotPath)
   if (!screenshot.ok) return fail(`Desktop release acceptance screenshot is not a valid image: ${screenshot.error}`)
   let exported: { resultPath?: string; screenshotPath?: string }
-  try { exported = exportDesktopReleaseArtifacts(plan) } catch (error) {
-    return fail(`Desktop release acceptance artifacts could not be copied into state: ${error instanceof Error ? error.message : String(error)}`)
+  if (options.exportArtifacts === false) exported = { resultPath: plan.resultPath, screenshotPath: plan.screenshotPath }
+  else {
+    try { exported = exportDesktopReleaseArtifacts(plan) } catch (error) {
+      return fail(`Desktop release acceptance artifacts could not be copied into state: ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
   if (!exported.resultPath || !exported.screenshotPath) return fail('Desktop release acceptance result or screenshot was not available to export')
   return { required: true, ran: true, ok: true, ...shared, runner: 'cua',

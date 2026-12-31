@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -24,6 +24,10 @@ it('plans post-merge desktop release acceptance only for desktop/Electron integr
     expect(skipped).toMatchObject({ required: false, head })
     expect(skipped.resultPath).toBeUndefined()
     expect(desktopRelease.finalizeDesktopRelease(skipped, { cuaCalls: 0 })).toMatchObject({ required: false, ran: false, ok: true, head })
+    writeFileSync(release.resultPath!, '{"stale":true}'); writeFileSync(release.screenshotPath!, screenshotPng())
+    const retry = desktopRelease.planDesktopRelease({ head, base, changedPaths: ['packages/dsh-superagent-client/src/index.tsx'], plan, stateDir, repository: 'acme/widgets', stagingDir })
+    expect(existsSync(retry.resultPath!)).toBe(false)
+    expect(existsSync(retry.screenshotPath!)).toBe(false)
   } finally { rmSync(stateDir, { recursive: true, force: true }) }
 })
 
@@ -65,4 +69,23 @@ it('validates trusted cua_run_code evidence, a real raster screenshot, markers a
     writeFileSync(release.screenshotPath!, screenshotPng().subarray(0, 40))
     expect(desktopRelease.finalizeDesktopRelease(release, { cuaCalls: 1 })).toMatchObject({ ok: false, error: expect.stringContaining('not a valid image') })
   } finally { rmSync(stateDir, { recursive: true, force: true }) }
+})
+
+it('rejects header-only or truncated GIF/WebP screenshots instead of accepting declared dimensions', () => {
+  expect(typeof desktopRelease.inspectScreenshotBytes).toBe('function')
+  const gif = Buffer.alloc(13)
+  gif.write('GIF89a', 0, 'ascii'); gif.writeUInt16LE(320, 6); gif.writeUInt16LE(240, 8); gif[10] = 0x80
+  expect(desktopRelease.inspectScreenshotBytes(gif)).toMatchObject({ ok: false })
+  expect(desktopRelease.inspectScreenshotBytes(gif.subarray(0, 10))).toMatchObject({ ok: false })
+  const webp = Buffer.alloc(30)
+  webp.write('RIFF', 0, 'ascii'); webp.writeUInt32LE(22, 4); webp.write('WEBP', 8, 'ascii'); webp.write('VP8X', 12, 'ascii')
+  webp.writeUInt32LE(10, 16); webp[20] = 0; webp.writeUIntLE(319, 24, 3); webp.writeUIntLE(239, 27, 3)
+  expect(desktopRelease.inspectScreenshotBytes(webp)).toMatchObject({ ok: false, error: expect.stringContaining('no image frame data') })
+  expect(desktopRelease.inspectScreenshotBytes(webp.subarray(0, 25))).toMatchObject({ ok: false })
+  const truncatedFrame = Buffer.concat([webp, Buffer.from('VP8 ', 'ascii'), Buffer.alloc(4)])
+  truncatedFrame.writeUInt32LE(truncatedFrame.length - 8, 4)
+  expect(desktopRelease.inspectScreenshotBytes(truncatedFrame)).toMatchObject({ ok: false })
+  const valid = screenshotPng()
+  expect(desktopRelease.inspectScreenshotBytes(valid)).toMatchObject({ ok: true, format: 'png', width: 320, height: 240 })
+  expect(desktopRelease.inspectScreenshotBytes(valid.subarray(0, valid.length - 6))).toMatchObject({ ok: false })
 })
