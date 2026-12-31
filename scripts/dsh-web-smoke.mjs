@@ -76,7 +76,7 @@ function egoScript({ url, outDir, resultPath, seed, taskName }) {
     'const fs = await import("node:fs/promises");',
     'const path = await import("node:path");',
     `const task = await taskSpace(${JSON.stringify(taskName)});`,
-    'const page = task.page("p1");',
+    'const page = (await task.pages())[0] ?? (await task.newPage());',
     'const result = { ok: false, labels: [], tabs: [], title: null, error: null, diagnostics: { consoleErrors: [], pageErrors: [], networkErrors: [], failedRequests: [] } };',
     'const wait = ms => new Promise(resolve => setTimeout(resolve, ms));',
     'const collectDiagnostics = async () => {',

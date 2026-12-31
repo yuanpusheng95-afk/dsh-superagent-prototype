@@ -75,6 +75,23 @@ it('shows a Ticket with its stage, its Mandate details with the Trigger and Deci
   expect(tab(zh['tab.trigger']).getAttribute('aria-selected')).toBe('true')
 })
 
+it('shows a prerequisite wait and merge queue details instead of review while a stacked PR is blocked', async () => {
+  const t1 = server.ticketDetails.t1!
+  server.ticketDetails.t1 = { ...t1, stage: 'working', action: 'dependency',
+    merge: { thread: 'github:94', head: 'head94', baseRef: 'main', baseSha: 'main1', mergeable: true, mergeableState: 'clean',
+      conflict: false, dependsOn: [{ thread: 'github:88' }], observedAt: '2026-12-31T00:00:00.000Z' } }
+  at({ page: 'execution', id: 't1' })
+  await mount()
+  expect(document.querySelector('.dt-status-line .dt-stage')?.textContent).toBe(zh['stage.dependency'])
+  expect(text()).toContain(zh.mergeQueue)
+  expect(text()).toContain('#94 · clean')
+  expect(text()).toContain(`#88 (${zh.mergePending})`)
+  await remount(en)
+  expect(document.querySelector('.dt-status-line .dt-stage')?.textContent).toBe(en['stage.dependency'])
+  expect(text()).toContain(en.mergeQueue)
+  expect(text()).toContain(`#88 (${en.mergePending})`)
+})
+
 it('reports a missing Ticket instead of rendering an empty page', async () => {
   at({ page: 'execution', id: 'missing' })
   await mount()

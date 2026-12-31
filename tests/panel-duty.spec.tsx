@@ -94,6 +94,25 @@ it('leaves the calm brief unchanged when nothing waits for a person', async () =
   expect(document.querySelector('.d-queue')).toBeNull()
 })
 
+it('shows pull request dependency order and sync requirement on the dossier', async () => {
+  const t1 = server.ticketDetails.t1!
+  server.ticketDetails.t1 = { ...t1, stage: 'working', action: 'conflict',
+    merge: { thread: 'github:94', mergeable: false, mergeableState: 'dirty', conflict: true,
+      dependsOn: [{ thread: 'github:88' }],
+      sync: { reason: 'conflict', at: '2026-12-31T00:00:00.000Z', head: 'h94' }, observedAt: '2026-12-31T00:00:00.000Z' } }
+  at({ page: 'dossier', id: 't1' })
+  await mount()
+  expect(document.querySelector('.d-h1')?.textContent).toBe('修复回归')
+  expect(text()).toContain(zh.mergeQueue)
+  expect(text()).toContain('#94 · dirty')
+  expect(text()).toContain(`${zh.mergeSync} · ${zh['mergeSync.conflict']}`)
+  expect(text()).toContain(`${zh.mergeOrder} · #88 (${zh.mergePending})`)
+  await remount(en)
+  expect(text()).toContain(en.mergeQueue)
+  expect(text()).toContain(`${en.mergeSync} · ${en['mergeSync.conflict']}`)
+  expect(text()).toContain(`${en.mergeOrder} · #88 (${en.mergePending})`)
+})
+
 it('renders accepted and rejected host evidence, commit and gate receipts in the dossier', async () => {
   server.ticketDetails.t1 = { ...server.ticketDetails.t1!, acceptance: [evidence(), {
     ...evidence(), id: 'acc-0', createdAt: '2026-09-23T00:05:00Z', status: 'rejected', reason: 'gates-failed', commit: '9f2c1a4e2b6d8c7a1bc0e5d6f7a8b9c0d1e2f3a4',

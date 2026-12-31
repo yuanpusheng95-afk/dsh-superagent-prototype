@@ -1,7 +1,7 @@
 /** Shared view projections for triggers, tickets, threads, decisions, and channel links. */
 import { z } from 'zod'
-import { canRetry, followupOwners, latestReport, liveTicket, settled, threadKey, ticketStage, type ActorRef, type ChannelRef, type Decision,
-  type DecisionKind, type Thread, type ThreadFacts, type Ticket, type TicketStage, type Trigger } from '../../core/index.ts'
+import { activeFollow, canRetry, followupOwners, latestReport, liveTicket, pullMergeState, settled, threadKey, ticketStage, type ActorRef,
+  type ChannelRef, type Decision, type DecisionKind, type Thread, type ThreadFacts, type Ticket, type TicketStage, type Trigger } from '../../core/index.ts'
 import { allowedSender, listedBot } from '../../policy.ts'
 import type { ChannelLink, Localized } from '../../sources/kind.ts'
 import type { SourceRegistry } from '../../sources/registry.ts'
@@ -119,7 +119,14 @@ export function ticketSummary(ticket: Ticket) {
   const stage = ticketStage(ticket)
   const note = ticketNote(ticket, stage)
   const state = liveTicket(ticket) ? 'open' as const : 'ended' as const
-  return { id: ticket.id, title: ticket.title, state, ...stage, ...note ? { note } : {},
+  const merge = pullMergeState(ticket)
+  const mergeView = merge && { thread: activeFollow(ticket)?.thread, ...(merge.head ? { head: merge.head } : {}),
+    ...(merge.baseRef ? { baseRef: merge.baseRef } : {}), ...(merge.baseSha ? { baseSha: merge.baseSha } : {}),
+    ...(merge.mergeable !== undefined ? { mergeable: merge.mergeable } : {}),
+    ...(merge.mergeableState ? { mergeableState: merge.mergeableState } : {}), conflict: !!merge.conflict,
+    ...(merge.dependsOn?.length ? { dependsOn: merge.dependsOn } : {}),
+    ...(merge.sync ? { sync: merge.sync } : {}), observedAt: merge.observedAt }
+  return { id: ticket.id, title: ticket.title, state, ...stage, ...note ? { note } : {}, ...(mergeView ? { merge: mergeView } : {}),
     actions: { retry: canRetry(ticket), stop: liveTicket(ticket) }, strength: ticket.mandate.strength, ended: ticket.ended,
     attention: ticket.attention && { ...ticket.attention, question: markdown(ticket.attention.question) },
       assignments: ticket.assignments.length, inputs: ticket.inputs.length, undelivered: ticket.undelivered.length,

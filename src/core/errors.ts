@@ -56,6 +56,12 @@ export const USER_ERRORS = {
   reviewNeedsTesterEvidence: ['refused', 'Independent acceptance-tester evidence is required for this exact head; wait for the tester result before approving'],
   reviewTesterRejected: ['refused', 'Independent acceptance tester rejected this head: {summary}'],
   mergeNeedsTesterPass: ['refused', 'Mechanical merge requires passing independent acceptance-tester evidence for this exact head'],
+  reviewNeedsDependencies: ['refused', 'Review is blocked until prerequisite pull requests merge: {prerequisites}'],
+  reviewPullConflicts: ['refused', 'The pull request conflicts with its base branch; the Worker must rebase and report ready before review'],
+  reviewPullNeedsSync: ['refused', 'The pull request must synchronize with the latest main after a prerequisite closed; wait for the Worker to push a new head and pass acceptance'],
+  mergeNeedsDependencies: ['refused', 'Mechanical merge is blocked until prerequisite pull requests merge: {prerequisites}'],
+  mergePullConflicts: ['refused', 'The pull request is not cleanly mergeable ({state}); the Worker must rebase before merge'],
+  mergePullNeedsSync: ['refused', 'The pull request must synchronize with the latest main before merge'],
 } as const satisfies Record<string, readonly ['missing' | 'refused', string]>
 export type UserErrorCode = keyof typeof USER_ERRORS
 

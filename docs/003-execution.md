@@ -10,8 +10,11 @@ Each open Ticket has one stage, determined by what it is waiting for. Read the t
 | --- | --- | --- |
 | person / delivery | Delivering an Input to the Executor Session failed; it is retried after 2 seconds, then after a delay that doubles up to a minute, and a success, a new Assignment or the Ticket's end clears it | Input undelivered |
 | person / answer | It has an Attention | Awaiting answer |
-| review | The latest Report is `ready` | Awaiting superagent review |
 | person / blocked, failed | The latest Report is `blocked` or `failed`, and no person's message reached the Ticket since | Blocked · Failed |
+| working / conflict | Its pull request conflicts with its base branch and its worker is not actively working | Conflict — rebase required |
+| working / sync | Its pull request must synchronize with the latest main after a prerequisite closed, and its worker is not actively working | Needs sync with main |
+| working / dependency | Its pull request has unresolved prerequisite pull requests, and its worker is not actively working | Waiting for prerequisite PR |
+| review | The latest Report is `ready`, and no pull request integration blocker applies | Awaiting superagent review |
 | working / queued | No Assignment, or a pending one | Queued |
 | idle | The latest Report is `waiting` and no Input reached the worker since, or the Assignment ended | Waiting for a Trigger |
 | working | Everything else, including a running Assignment woken by Inputs delivered since its `waiting` Report | Working |
@@ -86,6 +89,16 @@ These wrappers and directories establish defaults, not a security boundary. A wo
 ## Merging
 
 Auto-merge is governed by the **Delivery requirements** prompt. The host has no merge-specific decision logic.
+
+### Pull request dependencies and merge queue
+
+Each pull request a Ticket follows keeps its observed merge-queue state on that follow (`merge`): provider mergeability, prerequisites in merge order, and a pending synchronization request. The GitHub Source detects a stacked prerequisite from an explicit base branch and from commit ancestry or shared branch commits with other open or recently observed pull requests, and records `dependsOn` earliest-first. A prerequisite stays unresolved until its pull request merges or closes.
+
+While a prerequisite is unresolved, a Worker's `ready` report is recorded but host acceptance gates, the independent tester, main-Session review and their notifications are deferred, so an outdated stacked head does not spend acceptance effort. The Ticket shows **Waiting for prerequisite PR**. A conflicting pull request shows **Conflict — rebase required**; after a prerequisite closes or merges, its successors show **Needs sync with main**.
+
+When a pull request conflicts with its base or a prerequisite closes, the Source records a `sync` request and queues one automatic `merge-sync` Input for that observed head and reason. That Input wakes the Worker, which fetches `origin`, rebases the ticket branch onto `origin/main`, resolves conflicts, pushes the new head and reports ready again. The new head clears the stale sync request and must pass host acceptance and independent tester evidence for that exact commit; acceptance, tester evidence or review bound to the earlier head is never reused. `orchestrator_review` approval and `orchestrator_merge_pr` refuse while prerequisites are unresolved, the pull request conflicts with its base, or synchronization is pending.
+
+A ready claim is checked again after host acceptance: if polling recorded a conflict, sync request or prerequisite while the gates ran, the claim is refused or deferred and that newer state is preserved. If the followed pull request's integration state cannot be read from GitHub and no persisted blocker exists, the claim fails closed without running host acceptance, the tester or review.
 
 By default, the Executor never enables auto-merge as the agent account: GitHub attributes the merge to whoever enabled it. Delivery requirements must name another account's CLI for merging. Without one, people merge the pull request.
 

@@ -1,9 +1,11 @@
 /** Ticket stage classification and retry eligibility (docs/003). */
-import { latestAssignment, waitsForPerson, type Ticket } from './model.ts'
+import { latestAssignment, pullMergeState, unresolvedDependencies, waitsForPerson, type Ticket } from './model.ts'
 
-/** High-level execution stage of a ticket: waiting on a person, waiting for the superagent's review, working or queued, idle, or ended. */
+/** High-level execution stage of a ticket: waiting on a person, waiting for review, working (queued or integrating), idle, or ended. */
 export type TicketStage = { stage: 'person'; action: 'delivery' | 'answer' | 'blocked' | 'failed' }
-  | { stage: 'review' } | { stage: 'working'; action?: 'queued' } | { stage: 'idle' } | { stage: 'ended' }
+  | { stage: 'review' }
+  | { stage: 'working'; action?: 'queued' | 'dependency' | 'conflict' | 'sync' }
+  | { stage: 'idle' } | { stage: 'ended' }
 
 /** Classifies a ticket's stage; the rules follow the table in docs/003 in order, where the first matching row wins. */
 export function ticketStage(ticket: Ticket): TicketStage {
@@ -12,13 +14,25 @@ export function ticketStage(ticket: Ticket): TicketStage {
   if (ticket.attention) return { stage: 'person', action: 'answer' }
   const assignment = latestAssignment(ticket)
   const report = assignment?.report
-  // A ready report hands the ticket to the superagent's review and merge, not to a person.
-  if (report?.state === 'ready') return { stage: 'review' }
+  // A waiting report goes stale once Inputs reach its still-running worker: it is working them, not idle.
+  const woken = assignment?.state === 'running' && !!assignment.deliveredAt && !!report?.at && assignment.deliveredAt >= report.at
   // A human follow-up after a blocked or failed report returns the ticket to the executor.
   if ((report?.state === 'blocked' || report?.state === 'failed') && waitsForPerson(ticket)) return { stage: 'person', action: report.state }
+  // A ticket whose worker is not actively working on integration waits for its PR dependencies, conflict resolution, or main sync
+  // before review; a running progress report or a woken waiting report already shows working.
+  const activelyWorking = !!assignment && assignment.state === 'running'
+    && (!report || report.state === 'progress' || (report.state === 'waiting' && woken))
+  if (!activelyWorking) {
+    const merge = pullMergeState(ticket)
+    if (merge) {
+      if (merge.conflict) return { stage: 'working', action: 'conflict' }
+      if (merge.sync) return { stage: 'working', action: 'sync' }
+      if (unresolvedDependencies(merge).length) return { stage: 'working', action: 'dependency' }
+    }
+  }
+  // A ready report hands the ticket to the superagent's review and merge, not to a person.
+  if (report?.state === 'ready') return { stage: 'review' }
   if (!assignment || assignment.state === 'pending') return { stage: 'working', action: 'queued' }
-  // A waiting report goes stale once Inputs reach its still-running worker: it is working them, not idle.
-  const woken = assignment.state === 'running' && !!assignment.deliveredAt && !!report?.at && assignment.deliveredAt >= report.at
   if ((report?.state === 'waiting' && !woken) || assignment.state === 'ended') return { stage: 'idle' }
   return { stage: 'working' }
 }

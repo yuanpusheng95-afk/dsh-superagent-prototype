@@ -1,7 +1,7 @@
 /** The domain Engine: the single entry point of the core, and the role interfaces its callers receive. */
 import { UserError } from './errors.ts'
 import { isoTime, liveTicket } from './model.ts'
-import type { ChannelRef, Decision, PolicyEffect, ThreadRef, Ticket, Trigger } from './model.ts'
+import type { ChannelRef, Decision, PolicyEffect, PullMergeState, ThreadRef, Ticket, Trigger } from './model.ts'
 import type { Candidate, Repositories } from './ports.ts'
 import type { EngineOptions } from './part.ts'
 import { Assignments, type WorkerReport } from './assignments.ts'
@@ -62,6 +62,13 @@ export class Engine {
   threadClosed(thread: ThreadRef, outcome: 'merged' | 'closed', at: string): void {
     // Normalize source timestamps (such as GitHub whole seconds) to canonical ISO form.
     this.repo.atomic(() => { this.tickets.threadClosed(thread, outcome, isoTime(at)) })
+  }
+  /**
+   * A Source's observation of a followed pull request's mergeability, prerequisite merge order and sync request.
+   * A pending sync queues one automatic Input to the ticket's worker; an unknown or ended ticket is ignored.
+   */
+  pullObserved(ticketId: string, thread: ThreadRef, merge: PullMergeState | undefined): Ticket | undefined {
+    return this.repo.atomic(() => this.tickets.pullObserved(ticketId, thread, merge))
   }
   /**
    * Ends each open ticket that is done with the Threads it follows and whose work is not unfinished: a close reported
@@ -272,7 +279,7 @@ export class Engine {
 }
 
 /** What Sources ask and tell the Engine. */
-export type EngineForSources = Pick<Engine, 'receive' | 'bindThread' | 'threadClosed'>
+export type EngineForSources = Pick<Engine, 'receive' | 'bindThread' | 'threadClosed' | 'pullObserved'>
 /** What the main Session asks of the Engine. */
 export type EngineForMainSession = Pick<Engine, 'candidate' | 'candidateDelivered' | 'decide' | 'attach' | 'reply' | 'requestStatus' | 'note' | 'answer'>
 /** What people ask of the Engine, through the panel or the main Session. */

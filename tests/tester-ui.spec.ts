@@ -38,3 +38,9 @@ it('gives every isolated UI smoke run its own ego-browser task space', () => {
   expect(uiSmokeTaskName(100, 1)).toBe('DSH superagent isolated Web UI smoke 100-1')
   expect(uiSmokeTaskName(100, 2)).not.toBe(uiSmokeTaskName(100, 1))
 })
+
+it('reuses or creates a managed ego browser page instead of assuming task.page("p1") exists', () => {
+  const script = readFileSync(join(import.meta.dirname, '..', 'scripts', 'dsh-web-smoke.mjs'), 'utf8')
+  expect(script).toContain('(await task.pages())[0] ?? (await task.newPage())')
+  expect(script).not.toContain('const page = task.page("p1");')
+})

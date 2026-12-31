@@ -1,8 +1,8 @@
 /** Executor Session tools for reading ticket context, acknowledging requests, managing threads, handing back out-of-scope triggers, and reporting status. */
 import { z } from 'zod'
-import { liveTicket, type EngineForExecutor, type Ticket } from '../../core/index.ts'
+import { liveTicket, pullMergeState, unresolvedDependencies, type EngineForExecutor, type PullMergeState, type Ticket } from '../../core/index.ts'
 import { IM_WORDS } from '../../infra/text.ts'
-import { claimPull, readPull } from '../../sources/github-pull.ts'
+import { claimPull, pullNumber, pullOf, readPull, syncPullIntegration, type Pull, type PullIntegrationResult } from '../../sources/github-pull.ts'
 import type { SourceContext } from '../../sources/host.ts'
 import { readResource, type ResourceHost } from '../resources.ts'
 import type { Store } from '../store.ts'
@@ -91,6 +91,65 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
         const current = host.store.tickets.get(ticketId)
         if (!current || !liveTicket(current)) throw new Error('Ticket ended (PR was closed or work finished); do not resume it')
         const pull = args.pr_number != null ? await readPull(host.github, args.pr_number, signal) : undefined
+        const prNumber = args.pr_number ?? pullOf(current)
+        const mergeOf = (ticket: Ticket | undefined, number: number | undefined): PullMergeState | undefined =>
+          number != null ? ticket?.follows?.find(item => item.thread === `github:${number}` && !item.closed)?.merge
+            : ticket ? pullMergeState(ticket) : undefined
+        let activePull: Pull | undefined = pull
+        let integration: PullIntegrationResult | undefined
+        let integrationError: string | undefined
+        if (args.state === 'ready' && prNumber != null) {
+          try {
+            activePull ??= await readPull(host.github, prNumber, signal)
+            integration = await syncPullIntegration(host.github, ticketId, activePull, { signal })
+          } catch (error) { integrationError = error instanceof Error ? error.message : String(error) }
+        }
+        const beforeGates = host.store.tickets.get(ticketId) ?? current
+        const recorded = mergeOf(beforeGates, prNumber)
+        const merge = integration?.merge ?? recorded
+        const conflict = integration ? integration.conflict : !!merge?.conflict
+        const waiting = integration ? integration.waiting
+          : unresolvedDependencies(merge).flatMap(item => pullNumber(item.thread) ?? [])
+        const sync = integration ? integration.sync : merge?.sync
+        const pullNumberFor = activePull?.number ?? prNumber ?? pullOf(current)
+        const report = (summary: string) => ({ state: args.state, summary,
+          ...(args.human_action !== undefined ? { question: args.human_action } : {}),
+          ...(args.question_for_trigger_id ? { askedBy: args.question_for_trigger_id } : {}),
+          ...(args.reply_to_trigger_id ? { answers: args.reply_to_trigger_id } : {}) })
+        if (args.state === 'ready') {
+          // A conflicting, stacked, or out-of-sync pull request must not spend host acceptance, tester, or review effort.
+          if (conflict) {
+            return { reported: false, notification: 'internal_only', conflict: true, pull_number: pullNumberFor,
+              ...(merge ? { merge } : {}),
+              next: 'The pull request conflicts with its base branch. Rebase the ticket branch onto the latest main, resolve every conflict, push the updated branch, then call orchestrator_report with state="ready" again.' }
+          }
+          if (sync) {
+            return { reported: false, notification: 'internal_only', sync, pull_number: pullNumberFor,
+              ...(merge ? { merge } : {}),
+              next: 'The pull request must synchronize with the latest main before acceptance and review. Rebase, resolve conflicts, push a new head, then report ready again.' }
+          }
+          if (waiting.length) {
+            // Record the worker's ready state and the dependency order, but defer host gates, tester and review until the prerequisites merge.
+            const deferred = host.store.atomic(() => {
+              const refused = pull && claimPull(host.github, ticketId, pull)
+              if (refused) throw new Error(refused)
+              const updated = host.engine.report(ticketId, report(args.summary))
+              return { reported: true, notification: 'internal_only', ...(updated.attention ? { attention: updated.attention } : {}) }
+            })
+            if (activePull && merge) {
+              const bound = host.store.tickets.get(ticketId)?.follows?.find(item => item.thread === `github:${activePull.number}` && !item.closed)
+              if (!bound?.merge) host.github.tickets.pullObserved(ticketId, { source: 'github', id: String(activePull.number) }, merge)
+            }
+            return { ...deferred, deferred: { waiting_for: waiting },
+              next: `Waiting for prerequisite pull request(s) ${waiting.map(number => `#${number}`).join(', ')} to merge. Host acceptance, independent acceptance, and review are deferred until they merge and you synchronize with main; do not expect review on this head.` }
+          }
+          // Without a confirmed integration state from GitHub, fail closed instead of treating an unreadable PR as clean.
+          if (integrationError) {
+            return { reported: false, notification: 'internal_only', integration_unavailable: true, error: integrationError,
+              ...(pullNumberFor != null ? { pull_number: pullNumberFor } : {}),
+              next: 'Could not confirm the pull request integration state from GitHub. Host acceptance, independent acceptance and review were not started; wait for GitHub reads to recover, then report ready again.' }
+          }
+        }
         // A worker's ready state is a claim, not an established result: verify the committed worktree with the host's gates first.
         // Only a rejected claim stops here; non-ready states keep their existing behavior.
         let verification: Awaited<ReturnType<EnvironmentPack['verifyReady']>> | undefined
@@ -98,11 +157,35 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
           const assignment = current.assignments.at(-1)
           if (!assignment || assignment.state !== 'running') throw new Error('Ready acceptance requires a running Assignment')
           verification = await host.acceptance.verifyReady({ ticketId, assignmentId: assignment.id, summary: args.summary,
-            ...(pull ? { pullRequest: { number: pull.number, url: pull.html_url } } : {}) }, signal)
+            ...(activePull ? { pullRequest: { number: activePull.number, url: activePull.html_url } } : {}) }, signal)
           if (verification.status === 'rejected') {
             // Do not record ready, relay it, or ask a human to review it; the worker gets the failing gates as the tool result.
             return { reported: false, notification: 'internal_only', acceptance: verification,
               next: 'Fix every failing acceptance gate, follow the environment constraints, then call orchestrator_report with state="ready" again.' }
+          }
+          // Polling may have recorded a new conflict, sync request or prerequisite while host gates ran; never overwrite it with the earlier snapshot.
+          const afterGates = host.store.tickets.get(ticketId)
+          const latestMerge = mergeOf(afterGates, prNumber)
+          const latestWaiting = unresolvedDependencies(latestMerge).flatMap(item => pullNumber(item.thread) ?? [])
+          if (latestMerge?.conflict) {
+            return { reported: false, notification: 'internal_only', conflict: true, pull_number: pullNumberFor, merge: latestMerge,
+              acceptance: verification,
+              next: 'The pull request conflicts with its base branch. Rebase the ticket branch onto the latest main, resolve every conflict, push the updated branch, then call orchestrator_report with state="ready" again.' }
+          }
+          if (latestMerge?.sync) {
+            return { reported: false, notification: 'internal_only', sync: latestMerge.sync, pull_number: pullNumberFor,
+              merge: latestMerge, acceptance: verification,
+              next: 'The pull request must synchronize with the latest main before acceptance and review. Rebase, resolve conflicts, push a new head, then report ready again.' }
+          }
+          if (latestWaiting.length) {
+            const deferred = host.store.atomic(() => {
+              const refused = pull && claimPull(host.github, ticketId, pull)
+              if (refused) throw new Error(refused)
+              const updated = host.engine.report(ticketId, report(args.summary))
+              return { reported: true, notification: 'internal_only', ...(updated.attention ? { attention: updated.attention } : {}) }
+            })
+            return { ...deferred, deferred: { waiting_for: latestWaiting }, acceptance: verification,
+              next: `Waiting for prerequisite pull request(s) ${latestWaiting.map(number => `#${number}`).join(', ')} to merge. Host acceptance, independent acceptance, and review are deferred until they merge and you synchronize with main; do not expect review on this head.` }
           }
         }
         const summary = verification?.status === 'verified' && verification.message
@@ -111,16 +194,18 @@ export function executorTools(host: ExecutorToolsHost, ticket: Ticket): Tool[] {
         const result = host.store.atomic(() => {
           const refused = pull && claimPull(host.github, ticketId, pull)
           if (refused) throw new Error(refused)
-          const report = { state: args.state, summary, ...(args.human_action !== undefined ? { question: args.human_action } : {}),
-            ...(args.question_for_trigger_id ? { askedBy: args.question_for_trigger_id } : {}),
-            ...(args.reply_to_trigger_id ? { answers: args.reply_to_trigger_id } : {}) }
-          const updated = host.engine.report(ticketId, report)
-          const relay = reportRelay(updated, report)
+          const updated = host.engine.report(ticketId, report(summary))
+          const relay = reportRelay(updated, report(summary))
           if (relay) host.sessions.relay(relay.id, relay.text)
           const notification = relay ? 'orchestrator' : 'internal_only'
           return { reported: true, notification, ...(updated.attention ? { attention: updated.attention } : {}),
             ...(verification ? { acceptance: verification } : {}) }
         })
+        if (args.state === 'ready' && activePull && merge) {
+          // Persist the snapshot only when the newly bound PR had no observed state; a poll-written conflict/sync always wins.
+          const bound = host.store.tickets.get(ticketId)?.follows?.find(item => item.thread === `github:${activePull.number}` && !item.closed)
+          if (!bound?.merge) host.github.tickets.pullObserved(ticketId, { source: 'github', id: String(activePull.number) }, merge)
+        }
         if (args.state === 'ready' && verification?.status === 'verified' && verification.commit) {
           host.beginTesterTask?.({ ticketId, head: verification.commit,
             ...(verification.pullRequest ? { prNumber: verification.pullRequest.number } : {}),

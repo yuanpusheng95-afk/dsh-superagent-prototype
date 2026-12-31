@@ -90,6 +90,8 @@ This preserves scannability for short metadata while giving arbitrary shell comm
 
 Host acceptance evidence is a folded detail on the Ticket page. It renders as evidence rows, newest first: verification status tag, time, short commit, summary, then one line per executed gate with pass/fail mark, duration and command; failing gates reveal a capped mono output tail. The Worker's own narrative stays the main summary; host evidence is visibly separate.
 
+When a Ticket follows a pull request with observed merge-queue state, the Ticket page shows its current PR mergeability, prerequisite PRs in merge order with pending/merged/closed markers, and any required synchronization with main. Work rows use distinct stage labels for waiting on a prerequisite PR, conflict rebase and main synchronization instead of showing review while the head is not mergeable or ready for review.
+
 ## Content rules
 
 - **Say what happened, then why it matters, then what to do.** A title such as “No active acceptance gates” is followed by one sentence connecting a gate to replay and approval.

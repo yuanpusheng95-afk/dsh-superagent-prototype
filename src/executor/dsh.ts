@@ -157,6 +157,17 @@ function policyMessage(effect?: PolicyEffect): string {
 }
 /** Resource path under which a worker session reads the full text of a ticket input. */
 export const inputResource = (ticketId: string, inputId: string): string => `ticket/${ticketId}/input/${key(inputId)}`
+/** Formats an automatic merge-queue synchronization request for its worker. */
+export function pullSyncMessage(input: Extract<TicketInput, { kind: 'merge-sync' }>): string {
+  const pull = input.thread.replace(/^github:/, '#')
+  const prerequisite = input.dependency?.replace(/^github:/, '#') ?? 'a prerequisite pull request'
+  const lead = input.reason === 'conflict'
+    ? `Pull request ${pull} conflicts with its base branch.`
+    : input.reason === 'dependency-merged'
+      ? `Prerequisite pull request ${prerequisite} merged, so ${pull} must synchronize with the latest main before acceptance and review.`
+      : `Prerequisite pull request ${prerequisite} closed without merging, so ${pull} must rebase onto the latest main before acceptance and review.`
+  return `${lead}\nFetch origin, rebase the ticket branch onto origin/main, resolve every conflict, push the updated branch, run the relevant checks, and call orchestrator_report with state="ready". Do not rely on host acceptance, tester evidence, or superagent review recorded for an earlier head.`
+}
 /**
  * Formats a ticket input for worker delivery: a `trigger` rendered via `trigger` (or by its ID and read path when absent),
  * a `policy-changed` notice, a `resumed` notice, an orchestrator `note`, the ticket owner's `answer` to its attention
@@ -170,6 +181,7 @@ export function inputMessage(input: TicketInput, trigger?: object): string | und
   if (input.kind === 'policy-changed') return policyMessage(input.effect)
   if (input.kind === 'resumed') return RESUMED
   if (input.kind === 'note') return `Note from the orchestrator, for context only: ${input.text}`
+  if (input.kind === 'merge-sync') return pullSyncMessage(input)
   if (input.kind === 'answer') return `The ticket owner answered your question in the direct chat.\nQuestion: ${input.question}\nAnswer:\n${input.text}`
   return input.kind === 'text' ? input.text : undefined
 }
