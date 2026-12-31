@@ -136,7 +136,8 @@ export async function runTesterSession(ctx: Context, input: TesterInput): Promis
   const agent = resolved.agent
   try { (ctx as unknown as { permissionPresets?: { set?: (session: unknown, name: string) => void } }).permissionPresets?.set?.(agent.session, 'workspace-write') } catch { /* use deployment default */ }
   await controller.rename({ sessionId, title: `Acceptance test — ${input.title}` })
-  const timeoutMs = input.timeoutMs ?? 300_000
+  // Non-desktop acceptance can need a full diff, source and test audit, so it shares the desktop 600 s budget.
+  const timeoutMs = input.timeoutMs ?? 600_000
   await controller.prompt({ requestId: `tester:${input.ticketId}:${input.head}:${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: buildTesterPrompt(input) }] }, AbortSignal.timeout(timeoutMs))
   let timer: NodeJS.Timeout | undefined
   try {
