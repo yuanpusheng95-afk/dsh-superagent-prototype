@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "阿里云 Codeup 来源",
+    "description": "接收配置仓库的阿里云 Codeup 合并请求和评论，并轮询已订阅的合并请求线程。"
+  }
+}

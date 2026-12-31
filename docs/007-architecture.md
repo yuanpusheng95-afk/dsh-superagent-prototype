@@ -190,7 +190,9 @@ Sources extend the host through `SourceKind`, defined in `src/sources/kind.ts`. 
 
 Registry configuration methods include `kind`, `instances`, `instance`, `validate`, `validatePolicy`, `policyPart`, `channelAllowed`, `declarations`, `environments`, `find` and `scope`. `find` asks each kind that supports search.
 
-Generic code accesses Source behavior through the registry. `send(message, commands)` calls the kind's Channel and returns `sent`, `gone` or `waiting` if the kind is not installed. `link` resolves its Channel link. `threadContext` pairs a kind's reader with its configuration, or returns nothing when the kind has no reader. Invalid stored configuration disables the instance.
+Generic code accesses Source behavior through the registry. `send(message, commands)` resolves the kind's stored configuration, calls the kind's Channel with it and returns `sent`, `gone` or `waiting` if the kind is not installed. `link` resolves its Channel link. `threadContext` pairs a kind's reader with its configuration, or returns nothing when the kind has no reader. Invalid stored configuration disables the instance.
+
+A Source adapter can live in its own component package rather than in `src/sources`: it injects `orchestrator`, registers its `SourceKind` through `orchestrator.sources` and obtains a `SourceContext` through `orchestrator.context(kind)`. The Sources settings view and Policy form are built from whatever kinds the registry holds, so an installed adapter's configuration appears without panel changes. `packages/dsh-superagent-codeup-watch` is the Aliyun Codeup adapter built this way; its Channel reads the token from a named environment variable or token file and its polling loop uses the Codeup OpenAPI.
 
 Plugins receive `SourceHost`: the registry and `context(kind)`. The kind itself uses a narrower `SourceContext`, built by `sourceContextOf` in `src/app/source-context.ts`.
 
@@ -324,7 +326,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/core/index.ts` | The core's exports |
 | `src/app/runtime.ts` | The Runtime, the composition root, with its start and stop |
 | `src/app/worktree-cleanup.ts` | Retention cleanup for clean worktrees of merged Tickets; keeps live, dirty, unregistered or recent worktrees and retains their branches |
-| `src/app/tester.ts` | Independent acceptance tester: builds the request prompt, runs one isolated DSH Session, parses head-bound pass/fail evidence and stores it for review/merge gating |
+| `src/app/tester.ts` | Independent acceptance tester: builds the request prompt, runs one isolated DSH Session with a 900s desktop / 600s non-desktop budget, parses head-bound pass/fail evidence and stores it for review/merge gating |
 | `src/app/tester-ui.ts` | Real-browser UI acceptance for the independent tester: selects `web-ui-smoke` from the Verification Plan, runs the isolated DSH Web + ego-browser harness per head and retains result/screenshot evidence |
 | `src/app/tester-desktop.ts` | Computer Use desktop-app acceptance for the independent tester: selects `desktop-smoke`, reserves per-head artifacts, validates the tester's `cua_run_code` use, AX markers, screenshot, Environment Pack status and restored app view |
 | `src/app/setup.ts` | Setup, and `setupChanged`, whether a save changes a field setup reads |
@@ -367,7 +369,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/app/views/sources.ts` | The Source status: each Source instance's state, its last day's counts, and what it filtered and dropped in that day |
 | `src/app/views/settings.ts` | The settings page's view: each block with its revision, each Source's settings with its kind's form, and the execution environment |
 | `src/app/views/overview.ts` | The overview: Tickets that need a person, problems, the last day's flow and the Executor's load |
-| `src/app/views/nightly.ts` | Read-only Nightly page data: append-only trigger history, manifest fallback and per-date reflection reports |
+| `src/app/views/nightly.ts` | Read-only Nightly page data: append-only trigger history, manifest fallback and per-date reflection reports; test-proposal application and verification, waiting for child streams to close before returning output |
 | `src/app/nightly-scheduler.ts` | In-package Nightly scheduler: local wall-clock timer, missed-run catch-up, history dates and plugin-owned nightly-run spawn |
 | `src/app/nightly-publication.ts` | Publish nightly-owned LESSONS/tests to a detached branch and open a PR without pushing main |
 | `src/app/github-pr-watcher.ts` | Plugin-owned GitHub PR watcher loop: active polling of nightly/* PRs into the normal GitHub Source trigger lane |
@@ -425,7 +427,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `packages/dsh-superagent-client/src/locales.ts` | All copy in both languages, and the glossary of [001 Domain model](001-domain.md) |
 | `packages/dsh-superagent-client/src/client.css`, `duty.css`, `css.d.ts` | The panel's stylesheets, loaded as text; the Duty Desk styles map its own variables onto DeepSeek Harness tokens |
 
-`src/sources/github.ts`, `src/sources/feishu.ts`, `src/sources/gitee.ts` and `src/sources/gitlab.ts` retain the shared polling implementations; the component packages `packages/dsh-superagent-github-watch`, `packages/dsh-superagent-feishu-watch`, `packages/dsh-superagent-gitee-watch` and `packages/dsh-superagent-gitlab-watch` are their Cordis entry points and call the Runtime's `startGithubSource()`, `startFeishuSource()`, `startGiteeSource()` and `startGitlabSource()` APIs. The Worker Workspace grouping component, `packages/dsh-superagent-worker-workspace`, likewise calls the Runtime's `startWorkerWorkspace()` API. The optional Nightly, GitHub PR watcher, client, review, and merge components are also plain component packages under `packages/`; each has its own `package.json`, `index.js`, and localized metadata (the client also has `dsh.client`), injects the shared `orchestrator` service, and is a dependency of the main `dsh-superagent` package instead of a separate top-level bundle. The worker and router preset rows live in the main bundle's `cordis.patch.yml`. The umbrella bundle's `cordis.patch.yml` inserts all component rows (with Feishu disabled), so Plugin Manager shows one `Superagent` bundle and its component rows can be enabled or disabled individually.
+`src/sources/github.ts`, `src/sources/feishu.ts`, `src/sources/gitee.ts` and `src/sources/gitlab.ts` retain the shared polling implementations; the component packages `packages/dsh-superagent-github-watch`, `packages/dsh-superagent-feishu-watch`, `packages/dsh-superagent-gitee-watch` and `packages/dsh-superagent-gitlab-watch` are their Cordis entry points and call the Runtime's `startGithubSource()`, `startFeishuSource()`, `startGiteeSource()` and `startGitlabSource()` APIs. The optional Aliyun Codeup Source is a fully self-contained adapter package `packages/dsh-superagent-codeup-watch`: its `index.js`, `api.js` and `trigger.js` register the `codeup` kind, translate merge requests and comments into Triggers, poll the Codeup OpenAPI, provide Thread context and post idempotent merge request comments using its own settings; it requires the GitHub deployment setup because the existing Worker and review flow still resolves that repository first. The Worker Workspace grouping component, `packages/dsh-superagent-worker-workspace`, likewise calls the Runtime's `startWorkerWorkspace()` API. The optional Nightly, GitHub PR watcher, client, review, and merge components are also plain component packages under `packages/`; each has its own `package.json`, `index.js`, and localized metadata (the client also has `dsh.client`), injects the shared `orchestrator` service, and is a dependency of the main `dsh-superagent` package instead of a separate top-level bundle. The worker and router preset rows live in the main bundle's `cordis.patch.yml`. The umbrella bundle's `cordis.patch.yml` inserts all component rows (with Feishu disabled, while Codeup waits paused until its settings are complete), so Plugin Manager shows one `Superagent` bundle and its component rows can be enabled or disabled individually.
 
 ## Tests
 
@@ -437,6 +439,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/registry.spec.ts` | `SourceRegistry`: instances, validation, Policy parts, Channels and Thread context |
 | `tests/sources.spec.ts` | The Feishu and GitHub Sources on a `SourceContext`: translation, polls and read positions, the pull request rules, health |
 | `tests/gitee.spec.ts`, `tests/gitlab.spec.ts` | The Gitee and GitLab Sources on a `SourceContext`: trigger translation, API polling and cursors, replies, thread context, Policy rows, executor variables, health and component package lifecycle |
+| `tests/codeup.spec.ts` | The standalone Aliyun Codeup Source component: payload normalization, Triggers, polling, cursors, Policy, replies, Thread context, settings view and lifecycle |
 | `tests/commands.spec.ts` | CLI calls as the deployment's accounts, the Channels' answers, and repository-scoped GitHub calls |
 | `tests/feishu-read.spec.ts`, `tests/github-read.spec.ts` | Feishu and GitHub reads |
 | `tests/admission-context.spec.ts`, `tests/feishu-image.spec.ts` | The Thread window of assessments, and Feishu image reads |
@@ -461,7 +464,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/settings.spec.ts` | Settings saves that race a model or account check, a Policy sync that a save outran, and the refusals of the pause, a sync and a block |
 | `tests/views.spec.ts` | What the management views derive from the Store, such as the Thread a dropped message belongs to |
 | `tests/briefing.spec.ts` | The Briefing's runtime health problems and seven-day effectiveness counts from persisted records, served through `GET overview` |
-| `tests/nightly-view.spec.ts` | Nightly page view: trigger history merge, manifest fallback and reflection report loading |
+| `tests/nightly-view.spec.ts` | Nightly page view: trigger history merge, manifest fallback and reflection report loading, plus proposal application, rollback and complete verification output after stream close |
 | `tests/nightly-scheduler.spec.ts` | Nightly scheduler: local next-run time, missed-run catch-up, scheduled trigger and codex binary resolution |
 | `tests/nightly-publication.spec.ts` | Nightly publication branch naming from date and exact commit |
 | `tests/github-pr-watcher.spec.ts` | GitHub PR watcher: nightly PR trigger shape, active polling, receive-once dedupe and head-change re-trigger |
@@ -481,7 +484,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/verification-plan.spec.ts` | Verification plan schema, phase/path selection, planned required layers and glob matching |
 | `tests/superagent-review-tool.spec.ts` | The main-session `orchestrator_review` tool: request_changes note delivery and head/host mismatch refusal |
 | `tests/superagent-direct-request.spec.ts` | The main-session `orchestrator_create_issue` tool: owner-authored direct chat request with a single agent mention |
-| `tests/tester.spec.ts` | Independent acceptance-tester evidence parsing, exact-head selection and append storage |
+| `tests/tester.spec.ts` | Independent acceptance-tester evidence parsing, exact-head selection, append storage and desktop/non-desktop timeout budgets |
 | `tests/tester-ui.spec.ts` | Verification Plan selection of the real-browser acceptance layer for UI versus non-UI changes |
 | `tests/tester-desktop.spec.ts` | Computer Use desktop acceptance planning and evidence validation for exact head, screenshot, AX markers and restoration |
 | `tests/worktree-cleanup.spec.ts` | Worktree retention cleanup: removes only clean merged worktrees past retention and preserves dirty, unregistered, unmerged or recent work |

@@ -15,6 +15,9 @@
     - id: dsh-superagent-feishu
       name: dsh-superagent-feishu-watch
       disabled: true
+    # Optional Aliyun Codeup Source; it waits paused until its organization, repository and account are configured.
+    - id: dsh-superagent-codeup
+      name: dsh-superagent-codeup-watch
     - id: dsh-superagent-nightly
       name: dsh-superagent-nightly
     - id: dsh-superagent-github-pr-watch

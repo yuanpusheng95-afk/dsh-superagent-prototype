@@ -1,6 +1,7 @@
 /** Runtime health reporting: per-component error states and recovery on subsequent success. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Commands } from '../src/infra/commands.ts'
+import { health } from '../src/sources/host.ts'
 import { feishu, startRuntime, type Host } from './fixtures/host.ts'
 
 let h: Host
@@ -14,6 +15,11 @@ async function at(ms: number) {
 }
 /** Retry a failed effect until it failed three times, after which its kind reports an error. */
 async function failThrice() { await at(2000); await at(6000) }
+
+it('words the health state of an enabled Source whose required configuration is incomplete', () => {
+  expect(health('paused', 'configMissing' as never)).toEqual({ state: 'paused', code: 'configMissing',
+    detail: 'The Source is on, and its required settings are not complete' })
+})
 
 it('reports a relay in error once it failed three times, clears it once the relay reached the main Session, and leaves the runtime ready', async () => {
   const steer = h.agents.get(h.runtime.masterId)!.steer

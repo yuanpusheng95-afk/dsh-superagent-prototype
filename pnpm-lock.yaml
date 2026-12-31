@@ -11,6 +11,9 @@ importers:
       dsh-superagent-client:
         specifier: file:packages/dsh-superagent-client
         version: file:packages/dsh-superagent-client
+      dsh-superagent-codeup-watch:
+        specifier: file:packages/dsh-superagent-codeup-watch
+        version: file:packages/dsh-superagent-codeup-watch
       dsh-superagent-feishu-watch:
         specifier: file:packages/dsh-superagent-feishu-watch
         version: file:packages/dsh-superagent-feishu-watch
@@ -1246,6 +1249,12 @@ packages:
 
   dsh-superagent-client@file:packages/dsh-superagent-client:
     resolution: {directory: packages/dsh-superagent-client, type: directory}
+    engines: {dsh: ^0.4.0-rc.1}
+
+  dsh-superagent-codeup-watch@file:packages/dsh-superagent-codeup-watch:
+    resolution: {directory: packages/dsh-superagent-codeup-watch, type: directory}
+    dependencies:
+      zod: 4.6.6
     engines: {dsh: ^0.4.0-rc.1}
 
   dsh-superagent-feishu-watch@file:packages/dsh-superagent-feishu-watch:
@@ -2980,6 +2989,10 @@ snapshots:
   detect-libc@2.1.2: {}
 
   dsh-superagent-client@file:packages/dsh-superagent-client: {}
+
+  dsh-superagent-codeup-watch@file:packages/dsh-superagent-codeup-watch:
+    dependencies:
+      zod: 4.6.6
 
   dsh-superagent-feishu-watch@file:packages/dsh-superagent-feishu-watch: {}
 

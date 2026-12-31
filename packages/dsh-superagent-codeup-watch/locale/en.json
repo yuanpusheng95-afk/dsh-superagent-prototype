@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Aliyun Codeup Source",
+    "description": "Receives Aliyun Codeup merge requests and comments for the configured repository and polls subscribed merge request Threads."
+  }
+}

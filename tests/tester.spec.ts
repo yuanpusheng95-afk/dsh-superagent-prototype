@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import * as testerModule from '../src/app/tester.ts'
 import { appendTesterEvidence, buildTesterPrompt, latestTesterEvidence, parseTesterVerdict, runTesterSession, testerEvidencePasses, testerRecords } from '../src/app/tester.ts'
 import type { TesterEvidence } from '../src/app/tester.ts'
 
@@ -57,6 +58,11 @@ describe('independent acceptance tester evidence', () => {
       expect(error).toEqual(new Error('tester Session did not finish within 600s'))
       expect(cancel).toHaveBeenCalledWith({ kind: 'user' }, { keepInbox: false })
     } finally { vi.useRealTimers() }
+  })
+  it('gives desktop Computer Use acceptance enough time to finish API review and live app checks', () => {
+    const budget = (testerModule as unknown as { testerSessionTimeout?: (desktopRequired: boolean) => number }).testerSessionTimeout
+    expect(budget?.(true)).toBe(900_000)
+    expect(budget?.(false)).toBe(600_000)
   })
   it('includes the real UI smoke outcome and evidence path in a UI-change tester prompt', () => {
     const head = 'a'.repeat(40)

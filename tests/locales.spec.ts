@@ -54,3 +54,12 @@ it('localizes the Briefing independent acceptance note in both languages', () =>
   expect(zh['duty.healthAcceptanceNote']).toBe('独立验收已启用：UI 改动会先经过真实浏览器验收，再进入审查与合并。')
   expect(en['duty.healthAcceptanceNote']).toBe('Independent acceptance is enabled: UI changes run real-browser acceptance before review and merge.')
 })
+
+it('localizes an installed Codeup Source and the generic incomplete-configuration health state', () => {
+  expect(zh['source.codeup']).toBe('Codeup')
+  expect(en['source.codeup']).toBe('Codeup')
+  expect(zh['health.codeup']).toBe('Codeup 来源')
+  expect(en['health.codeup']).toBe('Codeup Source')
+  expect(zh['healthCode.configMissing']).toBe('来源已打开，必需设置还没有填完')
+  expect(en['healthCode.configMissing']).toBe('The Source is on, and its required settings are not complete')
+})

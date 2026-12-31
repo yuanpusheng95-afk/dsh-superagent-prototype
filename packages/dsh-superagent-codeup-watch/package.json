@@ -1,0 +1,25 @@
+{
+  "name": "dsh-superagent-codeup-watch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Aliyun Codeup Source component for DSH superagent",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "api.js",
+    "trigger.js",
+    "README.md",
+    "locale/*.json"
+  ],
+  "dependencies": {
+    "zod": "4.6.6"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.1"
+  }
+}

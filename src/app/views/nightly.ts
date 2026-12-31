@@ -179,7 +179,8 @@ function runVerificationCommand(root: string, args: string[], options: { timeout
     const add = (chunk: unknown) => { if (output.length < 20_000) output += String(chunk) }
     child.stdout?.on('data', add); child.stderr?.on('data', add)
     child.once('error', error => finish({ ok: false, output: `${output}\n${error.message}`.trim() }))
-    child.once('exit', (code, signal) => finish({ ok: code === 0, output: `${output}${signal ? `\n[signal ${signal}]` : ''}`.trim() }))
+    // `close` fires after stdout/stderr are drained; `exit` can arrive before the parent receives buffered output.
+    child.once('close', (code, signal) => finish({ ok: code === 0, output: `${output}${signal ? `\n[signal ${signal}]` : ''}`.trim() }))
     const timer = setTimeout(() => { try { child.kill('SIGTERM') } catch { /* already gone */ } finish({ ok: false, output: `${output}\n[verification timed out]`.trim() }) }, options.timeoutMs ?? 120_000)
     timer.unref?.()
   })
