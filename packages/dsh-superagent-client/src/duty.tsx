@@ -432,8 +432,8 @@ function DutyDossier({ id }: { id: string }) {
       </aside></div></div>
 }
 
-const REVIEW_ORDER: Record<string, number> = { confirm: 0, 'acceptance-timeout': 1, 'acceptance-failed': 2,
-  revision: 3, acceptance: 4, review: 5 }
+const REVIEW_ORDER: Record<string, number> = { confirm: 0, 'acceptance-result': 1, 'acceptance-timeout': 2, 'acceptance-failed': 3,
+  revision: 4, 'acceptance-running': 5, 'acceptance-queued': 6, review: 7 }
 const reviewRank = (ticket: TicketRow): number => ticket.stage === 'review' ? REVIEW_ORDER[ticket.review?.phase ?? ticket.action ?? 'review'] ?? 9 : 9
 function DutyWork() {
   const { t, call, navigate } = usePanel()

@@ -153,7 +153,8 @@ it('clears older Nightly failures and unpublished warnings after a later success
   expect(nightlyHealth()).toEqual([])
 })
 
-it('refines ready Tickets in runtime health by acceptance, timeout, revision and local confirmation while conflicts stay Working', () => {
+it('refines ready Tickets in runtime health by tester queue, live run, stall, result, timeout, revision and local confirmation while conflicts stay Working', () => {
+  let activeHead: string | undefined
   const now = Date.now()
   const at = (ms: number) => ago(now, ms)
   const head = 'a'.repeat(40), pr = { number: 85, url: 'https://github.com/acme/widgets/pull/85' }
@@ -164,19 +165,32 @@ it('refines ready Tickets in runtime health by acceptance, timeout, revision and
     correlated: [], pending: [], meta: { number: 85, isPr: true, facts: {} } })
   store.set(KV.environment.acceptance('refined'), [{ ...acceptance('acc-refined', 'refined', at(9 * 60_000), 'verified', [gate('test', 'passed')]),
     commit: head, pullRequest: pr }])
-  const withTester = { ...host(), testerEnabled: () => true }
+  const withTester = { ...host(), testerEnabled: () => true, testerActive: (_ticketId: string, candidate: string) => activeHead === candidate }
   const health = () => overview(withTester, {}, 'v1', LOAD).health.find(item => item.kind === 'ticket-review')
-  expect(health()).toMatchObject({ ticket: { id: 'refined' }, review: { phase: 'acceptance', head, prNumber: 85 } })
+  // No run record and a ready report older than the queue grace exposes the unscheduled tester instead of claiming it runs.
+  expect(health()).toMatchObject({ ticket: { id: 'refined' }, review: { phase: 'acceptance-timeout', head, prNumber: 85 } })
+  const saveRun = (run: Record<string, unknown>) => store.set('tester-run:refined', [run])
+  saveRun({ ticketId: 'refined', head, state: 'queued', step: 'queued', queuedAt: at(5_000), updatedAt: at(5_000) })
+  expect(health()).toMatchObject({ review: { phase: 'acceptance-queued', head, prNumber: 85 } })
+  const running = { ticketId: 'refined', head, state: 'running', step: 'session', queuedAt: at(20_000), startedAt: at(19_000),
+    updatedAt: at(1_000), deadlineAt: at(-60_000), sessionId: 'tester-1' }
+  saveRun(running)
+  activeHead = head
+  expect(health()).toMatchObject({ review: { phase: 'acceptance-running', head, prNumber: 85 } })
+  // A persisted running hash without a live task in this process is a stall, not progress.
+  activeHead = undefined
+  expect(health()).toMatchObject({ review: { phase: 'acceptance-timeout', head, prNumber: 85 } })
   appendTesterEvidence(store, { ticketId: 'refined', head, verdict: 'fail', summary: 'Acceptance tester failed: tester Session did not finish within 600s',
     checks: [], failures: ['tester Session did not finish within 600s'], at: at(8 * 60_000), error: 'tester Session did not finish within 600s' })
   expect(health()).toMatchObject({ review: { phase: 'acceptance-timeout', head, prNumber: 85 } })
+  appendTesterEvidence(store, { ticketId: 'refined', head, verdict: 'pass', summary: 'Verified', checks: [], failures: [], at: at(7 * 60_000) })
+  expect(health()).toMatchObject({ review: { phase: 'acceptance-result', head, prNumber: 85 } })
   appendReview(store, newReview({ ticketId: 'refined', prNumber: 85, head, verdict: 'request_changes', summary: 'Fix it',
-    sessionId: 'master', hostAcceptanceId: 'acc-refined', createdAt: at(7 * 60_000) }))
+    sessionId: 'master', hostAcceptanceId: 'acc-refined', createdAt: at(6 * 60_000) }))
   expect(health()).toMatchObject({ review: { phase: 'revision', head, prNumber: 85 } })
   store.tickets.save({ ...ready, follows: [{ thread: 'github:85', own: true, merge: { conflict: true, observedAt: at(7 * 60_000) } }] })
   expect(health()).toBeUndefined()
   store.tickets.save(ready)
-  appendTesterEvidence(store, { ticketId: 'refined', head, verdict: 'pass', summary: 'Verified', checks: [], failures: [], at: at(6 * 60_000) })
   appendReview(store, newReview({ ticketId: 'refined', prNumber: 85, head, verdict: 'approve', summary: 'Approved',
     sessionId: 'master', hostAcceptanceId: 'acc-refined', createdAt: at(5 * 60_000) }))
   expect(health()).toMatchObject({ review: { phase: 'confirm', head, prNumber: 85 } })

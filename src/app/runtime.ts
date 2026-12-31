@@ -28,7 +28,7 @@ import type { SetupProblem } from '../setup.ts'
 import { DshExecutor, sourceTrigger, triggerMessage, workerSessionId } from '../executor/dsh.ts'
 import { ticketCard } from './cards.ts'
 import { MasterAssessor } from './assessment.ts'
-import { KV } from '../kv.ts'
+import { KV, type Key } from '../kv.ts'
 import { Store } from './store.ts'
 import { evalsHealth } from './views/overview.ts'
 import { TextCache } from './cache.ts'
@@ -79,6 +79,7 @@ import { runMechanicalMerge } from './merge-cli.ts'
 import { NightlyScheduler, runNightlyWithDsh } from './nightly-scheduler.ts'
 import { GitHubPrWatcher } from './github-pr-watcher.ts'
 import { appendTesterEvidence, latestTesterEvidence, pendingTesterWork, runTesterSession, testerRecords, type TesterEvidence } from './tester.ts'
+import { saveTesterRun, testerFailureTimedOut, TESTER_RUN_DEADLINE_MS, type TesterRun } from './tester-run.ts'
 import { inspectTesterChangeSet, runTesterUiSmoke } from './tester-ui.ts'
 import { cleanupEndedWorktrees } from './worktree-cleanup.ts'
 import { checkDesktopReleaseAcceptance, recordMergedRelease, runDesktopReleaseSession, type ReleaseAcceptanceRecord, type ReleaseAcceptanceTrigger, type ReleaseGit, type ReleaseSessionRunner } from './release-acceptance.ts'
@@ -307,6 +308,8 @@ export class Runtime extends Service implements SourceHost {
   private async initialize(): Promise<void> {
     // Register management HTTP routes before setup completes so operators can fix setup problems in the UI.
     this.disposers.push(registerHttp(this.ctx, this.httpHost()))
+    // Any tester run still marked queued/running belonged to a previous process; mark it stalled so recovery can restart it.
+    this.reconcileTesterRuns()
     if (!await this.setup.run(this.store.settings())) {
       this.runtimeHealth.set({ ...health('paused', 'setupPending'), at: now() })
       return
@@ -419,6 +422,36 @@ export class Runtime extends Service implements SourceHost {
     return () => { this.testerCount = Math.max(0, this.testerCount - 1) }
   }
 
+  /** True while this process is actually executing the independent tester for the exact Ticket head. */
+  testerActive(ticketId: string, head: string): boolean {
+    return !this.closingFlag && this.testerRuns.has(`${ticketId}:${head}`)
+  }
+
+  /** Persist unfinished runs as stalled with the given reason, so a stopped process never leaves false progress. */
+  private stallTesterRuns(error: string): void {
+    const at = now()
+    for (const key of this.store.keys(KV.tester.runs.prefix)) {
+      const runs = this.store.get(key as Key<TesterRun[]>) ?? []
+      let changed = false
+      const updated = runs.map(run => {
+        if (run.state !== 'queued' && run.state !== 'running') return run
+        changed = true
+        return { ...run, state: 'stalled' as const, step: 'done' as const, updatedAt: at, finishedAt: at, error }
+      })
+      if (changed) this.store.set(key as Key<TesterRun[]>, updated)
+    }
+  }
+
+  /** Persist queued/running runs left by a previous process as stalled, so a restart never shows false progress. */
+  private reconcileTesterRuns(): void {
+    this.stallTesterRuns('Tester run was interrupted before it finished')
+  }
+
+  /** Mark unfinished persisted tester runs as stalled before the store closes so the next process recovers them. */
+  private stallUnfinishedTesterRuns(): void {
+    this.stallTesterRuns('Tester run was interrupted by host shutdown')
+  }
+
   /** Retry ready heads whose Tester task was lost during a Runtime reload/restart. */
   private resumeTesterTasks(): void {
     if (this.testerCount === 0 || this.closing()) return
@@ -433,46 +466,84 @@ export class Runtime extends Service implements SourceHost {
     if (!ticket || ticket.ended || !input.directory) return
     if (latestTesterEvidence(testerRecords(this.store, input.ticketId), input.head)) return
     const key = `${input.ticketId}:${input.head}`; if (this.testerRuns.has(key)) return
-    const task = this.runTesterTask(ticket, input).catch(error => this.ctx.logger.warn('dsh-superagent acceptance tester failed: %s', String(error))).finally(() => { this.testerRuns.delete(key) })
+    const queued: TesterRun = { ticketId: input.ticketId, head: input.head, state: 'queued', step: 'queued',
+      queuedAt: now(), updatedAt: now(), ...(input.prNumber ? { prNumber: input.prNumber } : {}) }
+    saveTesterRun(this.store, queued)
+    const task = this.runTesterTask(ticket, input, queued)
+      .catch(error => this.ctx.logger.warn('dsh-superagent acceptance tester failed: %s', String(error)))
+      .finally(() => { this.testerRuns.delete(key) })
     this.testerRuns.set(key, task)
   }
-  private async runTesterTask(ticket: import('../core/index.ts').Ticket, input: { ticketId: string; head: string; prNumber?: number; directory?: string }): Promise<void> {
-    const triggers = ticket.inputs.flatMap(item => item.kind === 'trigger' && item.triggerId ? [this.store.triggers.get(item.triggerId)?.text ?? ''] : []).filter(Boolean)
-    const request = [ticket.title, ...triggers].join('\n\n')
-    const testerPath = [process.env.PATH, '/usr/local/bin', '/usr/bin', '/bin', join(homedir(), 'Library', 'pnpm'), join(homedir(), '.local', 'bin')]
-      .filter(Boolean).join(':')
-    const env = { ...Object.fromEntries(this.ticketEnvironment(ticket).map(variable => [variable.key, variable.value])), ...dshHostPaths(),
-      PATH: testerPath, ...(process.env.DSH_HOME ? { DSH_HOME: process.env.DSH_HOME } : {}) }
-    const change = await inspectTesterChangeSet({ directory: input.directory!, head: input.head,
-      subprocess: this.ctx.subprocess, env, signal: this.lifetime })
-    const ui = await runTesterUiSmoke({ ticketId: ticket.id, directory: input.directory!, head: input.head,
-      subprocess: this.ctx.subprocess, env, stateDir: this.machine.stateDir, signal: this.lifetime, changeSet: change })
-    let evidence: TesterEvidence
-    if (!ui.ok) {
-      const message = ui.error ?? ui.summary ?? 'Real UI acceptance did not complete'
-      evidence = { ticketId: ticket.id, head: input.head, verdict: 'fail',
-        summary: ui.required ? 'Real browser UI acceptance failed for this head' : 'Acceptance tester could not determine UI test applicability',
-        checks: ui.required ? [`real browser UI smoke: ${ui.summary ?? 'failed'}`] : ['UI test applicability check'], failures: [message],
-        at: new Date().toISOString(), error: message, ui }
-    } else {
-      try {
-        const result = await runTesterSession(this.ctx, { ticketId: ticket.id, head: input.head, title: ticket.title, request, directory: input.directory!,
-          ...(input.prNumber ? { prNumber: input.prNumber } : {}), ui })
-        evidence = { ticketId: ticket.id, head: input.head, ...result.evidence, ui }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        evidence = { ticketId: ticket.id, head: input.head, verdict: 'fail', summary: `Acceptance tester failed: ${message}`,
-          checks: [], failures: [message], at: new Date().toISOString(), error: message, ui }
-      }
+  private async runTesterTask(ticket: import('../core/index.ts').Ticket,
+    input: { ticketId: string; head: string; prNumber?: number; directory?: string }, queued: TesterRun): Promise<void> {
+    const run: TesterRun = { ...queued }
+    // Persist only while the runtime owns the open Store; shutdown already marked live runs stalled.
+    const update = (patch: Partial<TesterRun>): void => {
+      if (this.closing()) return
+      Object.assign(run, patch, { updatedAt: now() })
+      saveTesterRun(this.store, { ...run })
     }
-    appendTesterEvidence(this.store, evidence)
-    const passed = evidence.verdict === 'pass'
-    const lines = [`Independent acceptance tester for ticket ${ticket.id} at head ${input.head}: ${passed ? 'PASS' : 'FAIL'}.`, evidence.summary,
-      ...(evidence.ui?.required ? [`- real browser UI (${evidence.ui.runner ?? 'ego-browser'}): ${evidence.ui.ok ? 'passed' : 'failed'}${evidence.ui.evidencePath ? ` — ${evidence.ui.evidencePath}` : ''}`]
-        : evidence.ui ? ['- real browser UI: not selected for this change set'] : []),
-      ...evidence.checks.map(check => `- checked: ${check}`), ...evidence.failures.map(failure => `- failure: ${failure}`),
-      passed ? 'You may now call orchestrator_review approve for this exact head (if your own review finds no blocker).' : 'Do not approve. Call orchestrator_review with verdict request_changes and these tester findings so the Worker can revise this head.']
-    this.sessions.relay(`tester-result:${ticket.id}:${input.head}`, lines.join('\n'))
+    const relay = (evidence: TesterEvidence): void => {
+      const passed = evidence.verdict === 'pass'
+      const lines = [`Independent acceptance tester for ticket ${ticket.id} at head ${input.head}: ${passed ? 'PASS' : 'FAIL'}.`, evidence.summary,
+        ...(evidence.ui?.required ? [`- real browser UI (${evidence.ui.runner ?? 'ego-browser'}): ${evidence.ui.ok ? 'passed' : 'failed'}${evidence.ui.evidencePath ? ` — ${evidence.ui.evidencePath}` : ''}`]
+          : evidence.ui ? ['- real browser UI: not selected for this change set'] : []),
+        ...evidence.checks.map(check => `- checked: ${check}`), ...evidence.failures.map(failure => `- failure: ${failure}`),
+        passed ? 'You may now call orchestrator_review approve for this exact head (if your own review finds no blocker).' : 'Do not approve. Call orchestrator_review with verdict request_changes and these tester findings so the Worker can revise this head.']
+      this.sessions.relay(`tester-result:${ticket.id}:${input.head}`, lines.join('\n'))
+    }
+    const startedAt = Date.now()
+    update({ state: 'running', step: 'preflight', startedAt: new Date(startedAt).toISOString(),
+      deadlineAt: new Date(startedAt + TESTER_RUN_DEADLINE_MS).toISOString() })
+    try {
+      const triggers = ticket.inputs.flatMap(item => item.kind === 'trigger' && item.triggerId ? [this.store.triggers.get(item.triggerId)?.text ?? ''] : []).filter(Boolean)
+      const request = [ticket.title, ...triggers].join('\n\n')
+      const testerPath = [process.env.PATH, '/usr/local/bin', '/usr/bin', '/bin', join(homedir(), 'Library', 'pnpm'), join(homedir(), '.local', 'bin')]
+        .filter(Boolean).join(':')
+      const env = { ...Object.fromEntries(this.ticketEnvironment(ticket).map(variable => [variable.key, variable.value])), ...dshHostPaths(),
+        PATH: testerPath, ...(process.env.DSH_HOME ? { DSH_HOME: process.env.DSH_HOME } : {}) }
+      const change = await inspectTesterChangeSet({ directory: input.directory!, head: input.head,
+        subprocess: this.ctx.subprocess, env, signal: this.lifetime })
+      if (this.closing()) return
+      update({ step: 'ui-smoke' })
+      const ui = await runTesterUiSmoke({ ticketId: ticket.id, directory: input.directory!, head: input.head,
+        subprocess: this.ctx.subprocess, env, stateDir: this.machine.stateDir, signal: this.lifetime, changeSet: change })
+      if (this.closing()) return
+      let evidence: TesterEvidence
+      if (!ui.ok) {
+        const message = ui.error ?? ui.summary ?? 'Real UI acceptance did not complete'
+        evidence = { ticketId: ticket.id, head: input.head, verdict: 'fail',
+          summary: ui.required ? 'Real browser UI acceptance failed for this head' : 'Acceptance tester could not determine UI test applicability',
+          checks: ui.required ? [`real browser UI smoke: ${ui.summary ?? 'failed'}`] : ['UI test applicability check'], failures: [message],
+          at: new Date().toISOString(), error: message, ui }
+      } else {
+        update({ step: 'session' })
+        try {
+          const result = await runTesterSession(this.ctx, { ticketId: ticket.id, head: input.head, title: ticket.title, request, directory: input.directory!,
+            ...(input.prNumber ? { prNumber: input.prNumber } : {}), ui, signal: this.lifetime, onSession: sessionId => update({ sessionId }) })
+          evidence = { ticketId: ticket.id, head: input.head, ...result.evidence, ui }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          evidence = { ticketId: ticket.id, head: input.head, verdict: 'fail', summary: `Acceptance tester failed: ${message}`,
+            checks: [], failures: [message], at: new Date().toISOString(), error: message, ui }
+        }
+      }
+      if (this.closing()) return
+      update({ step: 'finalize' })
+      appendTesterEvidence(this.store, evidence)
+      const timedOut = evidence.verdict === 'fail' && testerFailureTimedOut(evidence)
+      update({ state: evidence.verdict === 'pass' ? 'passed' : timedOut ? 'timed-out' : 'failed', step: 'done', finishedAt: now(),
+        ...(evidence.error ? { error: evidence.error } : {}), ...(evidence.sessionId ? { sessionId: evidence.sessionId } : {}) })
+      relay(evidence)
+    } catch (error) {
+      if (this.closing()) return
+      const message = error instanceof Error ? error.message : String(error)
+      const evidence: TesterEvidence = { ticketId: ticket.id, head: input.head, verdict: 'fail', summary: `Acceptance tester failed: ${message}`,
+        checks: [], failures: [message], at: now(), error: message }
+      appendTesterEvidence(this.store, evidence)
+      update({ state: testerFailureTimedOut(evidence) ? 'timed-out' : 'failed', step: 'done', finishedAt: now(), error: message })
+      relay(evidence)
+    }
   }
 
   /** Start the Worker Workspace grouping component; while active, new and existing Worker Sessions are accounted to the group Workspace. */
@@ -575,7 +646,8 @@ export class Runtime extends Service implements SourceHost {
       get setupProblem() { return setup.problem }, get feishuProblem() { return setup.feishuProblem },
       configured: () => setup.configured(), links: () => runtime.links(), ticketEnvironment: ticket => runtime.ticketEnvironment(ticket),
       checkSetup: () => { setup.check() }, requestPass: () => { passes.request() }, models: () => buildModelCatalog(this.ctx),
-      runNightlyNow: () => this.nightlyScheduler?.runNow() ?? false, testerEnabled: () => this.testerCount > 0 }
+      runNightlyNow: () => this.nightlyScheduler?.runNow() ?? false, testerEnabled: () => this.testerCount > 0,
+      testerActive: (ticketId, head) => this.testerActive(ticketId, head) }
   }
   /** Idempotent stop; concurrent or repeated calls share the same shutdown promise. */
   stop(): Promise<void> { return this.stopping ??= this.shutdown() }
@@ -583,12 +655,14 @@ export class Runtime extends Service implements SourceHost {
     this.closingFlag = true; const passes = this.passes.stop(); this.stopped.abort()
     if (this.worktreeCleanupTimer) clearInterval(this.worktreeCleanupTimer)
     this.nightlyScheduler?.stop(); this.githubPrWatcher?.stop()
+    this.stallUnfinishedTesterRuns()
+    const testerTasks = [...this.testerRuns.values()]
     try {
       this.assessor.stop()
       const ids = [this.masterId, ...this.store.tickets.list().map(ticket => workerSessionId(ticket.id))]
       const agents = ids.map(id => this.ctx.agents.get(id as SessionId)).filter((agent): agent is Agent => agent !== undefined)
       for (const agent of agents) agent.cancel({ kind: 'user' }, { keepInbox: true })
-      await Promise.allSettled([passes, this.effects.drain(), ...agents.map(agent => agent.whenIdle()), ...(this.releaseCheck ? [this.releaseCheck.catch(() => undefined)] : [])])
+      await Promise.allSettled([passes, this.effects.drain(), ...testerTasks, ...agents.map(agent => agent.whenIdle()), ...(this.releaseCheck ? [this.releaseCheck.catch(() => undefined)] : [])])
       // The workers' jobs and subagents stop too: their ends would start worker turns without the tool limits released below.
       await this.executor.shutdown()
       this.executor.dispose()

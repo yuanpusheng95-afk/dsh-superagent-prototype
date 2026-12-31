@@ -25,7 +25,7 @@ The tabs follow the workflow: **Overview**, **Source**, **Trigger**, **Eval**, *
 
 ### Reading individual records
 
-A Ticket in the review stage shows its refined phase instead of one generic label: awaiting independent acceptance, acceptance timed out or failed, awaiting superagent review, awaiting Worker revision, or awaiting local build/restart confirmation. A conflicting PR or unresolved prerequisite appears as its own Working label instead. The Work list shows the review phase and a sentence naming whom or what it waits for, ordered with local confirmation and failed acceptance first. The Ticket dossier and Briefing runtime health repeat the refined label, and the dossier repeats the waiting sentence.
+A Ticket in the review stage shows its refined phase instead of one generic label: queued for independent acceptance, the tester actually running, acceptance timed out/stalled or failed, a passed acceptance result awaiting superagent processing and review, awaiting superagent review, awaiting Worker revision, or awaiting local build/restart confirmation. "Running" appears only with a live tester run; queued or interrupted runs are exposed separately instead of claiming verification. A conflicting PR or unresolved prerequisite appears as its own Working label instead. The Work list shows the review phase and a sentence naming whom or what it waits for, ordered with local confirmation, pending acceptance results and failed/timed-out acceptance first. The Ticket dossier and Briefing runtime health repeat the refined label, and the dossier repeats the waiting sentence.
 
 A dropped message links to its Ticket, or to its Thread when it has no Ticket. The Source page explains whether its conversation disappeared or the Source stopped listening to it.
 

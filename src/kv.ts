@@ -9,6 +9,7 @@ import type { Retry } from './sources/github.ts'
 import type { AcceptanceEvidence, EnvironmentCandidate, EnvironmentCase, EnvironmentPackRevision } from './environment/model.ts'
 import type { SuperagentReview } from './reviews.ts'
 import type { TesterEvidence } from './app/tester.ts'
+import type { TesterRun } from './app/tester-run.ts'
 import type { AcceptedRelease, DeployedReleaseState, PendingRelease, ReleaseAcceptanceRecord } from './app/release-types.ts'
 
 /** Key of a KV record whose value has type `V`; a plain string represents an untyped key. */
@@ -75,8 +76,9 @@ export const KV = {
   },
   /** Superagent review decisions, per Ticket, newest last. */
   reviews: { ticket: family<SuperagentReview[], [ticket: string]>('review-record:') },
-  /** Independent acceptance-tester evidence, per Ticket, newest last. */
-  tester: { records: family<TesterEvidence[], [ticket: string]>('tester-record:') },
+  /** Independent acceptance-tester evidence and persisted run lifecycle, per Ticket, newest last. */
+  tester: { records: family<TesterEvidence[], [ticket: string]>('tester-record:'),
+    runs: family<TesterRun[], [ticket: string]>('tester-run:') },
   /** Post-merge desktop release acceptance: observed deployed commit, last accepted release, pending merge, and records per deployed commit. */
   release: {
     deployed: record<DeployedReleaseState>('release:deployed'),

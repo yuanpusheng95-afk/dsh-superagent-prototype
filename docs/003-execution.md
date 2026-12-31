@@ -25,20 +25,24 @@ A `review` Ticket has reported `ready`. The superagent reviews the deliverable a
 
 ### Review phases
 
-The review stage is refined by the persisted acceptance, independent-tester and superagent-review records. Read this table from top to bottom; the first matching row wins.
+The review stage is refined by the persisted acceptance, independent-tester run and evidence, superagent-review and pull-request records. Read this table from top to bottom; the first matching row wins.
 
 | Phase | Condition | Panel label |
 | --- | --- | --- |
 | `revision` | The latest superagent review was `request_changes` at or after the latest `ready` Report for the current head | Awaiting Worker revision |
 | `confirm` | The latest superagent review was `approve` at or after the latest `ready` Report for the current head | Awaiting local confirmation |
-| `acceptance-timeout` | The independent tester is enabled, host acceptance is verified for the current head, and its latest tester evidence failed by timing out | Acceptance timed out |
-| `acceptance-failed` | The independent tester is enabled, host acceptance is verified for the current head, and its latest tester evidence failed for another reason | Acceptance failed |
-| `acceptance` | The independent tester is enabled, host acceptance is verified for the current head, and no tester evidence exists for that head yet | Awaiting independent acceptance |
-| `review` | Otherwise, including tester pass, disabled tester, or legacy records without structured evidence | Awaiting superagent review |
+| `acceptance-result` | The independent tester is enabled, host acceptance is verified for the current head, and its latest tester evidence passed for that head (or its persisted run finished `passed`) | Acceptance result pending |
+| `acceptance-timeout` | The independent tester is enabled, host acceptance is verified for the current head, and its latest tester evidence failed by timing out, or its persisted run is stalled/interrupted or past its deadline | Acceptance timed out |
+| `acceptance-failed` | The independent tester is enabled, host acceptance is verified for the current head, and its latest tester evidence failed for another reason, or its run finished `failed` | Acceptance failed |
+| `acceptance-running` | The independent tester is enabled, host acceptance is verified for the current head, no tester evidence exists yet, and this process confirms the persisted run is actively executing within its deadline | Acceptance running |
+| `acceptance-queued` | The independent tester is enabled, host acceptance is verified for the current head, no tester evidence exists yet, and the run is queued for scheduling (or no run record exists yet for a recent `ready` Report) | Queued for acceptance |
+| `review` | Otherwise, including a disabled tester or legacy records without structured evidence | Awaiting superagent review |
 
-The latest **accepted** host acceptance record (not a rejected ready claim) supplies the current head and pull request number. A review older than the latest `ready` Report, or for another head, no longer describes the current submission: a Worker that reports `ready` again returns to `acceptance` or `review`.
+The latest **accepted** host acceptance record (not a rejected ready claim) supplies the current head and pull request number. A review older than the latest `ready` Report, or for another head, no longer describes the current submission: a Worker that reports `ready` again returns to `acceptance-queued`/`acceptance-running` or `review`.
 
-`revision` means the superagent has sent findings back and the Worker is revising; `confirm` shows an approved review that has not merged yet, which in the local build/restart flow is waiting for the operator's confirmation. `acceptance-timeout` and `acceptance-failed` show a tester result that the superagent still needs to return to the Worker. These phases describe the same `review` stage: they never count as needing a person in the Briefing.
+Each tester run is persisted per Ticket and head under `tester-run:<ticketId>` with its state (`queued`, `running`, `passed`, `failed`, `timed-out` or `stalled`), step, timestamps, deadline and live tester Session id. The Runtime writes `queued` before launching a run, marks it `running` with a deadline once work starts, records the Session id, and writes the terminal state together with the tester evidence. A run that throws before producing evidence is recorded as a failed/timeout result instead of staying active. On shutdown or startup, unfinished runs from a previous process are marked `stalled`; the Runtime resumes pending tester work for open ready Tickets whose verified head still has no tester evidence once the tester component is active. `acceptance-running` is shown only while this process confirms the live task exists and is within its deadline; queued runs waiting more than a minute or interrupted/deadline-exceeded runs are exposed as `acceptance-timeout`, never as "verifying".
+
+`revision` means the superagent has sent findings back and the Worker is revising; `confirm` shows an approved review that has not merged yet, which in the local build/restart flow is waiting for the operator's confirmation. `acceptance-result` shows a passed tester result the superagent still needs to process, review and merge; `acceptance-timeout` and `acceptance-failed` show a tester result or run failure that the superagent still needs to return to the Worker. These phases describe the same `review` stage: they never count as needing a person in the Briefing.
 
 An `idle` Ticket has finished its turn without an outstanding question. A Trigger on a subscribed Thread can continue it.
 
